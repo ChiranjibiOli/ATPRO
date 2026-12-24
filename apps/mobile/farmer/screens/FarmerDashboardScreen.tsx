@@ -1,9 +1,9 @@
 import React from 'react';
 import { Text, View } from 'react-native';
 import { Plus } from 'lucide-react-native';
-import { farmerRequests } from '../auth/client';
-import { useFeed, useNav } from '../navigation';
-import { Button, c, LoadCard, Page, s } from '../components/ui';
+import { farmerRequests } from '../api';
+import { useFeed, useNav } from '../../src/navigation';
+import { Button, c, LoadCard, Page, s } from '../../src/components/ui';
 export function FarmerDashboardScreen() {
   const { go, token } = useNav();
   const feed = useFeed(() => farmerRequests(token));

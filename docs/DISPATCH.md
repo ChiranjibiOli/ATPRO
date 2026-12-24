@@ -2,8 +2,8 @@
 
 ## Page plan and acceptance criteria
 
-- **Welcome and sign-in.** Show one clear entry to sign in, with separate Farmer, Driver and Admin destinations. Keep the on-device role preference optional. Use the saved role only for navigation. Enforce the selected role against the server account before issuing a session. Give every child page an arrow and the same Android back action.
-- **Create account.** Choose Farmer or Driver, then open that role's own registration page. Confirm the password, handle duplicate email, and return to a clean sign-in form. Only the server operator can create an admin.
+- **Welcome and sign-in.** Launch Farmer, Driver and Admin as separate applications. Bind each sign-in to that app’s fixed account type and check the stored account on the server before issuing a session. Give every child page an arrow and the same Android back action.
+- **Create account.** Open registration directly from the Farmer or Driver app. Confirm the password, handle duplicate email, and return to a clean sign-in form. Only the server operator can create an admin.
 - **Farmer.** Create or edit produce, weight, handling, date and journey limit. Use named pickup and market locations. Show what drivers will see. Keep an address-only path when a map service is unavailable. Review matches and a shared route estimate before inviting a specific vehicle. Show current offers and assignment progress.
 - **Driver.** Browse future pending produce by public pickup name, product, kg, time and market. Manage vehicles and shifts. Review direct offers and the optimized itinerary before accepting. See the actual sequence and record each collection, then delivery. No driver may book a listing without an invitation.
 - **Admin.** Provide an authenticated read-only overview of persisted activity with searchable farmer requests and their status. No password, session token or raw coordinate fields in board data.
@@ -12,7 +12,7 @@
 
 ## Implemented flow
 
-The account screens use separate navigation entries. Public registration accepts Farmer and Driver. The local operator command uses the same validation and password hashing rules for Admin. A selected sign-in role must match the stored account. Email-only sign-in retrieves the account role directly. Stored preferences cannot grant permissions. The profile icon opens sign-out.
+Each app has a separate Expo entry point, icon, native package and set of screens. The shared AppShell handles navigation and session restoration. Farmer and Driver can create only their own account types. Admin opens directly to staff sign-in and has no registration module. The operator creates admin accounts locally. Each app sends its fixed role on sign-in and checks the role again before accepting a saved session. API authorization comes from the stored user record. Older combined-app tokens are ignored. The profile icon opens sign-out.
 
 The mobile UI uses named public meeting places. Find on map looks up a name only when tapped. Use my location requests a foreground fix and derives an area name. Check the pin in OpenStreetMap before saving. Editing the name clears an existing pin. The app allows text-only requests while location services are unavailable. Add pins to the request and driver shift before requesting a route. Map and routing providers can receive location data. No background tracking is used.
 

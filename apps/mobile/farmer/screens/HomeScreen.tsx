@@ -1,9 +1,9 @@
 import React from 'react';
 import { View, Text, ScrollView, useWindowDimensions } from 'react-native';
 import { ArrowRight } from 'lucide-react-native';
-import { Brand, Button, c, Link, Note, s } from '../components/ui';
-import { Fieldscape } from '../components/Fieldscape';
-import { useNav } from '../navigation';
+import { Brand, Button, c, Note, s } from '../../src/components/ui';
+import { Fieldscape } from '../../src/components/Fieldscape';
+import { useNav } from '../../src/navigation';
 export function HomeScreen() {
   const { go, notice } = useNav();
   const { width, height } = useWindowDimensions();
@@ -35,13 +35,12 @@ export function HomeScreen() {
           From farm to{String.fromCharCode(10)}
           <Text style={{ color: c.green }}>market, together.</Text>
         </Text>
-        <Text style={s.body}>Find a vehicle for your harvest or collect produce along one shared route.</Text>
+        <Text style={s.body}>Post your harvest, choose a vehicle and follow the delivery to market.</Text>
         <Note message={notice} />
         <View style={[s.group, { marginTop: 8 }]}>
-          <Button label="Sign in" onPress={() => go({ name: 'roles' })} icon={ArrowRight} />
-          <Button variant="secondary" label="Create account" onPress={() => go({ name: 'signup' })} />
+          <Button label="Sign in" onPress={() => go({ name: 'login' })} icon={ArrowRight} />
+          <Button variant="secondary" label="Create account" onPress={() => go({ name: 'register' })} />
         </View>
-        <Link label="Admin sign-in" onPress={() => go({ name: 'login', role: 'admin' })} />
       </View>
     </ScrollView>
   );

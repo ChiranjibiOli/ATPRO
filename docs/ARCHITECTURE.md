@@ -1,5 +1,8 @@
 # ATPRO Architecture and Technical Feasibility
 
+> **Current structure** · See the [three app projects and run commands](../README.md) and [dispatch workflow](DISPATCH.md). The combined mobile prototype and role selector described in earlier entries have been retired.
+
+
 ## Modules and data flow
 
 Mobile app (Expo React Native; public screens BUILT)

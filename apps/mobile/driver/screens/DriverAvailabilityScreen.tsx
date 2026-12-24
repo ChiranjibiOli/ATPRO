@@ -7,11 +7,11 @@ import {
   previewDriverEligibility,
   type Vehicle,
   type DriverAvailability,
-} from '../auth/client';
-import { dateAhead, type Place } from '../domain/forms';
-import { Button, Choices, Field, Link, Note, Page, s } from '../components/ui';
-import { PlaceField } from '../components/PlaceField';
-import { useFeed, useNav, useTask } from '../navigation';
+} from '../api';
+import { dateAhead, type Place } from '../../src/domain/forms';
+import { Button, Choices, Field, Link, Note, Page, s } from '../../src/components/ui';
+import { PlaceField } from '../../src/components/PlaceField';
+import { useFeed, useNav, useTask } from '../../src/navigation';
 
 function ShiftForm({
   vehicle,

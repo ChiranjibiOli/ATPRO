@@ -1,10 +1,10 @@
 import React from 'react';
 import { View, Text } from 'react-native';
-import { Badge, Button, confirmAction, Note, Page, s } from '../components/ui';
-import { MapLink } from '../components/PlaceField';
-import { driverTrips, confirmStop, type Trip } from '../auth/client';
-import { km, when } from '../domain/forms';
-import { useFeed, useNav, useTask } from '../navigation';
+import { Badge, Button, confirmAction, Note, Page, s } from '../../src/components/ui';
+import { MapLink } from '../../src/components/PlaceField';
+import { driverTrips, confirmStop, type Trip } from '../api';
+import { km, when } from '../../src/domain/forms';
+import { useFeed, useNav, useTask } from '../../src/navigation';
 
 function TripCard({ trip: t, reload }: { trip: Trip; reload: () => void }) {
   const { token } = useNav(),

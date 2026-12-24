@@ -26,6 +26,8 @@ import {
   Navigation,
   RefreshCw,
   Sprout,
+  Truck,
+  ShieldCheck,
   UserRound,
   type LucideIcon,
 } from 'lucide-react-native';
@@ -124,13 +126,24 @@ export function Link({
     </Pressable>
   );
 }
-export function Brand() {
+export function Brand({ dark = false }: { dark?: boolean }) {
+  const { app } = useNav();
+  const Icon = { farmer: Sprout, driver: Truck, admin: ShieldCheck }[app];
+  const color = { farmer: c.pine, driver: '#91350D', admin: '#163552' }[app];
+  const tint = { farmer: c.lime, driver: '#FFE0AF', admin: '#A5DEFF' }[app];
   return (
     <View style={s.row}>
-      <View style={[s.icon, { borderWidth: 0, backgroundColor: c.pine }]}>
-        <Sprout color={c.lime} size={26} />
+      <View style={[s.icon, { borderWidth: 0, backgroundColor: dark ? '#244766' : color }]}>
+        <Icon color={tint} size={26} />
       </View>
-      <Text style={[s.h, { fontSize: 23, letterSpacing: -1 }]}>ATPRO</Text>
+      <View>
+        <Text
+          style={[s.h, { fontSize: 19, lineHeight: 22, letterSpacing: -0.7, color: dark ? c.white : color }]}
+        >
+          ATPRO
+        </Text>
+        <Text style={[s.kicker, { color: dark ? tint : color, fontSize: 10 }]}>{app}</Text>
+      </View>
     </View>
   );
 }

@@ -1,67 +1,15 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Text, View, Pressable } from 'react-native';
 import { CalendarDays, Inbox, Route, Truck, type LucideIcon } from 'lucide-react-native';
-import { driverOverview, driverOffers, requestBoard, type Board } from '../auth/client';
-import { findListings } from '../domain/forms';
-import { useFeed, useNav } from '../navigation';
-import { Button, c, Field, LoadCard, Page, s } from '../components/ui';
-
-function Requests({ board }: { board?: Board }) {
-  const [search, setSearch] = useState('');
-  const items = findListings(board?.requests ?? [], search);
-  return (
-    <>
-      <Field
-        label="Search requests"
-        placeholder="Crop, place or status"
-        value={search}
-        onChangeText={setSearch}
-      />
-      {!items.length ? (
-        <Text style={s.body}>
-          {search ? 'No matching requests.' : 'No requests yet. Pull down to refresh.'}
-        </Text>
-      ) : null}
-      {items.map((item) => (
-        <LoadCard key={item.id} item={item} />
-      ))}
-    </>
-  );
-}
-export function AdminDashboardScreen() {
-  const { token } = useNav();
-  const feed = useFeed(() => requestBoard(token, 'admin'));
-  const stats = feed.data?.summary;
-  return (
-    <Page root title="Operations" feed={feed}>
-      {stats ? (
-        <View style={s.hero}>
-          <Text style={[s.kicker, { color: c.lime }]}>Network overview</Text>
-          <View style={s.wrap}>
-            {Object.entries({
-              Farmers: stats.farmers,
-              Drivers: stats.drivers,
-              Vehicles: stats.vehicles,
-              'Active trips': stats.activeTrips,
-            }).map(([label, n]) => (
-              <View key={label} style={{ width: '47%' }}>
-                <Text style={[s.title, { color: c.white }]}>{n}</Text>
-                <Text style={[s.body, { color: c.mint }]}>{label}</Text>
-              </View>
-            ))}
-          </View>
-        </View>
-      ) : null}
-      <Text style={s.h}>All requests ({feed.data?.requests.length})</Text>
-      <Requests board={feed.data} />
-    </Page>
-  );
-}
+import { driverOverview, driverOffers, requestBoard } from '../api';
+import { Requests } from '../../src/components/Requests';
+import { useFeed, useNav } from '../../src/navigation';
+import { Button, c, Page, s } from '../../src/components/ui';
 export function DriverDashboardScreen() {
   const { token, go } = useNav();
   const feed = useFeed(async () => {
     const [board, overview, offers] = await Promise.all([
-      requestBoard(token, 'driver'),
+      requestBoard(token),
       driverOverview(token),
       driverOffers(token),
     ]);
@@ -91,7 +39,7 @@ export function DriverDashboardScreen() {
               style={[
                 s.icon,
                 {
-                  backgroundColor: name === 'offers' ? c.lime : c.white,
+                  backgroundColor: name === 'offers' ? '#FFD299' : c.white,
                   width: 52,
                   height: 52,
                   borderRadius: 18,

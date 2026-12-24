@@ -10,9 +10,8 @@ import {
 } from './auth/client';
 
 export type Screen =
-  | { name: 'home' | 'roles' | 'signup' | 'dashboard' | 'vehicle' | 'offers' | 'shift' | 'trips' | 'profile' }
-  | { name: 'register'; role: 'farmer' | 'driver' }
-  | { name: 'login'; role?: UserRole; email?: string }
+  | { name: 'home' | 'register' | 'dashboard' | 'vehicle' | 'offers' | 'shift' | 'trips' | 'profile' }
+  | { name: 'login'; email?: string }
   | { name: 'form'; existing?: TransportRequest }
   | { name: 'detail'; id: string }
   | { name: 'plan'; plan: Plan };
@@ -21,14 +20,12 @@ export type Navigation = {
   go: (page: Screen) => void;
   replace: (page: Screen) => void;
   back: () => void;
-  home: () => void;
+  app: UserRole;
   user: AuthUser | null;
   token: string;
   login: (data: LoginResult) => Promise<void>;
   signOut: () => Promise<void>;
   expired: () => void;
-  preference: UserRole | null;
-  remember: (role: UserRole | null) => void;
   notice: string;
 };
 export const Context = createContext<Navigation>(null!);

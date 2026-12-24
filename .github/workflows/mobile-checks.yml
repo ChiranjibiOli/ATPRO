@@ -23,6 +23,6 @@ jobs:
       - name: TypeScript validation
         working-directory: apps/mobile
         run: npm run typecheck
-      - name: Bundle Android JavaScript with Expo
+      - name: Bundle and verify Farmer, Driver and Admin separately
         working-directory: apps/mobile
-        run: npx expo export --platform android --output-dir dist
+        run: npm run bundle

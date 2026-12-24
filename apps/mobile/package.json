@@ -1,28 +1,21 @@
 {
-  "name": "@atpro/mobile",
-  "version": "0.3.0",
-  "type": "module",
+  "name": "@atpro/mobile-workspace",
+  "version": "0.4.0",
   "private": true,
-  "main": "node_modules/expo/AppEntry.js",
+  "type": "module",
+  "workspaces": [
+    "farmer",
+    "driver",
+    "admin"
+  ],
   "scripts": {
-    "start": "expo start",
-    "android": "expo start --android",
-    "typecheck": "tsc --noEmit",
     "test": "node --disable-warning=ExperimentalWarning --experimental-strip-types --test tests/*.test.mjs",
-    "check": "npm run test && npm run typecheck"
-  },
-  "dependencies": {
-    "expo": "~58.0.23",
-    "react": "19.3.0",
-    "react-native": "0.88.1",
-    "@react-native-async-storage/async-storage": "2.2.0",
-    "expo-secure-store": "~58.0.3",
-    "expo-location": "~58.0.22",
-    "react-native-svg": "15.16.0",
-    "react-native-safe-area-context": "~5.11.1",
-    "expo-font": "~58.0.12",
-    "@expo-google-fonts/manrope": "^0.4.2",
-    "lucide-react-native": "^0.562.0"
+    "typecheck": "tsc --noEmit",
+    "check": "npm run test && npm run typecheck",
+    "farmer": "npm run start --workspace @atpro/farmer --",
+    "driver": "npm run start --workspace @atpro/driver --",
+    "admin": "npm run start --workspace @atpro/admin --",
+    "bundle": "npm run bundle --workspaces && node scripts/verify-bundles.mjs"
   },
   "devDependencies": {
     "@types/react": "^19.2.0",

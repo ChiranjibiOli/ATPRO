@@ -53,14 +53,8 @@ export async function apiRequest<T>(
   if (!response.ok) throw new ApiError(response.status, data.error ?? 'Request failed.', data.fields);
   return data as T;
 }
-export const register = (body: {
-  name: string;
-  email: string;
-  password: string;
-  confirmPassword: string;
-  role: 'farmer' | 'driver';
-}) => apiRequest<{ user: AuthUser }>('/api/auth/register', 'POST', body);
-export const login = (body: { email: string; password: string; role?: UserRole }) =>
+
+export const login = (body: { email: string; password: string; role: UserRole }) =>
   apiRequest<LoginResult>('/api/auth/login', 'POST', body);
 export const me = (token: string) => apiRequest<{ user: AuthUser }>('/api/auth/me', 'GET', undefined, token);
 export const logout = (token: string) =>
@@ -70,8 +64,6 @@ export type FarmerOverview = {
   user: AuthUser;
   summary: { totalRequests: number; pendingRequests: number; activeTrips: number };
 };
-export const farmerOverview = (token: string) =>
-  apiRequest<FarmerOverview>('/api/farmer/overview', 'GET', undefined, token);
 
 export type Coordinates = { latitude: number; longitude: number };
 export type RequestInput = {
@@ -97,26 +89,6 @@ export type TransportRequest = Omit<RequestInput, 'pickupDate' | 'pickupTime'> &
   revision: number;
   updatedAt?: string;
 };
-export const createFarmerRequest = (token: string, body: RequestInput) =>
-  apiRequest<{ request: TransportRequest }>('/api/farmer/requests', 'POST', body, token);
-export const farmerRequests = (token: string) =>
-  apiRequest<{ requests: TransportRequest[] }>('/api/farmer/requests', 'GET', undefined, token);
-export const farmerRequestDetail = (token: string, id: string) =>
-  apiRequest<RequestDetail>('/api/farmer/requests/' + encodeURIComponent(id), 'GET', undefined, token);
-export const updateFarmerRequest = (token: string, id: string, revision: number, body: RequestInput) =>
-  apiRequest<{ request: TransportRequest }>(
-    '/api/farmer/requests/' + encodeURIComponent(id),
-    'PATCH',
-    { ...body, revision },
-    token,
-  );
-export const cancelFarmerRequest = (token: string, id: string, revision: number) =>
-  apiRequest<{ request: TransportRequest }>(
-    '/api/farmer/requests/' + encodeURIComponent(id) + '/cancel',
-    'POST',
-    { revision },
-    token,
-  );
 
 export type Vehicle = {
   id: string;
@@ -130,18 +102,6 @@ export type Vehicle = {
   createdAt: string;
 };
 export type DriverOverview = { user: AuthUser; summary: { totalVehicles: number }; vehicles: Vehicle[] };
-export const driverOverview = (token: string) =>
-  apiRequest<DriverOverview>('/api/driver/overview', 'GET', undefined, token);
-export const registerVehicle = (
-  token: string,
-  body: {
-    registrationPlate: string;
-    vehicleType: Vehicle['vehicleType'];
-    bodyType: Vehicle['bodyType'];
-    maximumWeightKg: number;
-    maximumVolumeM3?: number;
-  },
-) => apiRequest<{ vehicle: Vehicle }>('/api/driver/vehicles', 'POST', body, token);
 
 export type DriverAvailability = {
   vehicleId: string;
@@ -160,44 +120,6 @@ export type EligibilityResult = {
   checks: { weightWithinLimit: boolean; availabilityCoversTime: boolean };
   note: string;
 };
-export const driverAvailability = (token: string) =>
-  apiRequest<{ availability: DriverAvailability[] }>('/api/driver/availability', 'GET', undefined, token);
-export const saveDriverAvailability = (
-  token: string,
-  vehicleId: string,
-  body: {
-    date: string;
-    startTime: string;
-    endTime: string;
-    startAddress: string;
-    startCoordinates?: Coordinates | null;
-  },
-) =>
-  apiRequest<{ availability: DriverAvailability }>(
-    '/api/driver/vehicles/' + encodeURIComponent(vehicleId) + '/availability',
-    'POST',
-    body,
-    token,
-  );
-export const previewDriverEligibility = (
-  token: string,
-  vehicleId: string,
-  body: { date: string; time: string; weightKg: number },
-) =>
-  apiRequest<EligibilityResult>(
-    '/api/driver/vehicles/' +
-      encodeURIComponent(vehicleId) +
-      '/eligibility?' +
-      'date=' +
-      encodeURIComponent(body.date) +
-      '&time=' +
-      encodeURIComponent(body.time) +
-      '&weightKg=' +
-      encodeURIComponent(String(body.weightKg)),
-    'GET',
-    undefined,
-    token,
-  );
 
 export type RequestMatchPreview = {
   requestId: string;
@@ -226,15 +148,7 @@ export type RequestMatchPreview = {
   };
   note: string;
 };
-export const farmerRequestMatches = (token: string, id: string) =>
-  apiRequest<RequestMatchPreview>(
-    '/api/farmer/requests/' + encodeURIComponent(id) + '/matches',
-    'GET',
-    undefined,
-    token,
-  );
 
-/** Single-Farmer fixed-endpoint road preview, never a booking or optimized multi-stop trip. */
 export type FarmerRoadPreview =
   | { ready: false; reasons: string[]; vehicleId: string | null }
   | {
@@ -246,18 +160,7 @@ export type FarmerRoadPreview =
       totalDurationSeconds: number;
       note: string;
     };
-export const farmerRoadPreview = (token: string, id: string, vehicleId?: string) =>
-  apiRequest<FarmerRoadPreview>(
-    '/api/farmer/requests/' +
-      encodeURIComponent(id) +
-      '/route-preview' +
-      (vehicleId ? '?vehicleId=' + encodeURIComponent(vehicleId) : ''),
-    'GET',
-    undefined,
-    token,
-  );
 
-/** Read-only multi-Farmer route summary. Never contains other Farmers' locations or IDs. */
 export type FarmerOptimizedPreview =
   | { ready: false; reasons: string[]; vehicleId: string | null }
   | {
@@ -273,18 +176,7 @@ export type FarmerOptimizedPreview =
       distanceSavedMeters: number;
       note: string;
     };
-export const farmerOptimizedPreview = (token: string, id: string, vehicleId?: string) =>
-  apiRequest<FarmerOptimizedPreview>(
-    '/api/farmer/requests/' +
-      encodeURIComponent(id) +
-      '/optimized-preview' +
-      (vehicleId ? '?vehicleId=' + encodeURIComponent(vehicleId) : ''),
-    'GET',
-    undefined,
-    token,
-  );
 
-// Single-request offers only; server decides feasibility and Driver owns decisions.
 export type TransportOffer = {
   id: string;
   requestId: string;
@@ -302,22 +194,6 @@ export type TransportOffer = {
   expiresAt: string;
   createdAt: string;
 };
-export const createFarmerOffer = (token: string, requestId: string, vehicleId: string) =>
-  apiRequest<{ offer: TransportOffer }>(
-    '/api/farmer/requests/' + encodeURIComponent(requestId) + '/offers',
-    'POST',
-    { vehicleId },
-    token,
-  );
-export const driverOffers = (token: string) =>
-  apiRequest<{ offers: TransportOffer[] }>('/api/driver/offers', 'GET', undefined, token);
-export const decideDriverOffer = (token: string, id: string, decision: 'accept' | 'decline') =>
-  apiRequest<{ offer: TransportOffer; trip?: { id: string; status: string } }>(
-    '/api/driver/offers/' + encodeURIComponent(id) + '/' + decision,
-    'POST',
-    undefined,
-    token,
-  );
 
 export type RequestDetail = {
   request: TransportRequest;
@@ -384,25 +260,3 @@ export type Trip = {
     point?: Coordinates | null;
   }>;
 };
-export const requestBoard = (token: string, role: 'admin' | 'driver') =>
-  apiRequest<Board>('/api/' + role + '/requests', 'GET', undefined, token);
-export const reviewRoute = (token: string, id: string) =>
-  apiRequest<{ plan: Plan }>('/api/driver/offers/' + encodeURIComponent(id) + '/route', 'POST', {}, token);
-export const acceptRoute = (token: string, id: string) =>
-  apiRequest<{ trip: { id: string } }>(
-    '/api/driver/plans/' + encodeURIComponent(id) + '/accept',
-    'POST',
-    {},
-    token,
-  );
-export const driverTrips = (token: string) =>
-  apiRequest<{ trips: Trip[] }>('/api/driver/trips', 'GET', undefined, token);
-export const confirmStop = (token: string, id: string, requestId?: string) =>
-  apiRequest<{ trip: { id: string; status: string } }>(
-    '/api/driver/trips/' +
-      encodeURIComponent(id) +
-      (requestId ? '/pickups/' + encodeURIComponent(requestId) + '/confirm' : '/deliver'),
-    'POST',
-    {},
-    token,
-  );

@@ -1,22 +1,20 @@
 {
   "expo": {
-    "name": "ATPRO",
-    "slug": "atpro-mobile",
-    "scheme": "atpro",
-    "version": "0.3.0",
+    "name": "ATPRO Farmer",
+    "slug": "atpro-farmer",
+    "scheme": "atpro-farmer",
+    "version": "0.4.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
-    "newArchEnabled": true,
     "android": {
-      "package": "com.chiranjibioli.atpro",
-      "edgeToEdgeEnabled": true
+      "package": "com.chiranjibioli.atpro.farmer"
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.chiranjibioli.atpro"
+      "bundleIdentifier": "com.chiranjibioli.atpro.farmer"
     },
     "extra": {
-      "projectStage": "dispatch"
+      "accountType": "farmer"
     },
     "plugins": [
       [
@@ -26,6 +24,7 @@
         }
       ],
       "expo-secure-store"
-    ]
+    ],
+    "icon": "./icon.png"
   }
 }

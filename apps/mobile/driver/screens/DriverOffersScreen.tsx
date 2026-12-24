@@ -1,10 +1,10 @@
 import React from 'react';
 import { Text, View } from 'react-native';
 import { Route, Flag, Truck } from 'lucide-react-native';
-import { driverOffers, decideDriverOffer, reviewRoute, acceptRoute, type Plan } from '../auth/client';
-import { km, when, words } from '../domain/forms';
-import { Badge, Button, c, confirmAction, Journey, Note, Page, s } from '../components/ui';
-import { useFeed, useNav, useTask } from '../navigation';
+import { driverOffers, decideDriverOffer, reviewRoute, acceptRoute, type Plan } from '../api';
+import { km, when, words } from '../../src/domain/forms';
+import { Badge, Button, c, confirmAction, Journey, Note, Page, s } from '../../src/components/ui';
+import { useFeed, useNav, useTask } from '../../src/navigation';
 
 export function DriverOffersScreen() {
   const { token, go } = useNav(),

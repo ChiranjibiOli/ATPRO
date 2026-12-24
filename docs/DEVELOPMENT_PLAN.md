@@ -1,5 +1,8 @@
 # ATPRO Incremental Development Plan
 
+> **Current structure** · See the [three app projects and run commands](../README.md) and [dispatch workflow](DISPATCH.md). The combined mobile prototype and role selector described in earlier entries have been retired.
+
+
 Date: 2026-11-05. Each daily iteration starts by checking the true repository tree, recent commits, tests and issues. Never duplicate existing functionality. Define screens and APIs before implementation, then test and publish verified changes.
 
 ## Initial repository audit

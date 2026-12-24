@@ -1,5 +1,8 @@
 # ATPRO Screen and Feature Specifications
 
+> **Current structure** · See the [three app projects and run commands](../README.md) and [dispatch workflow](DISPATCH.md). The combined mobile prototype and role selector described in earlier entries have been retired.
+
+
 Built items refer to implemented code, not an independently confirmed Android runtime build.
 
 ## Built: Landing Screen

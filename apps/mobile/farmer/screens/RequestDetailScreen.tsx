@@ -10,11 +10,11 @@ import {
   farmerRoadPreview,
   type FarmerOptimizedPreview,
   type FarmerRoadPreview,
-} from '../auth/client';
-import { km, words, when } from '../domain/forms';
-import { Badge, Button, confirmAction, LoadCard, Note, Page, Pair, s } from '../components/ui';
-import { useFeed, useNav, useTask } from '../navigation';
-import { MapLink } from '../components/PlaceField';
+} from '../api';
+import { km, words, when } from '../../src/domain/forms';
+import { Badge, Button, confirmAction, LoadCard, Note, Page, Pair, s } from '../../src/components/ui';
+import { useFeed, useNav, useTask } from '../../src/navigation';
+import { MapLink } from '../../src/components/PlaceField';
 
 export function RequestDetailScreen({ id }: { id: string }) {
   const { go, back, token } = useNav(),

@@ -1,5 +1,8 @@
 # Mobile Code Flow Manual
 
+> **Current structure** · See the [three app projects and run commands](../README.md) and [dispatch workflow](DISPATCH.md). The combined mobile prototype and role selector described in earlier entries have been retired.
+
+
 1. Expo loads apps/mobile/App.tsx through expo/AppEntry.js.
 2. App initializes home screen, no selected browsing role and loading state.
 3. createRolePreferenceStore(AsyncStorage) reads atpro.public.role.v1; isRoleId validates exactly farmer, driver or admin. Missing/corrupt value means no selection.

@@ -1,15 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { editPlace, findListings, formErrors, mapUrl, nepal, when } from '../src/domain/forms.ts';
-import {
-  login,
-  register,
-  requestBoard,
-  reviewRoute,
-  acceptRoute,
-  confirmStop,
-  ApiError,
-} from '../src/auth/client.ts';
+import { login, ApiError } from '../src/auth/client.ts';
+import { register } from '../src/auth/register.ts';
+import { requestBoard as adminBoard } from '../admin/api.ts';
+import { requestBoard as driverBoard, reviewRoute, acceptRoute, confirmStop } from '../driver/api.ts';
 test('credentials validate identity, password confirmation and length', () => {
   assert.deepEqual(
     formErrors('test@example.org', 'long passphrase', { name: 'Ram', confirm: 'long passphrase' }),
@@ -55,8 +50,8 @@ test('authenticated screens send server IDs and bearer session to their own endp
     password: 'sample',
     confirmPassword: 'sample',
   });
-  await requestBoard('t', 'admin');
-  await requestBoard('t', 'driver');
+  await adminBoard('t');
+  await driverBoard('t');
   await reviewRoute('t', 'offer');
   await acceptRoute('t', 'plan');
   await confirmStop('t', 'trip', 'request');
@@ -84,9 +79,9 @@ test('an expired session and network loss are distinguishable', async (t) => {
   t.mock.method(globalThis, 'fetch', async () =>
     Response.json({ error: 'Session expired.' }, { status: 401 }),
   );
-  await assert.rejects(requestBoard('expired', 'admin'), (e) => e instanceof ApiError && e.status === 401);
+  await assert.rejects(adminBoard('expired'), (e) => e instanceof ApiError && e.status === 401);
   globalThis.fetch.mock.mockImplementation(async () => {
     throw new Error();
   });
-  await assert.rejects(requestBoard('test', 'driver'), (e) => e instanceof ApiError && e.status === 0);
+  await assert.rejects(driverBoard('test'), (e) => e instanceof ApiError && e.status === 0);
 });

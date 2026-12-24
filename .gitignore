@@ -17,3 +17,5 @@ apps/api/data/
 .vscode/
 .idea/
 .DS_Store
+apps/mobile/*/android/
+apps/mobile/*/ios/

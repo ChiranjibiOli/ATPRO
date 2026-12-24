@@ -1,5 +1,8 @@
 # ATPRO Development Log
 
+> **Current structure** · See the [three app projects and run commands](../README.md) and [dispatch workflow](DISPATCH.md). The combined mobile prototype and role selector described in earlier entries have been retired.
+
+
 ## 2026-11-05 — First committed Android-first mobile foundation
 
 Initial repo inspection: main contained README.md only, commit 6eb871ddd58b584ab1c93077c6179f58af410f2c; no app code and no open issues.

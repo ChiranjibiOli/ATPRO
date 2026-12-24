@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { Text, View } from 'react-native';
-import { driverOverview, registerVehicle, type Vehicle } from '../auth/client';
-import { words } from '../domain/forms';
-import { Button, Choices, Field, Link, Note, Page, s } from '../components/ui';
-import { useNav, useFeed, useTask } from '../navigation';
+import { driverOverview, registerVehicle, type Vehicle } from '../api';
+import { words } from '../../src/domain/forms';
+import { Button, Choices, Field, Link, Note, Page, s } from '../../src/components/ui';
+import { useNav, useFeed, useTask } from '../../src/navigation';
 export function RegisterVehicleScreen() {
   const { token, replace } = useNav();
   const feed = useFeed(() => driverOverview(token), false),

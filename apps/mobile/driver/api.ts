@@ -1,0 +1,114 @@
+import {
+  apiRequest,
+  type Coordinates,
+  type Vehicle,
+  type DriverOverview,
+  type DriverAvailability,
+  type EligibilityResult,
+  type TransportOffer,
+  type Board,
+  type Plan,
+  type Trip,
+} from '../src/auth/client.ts';
+export type {
+  Coordinates,
+  Vehicle,
+  DriverOverview,
+  DriverAvailability,
+  EligibilityResult,
+  TransportOffer,
+  Board,
+  Plan,
+  Trip,
+} from '../src/auth/client.ts';
+export const driverOverview = (token: string) =>
+  apiRequest<DriverOverview>('/api/driver/overview', 'GET', undefined, token);
+
+export const registerVehicle = (
+  token: string,
+  body: {
+    registrationPlate: string;
+    vehicleType: Vehicle['vehicleType'];
+    bodyType: Vehicle['bodyType'];
+    maximumWeightKg: number;
+    maximumVolumeM3?: number;
+  },
+) => apiRequest<{ vehicle: Vehicle }>('/api/driver/vehicles', 'POST', body, token);
+
+export const driverAvailability = (token: string) =>
+  apiRequest<{ availability: DriverAvailability[] }>('/api/driver/availability', 'GET', undefined, token);
+
+export const saveDriverAvailability = (
+  token: string,
+  vehicleId: string,
+  body: {
+    date: string;
+    startTime: string;
+    endTime: string;
+    startAddress: string;
+    startCoordinates?: Coordinates | null;
+  },
+) =>
+  apiRequest<{ availability: DriverAvailability }>(
+    '/api/driver/vehicles/' + encodeURIComponent(vehicleId) + '/availability',
+    'POST',
+    body,
+    token,
+  );
+
+export const previewDriverEligibility = (
+  token: string,
+  vehicleId: string,
+  body: { date: string; time: string; weightKg: number },
+) =>
+  apiRequest<EligibilityResult>(
+    '/api/driver/vehicles/' +
+      encodeURIComponent(vehicleId) +
+      '/eligibility?' +
+      'date=' +
+      encodeURIComponent(body.date) +
+      '&time=' +
+      encodeURIComponent(body.time) +
+      '&weightKg=' +
+      encodeURIComponent(String(body.weightKg)),
+    'GET',
+    undefined,
+    token,
+  );
+
+export const driverOffers = (token: string) =>
+  apiRequest<{ offers: TransportOffer[] }>('/api/driver/offers', 'GET', undefined, token);
+
+export const decideDriverOffer = (token: string, id: string, decision: 'accept' | 'decline') =>
+  apiRequest<{ offer: TransportOffer; trip?: { id: string; status: string } }>(
+    '/api/driver/offers/' + encodeURIComponent(id) + '/' + decision,
+    'POST',
+    undefined,
+    token,
+  );
+
+export const reviewRoute = (token: string, id: string) =>
+  apiRequest<{ plan: Plan }>('/api/driver/offers/' + encodeURIComponent(id) + '/route', 'POST', {}, token);
+
+export const acceptRoute = (token: string, id: string) =>
+  apiRequest<{ trip: { id: string } }>(
+    '/api/driver/plans/' + encodeURIComponent(id) + '/accept',
+    'POST',
+    {},
+    token,
+  );
+
+export const driverTrips = (token: string) =>
+  apiRequest<{ trips: Trip[] }>('/api/driver/trips', 'GET', undefined, token);
+
+export const confirmStop = (token: string, id: string, requestId?: string) =>
+  apiRequest<{ trip: { id: string; status: string } }>(
+    '/api/driver/trips/' +
+      encodeURIComponent(id) +
+      (requestId ? '/pickups/' + encodeURIComponent(requestId) + '/confirm' : '/deliver'),
+    'POST',
+    {},
+    token,
+  );
+export const requestBoard = (token: string) =>
+  apiRequest<Board>('/api/driver/requests', 'GET', undefined, token);
