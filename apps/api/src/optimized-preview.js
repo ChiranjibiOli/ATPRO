@@ -4,9 +4,9 @@ import { previewVehicleEligibility } from './availability.js';
 import { nepalPickupAt } from './requests.js';
 import { clarkeWrightOpenRoutes, improveFixedEndpointTwoOpt } from './optimization.js';
 
-const marketKey = value => typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').toLowerCase() : '';
+export const marketKey = value => typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').toLowerCase() : '';
 const nepalDate = iso => new Date(Date.parse(iso) + 345 * 60000).toISOString().slice(0, 10);
-const samePoint = (a,b) => validateCoordinates(a).valid && validateCoordinates(b).valid &&
+export const samePoint = (a,b) => validateCoordinates(a).valid && validateCoordinates(b).valid &&
   Math.abs(a.latitude-b.latitude) <= 0.0001 && Math.abs(a.longitude-b.longitude) <= 0.0001;
 const eligibleForVehicle = (request, vehicle, declaration, date, now) => {
   if (request.status !== 'pending' || !validateCoordinates(request.pickupCoordinates).valid ||
@@ -35,18 +35,36 @@ export async function optimizedFarmerPreview(db, request, {vehicleId=null,now=Da
   if (reasons.length) return {ready:false,reasons,vehicleId:selected?.vehicleId??null};
   const vehicle=db.vehicles.find(v=>v.id===selected.vehicleId);
   const declaration=(db.availability??[]).find(a=>a.vehicleId===vehicle.id && a.date===matches.group.pickupDate);
-  const start=Date.parse(nepalPickupAt(declaration.date,declaration.startTime));
+  const start=Math.max(now,Date.parse(nepalPickupAt(declaration.date,declaration.startTime)));
   const end=Date.parse(nepalPickupAt(declaration.date,declaration.endTime));
   const group=(db.requests??[]).filter(r=>r.status==='pending' &&
     marketKey(r.marketName)===marketKey(request.marketName) &&
     nepalDate(r.pickupAt)===matches.group.pickupDate &&
-    samePoint(r.marketCoordinates,request.marketCoordinates) &&
+    r.handling === request.handling && samePoint(r.marketCoordinates,request.marketCoordinates) &&
     eligibleForVehicle(r,vehicle,{...declaration,marketCoordinates:request.marketCoordinates},matches.group.pickupDate,now))
     .sort((a,b)=>a.id.localeCompare(b.id));
   // Preserve the caller's pickup even if the candidate group exceeds the public OSRM table limit.
   const selectedRequests=[request,...group.filter(r=>r.id!==request.id)].slice(0,23);
   const points=[declaration.startCoordinates,...selectedRequests.map(r=>r.pickupCoordinates),request.marketCoordinates];
   const matrix=await matrixProvider(points);
+  const route=optimizePickups(selectedRequests,vehicle,start,end,matrix);
+  if (!route) return {ready:false,reasons:['no_feasible_route'],vehicleId:vehicle.id};
+  const {improved,ownRoute}=route;
+  const ownIndex=1;
+  const ownPosition=improved.order.indexOf(ownIndex)+1;
+  return {
+    ready:true,vehicleId:vehicle.id,vehicleType:vehicle.vehicleType,
+    pickupCount:improved.order.length,ownPickupPosition:ownPosition,
+    excludedRequestCount:Math.max(0,matches.group.pendingRequestCount-improved.order.length),
+    totalWeightKg:improved.weightKg,totalDistanceMeters:improved.distanceMeters,
+    totalDurationSeconds:improved.durationSeconds,
+    distanceSavedMeters:Math.max(0,ownRoute.distanceMeters-improved.distanceMeters),
+    note:'Read-only heuristic estimate. No route, capacity or pickup is reserved. Volume, actual traffic, service times and driver acceptance are not verified.'
+  };
+}
+
+// Pin the first request in the input to the returned route, at any feasible position.
+export function optimizePickups(selectedRequests,vehicle,start,end,matrix) {
   const problem={
     pickups:selectedRequests.map(r=>{
       const earliest=Math.max(0,(Date.parse(r.pickupAt)-start)/1000);
@@ -61,16 +79,10 @@ export async function optimizedFarmerPreview(db, request, {vehicleId=null,now=Da
   const initial=clarkeWrightOpenRoutes(problem,compatible);
   const ownIndex=1;
   const ownRoute=initial.routes.find(r=>r.order.includes(ownIndex));
-  if (!ownRoute) return {ready:false,reasons:['no_feasible_route'],vehicleId:vehicle.id};
+  if (!ownRoute) return null;
   const improved=improveFixedEndpointTwoOpt(problem,ownRoute.order,compatible);
-  const ownPosition=improved.order.indexOf(ownIndex)+1;
-  return {
-    ready:true,vehicleId:vehicle.id,vehicleType:vehicle.vehicleType,
-    pickupCount:improved.order.length,ownPickupPosition:ownPosition,
-    excludedRequestCount:Math.max(0,matches.group.pendingRequestCount-improved.order.length),
-    totalWeightKg:improved.weightKg,totalDistanceMeters:improved.distanceMeters,
-    totalDurationSeconds:improved.durationSeconds,
-    distanceSavedMeters:Math.max(0,ownRoute.distanceMeters-improved.distanceMeters),
-    note:'Read-only heuristic estimate. No route, capacity or pickup is reserved. Volume, actual traffic, service times and driver acceptance are not verified.'
-  };
+  const market = selectedRequests.length + 1;
+  const separateMeters = improved.order.reduce((sum,i) => sum +
+    matrix.distancesMeters[0][i] + matrix.distancesMeters[i][market],0);
+  return {problem,ownRoute,improved,separateMeters};
 }

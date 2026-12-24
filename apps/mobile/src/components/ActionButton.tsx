@@ -1,42 +1,50 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text } from 'react-native';
-import { COLORS } from '../theme/palette';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import type { LucideIcon } from 'lucide-react-native';
+import { c, font } from '../theme/palette';
 
-type Props = {
+export function ActionButton({
+  label,
+  onPress,
+  icon: Icon,
+  variant = 'primary',
+  disabled = false,
+  busy = false,
+}: {
   label: string;
   onPress: () => void;
+  icon?: LucideIcon;
+  variant?: 'primary' | 'secondary' | 'danger' | 'lime';
   disabled?: boolean;
-  variant?: 'primary' | 'secondary';
-};
-
-export function ActionButton({ label, onPress, disabled = false, variant = 'primary' }: Props) {
+  busy?: boolean;
+}) {
+  const color = variant === 'primary' ? c.white : variant === 'danger' ? c.red : c.pine;
+  const backgroundColor = variant === 'primary' ? c.green : variant === 'lime' ? c.lime : c.white;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
+      accessibilityState={{ busy, disabled: disabled || busy }}
+      disabled={disabled || busy}
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.base,
-        variant === 'primary' ? styles.primary : styles.secondary,
-        pressed && !disabled ? styles.pressed : undefined,
-        disabled ? styles.disabled : undefined,
-      ]}
+      style={({ pressed }) => ({
+        opacity: disabled || busy ? 0.55 : pressed ? 0.8 : 1,
+        backgroundColor,
+        borderRadius: 17,
+        borderColor: variant === 'secondary' || variant === 'danger' ? c.line : backgroundColor,
+        borderWidth: 1,
+        paddingHorizontal: 18,
+        minHeight: 54,
+        justifyContent: 'center',
+      })}
     >
-      <Text style={variant === 'primary' ? styles.primaryLabel : styles.secondaryLabel}>
-        {label}
-      </Text>
+      <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center', justifyContent: 'center' }}>
+        {busy ? <ActivityIndicator color={color} /> : null}
+        <Text style={{ fontFamily: font.heavy, fontSize: 16, color, textAlign: 'center', flexShrink: 1 }}>
+          {label}
+        </Text>
+        {Icon && !busy ? <Icon color={color} size={20} /> : null}
+      </View>
     </Pressable>
   );
 }
-
-const styles = StyleSheet.create({
-  base: { minHeight: 52, borderRadius: 12, paddingHorizontal: 18, paddingVertical: 14, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
-  primary: { backgroundColor: COLORS.forest, borderColor: COLORS.forest },
-  secondary: { backgroundColor: COLORS.white, borderColor: COLORS.line },
-  pressed: { opacity: 0.85 },
-  disabled: { opacity: 0.55 },
-  primaryLabel: { fontWeight: '700', fontSize: 16, color: COLORS.white, textAlign: 'center' },
-  secondaryLabel: { fontWeight: '700', fontSize: 16, color: COLORS.forest, textAlign: 'center' },
-});

@@ -29,11 +29,11 @@ export function evaluatePickupRoute(problem, order, compatible = () => true) {
   if (weightGrams > Math.floor(vehicleCapacityKg * 1000 + 1e-7)) return { feasible:false, reason:'capacity' };
   if (!compatible(order.map(i => pickups[i-1]))) return { feasible:false, reason:'product_compatibility' };
   const nodes = [0,...order,market];
-  let distanceMeters = 0, durationSeconds = 0;
+  let distanceMeters = 0, durationSeconds = 0, drivingSeconds = 0;
   const arrivals = new Map();
   for (let i=0;i<nodes.length-1;i++) {
     const a=nodes[i], b=nodes[i+1];
-    distanceMeters += d[a][b]; durationSeconds += t[a][b];
+    distanceMeters += d[a][b]; durationSeconds += t[a][b]; drivingSeconds += t[a][b];
     if (b !== market) {
       const p=pickups[b-1];
       if (p.earliestArrivalSeconds !== undefined && durationSeconds < p.earliestArrivalSeconds) durationSeconds=p.earliestArrivalSeconds;
@@ -46,7 +46,7 @@ export function evaluatePickupRoute(problem, order, compatible = () => true) {
     const max=pickups[index-1].maxTransitSeconds;
     if (max !== undefined && durationSeconds-arrivals.get(index)>max) return {feasible:false,reason:'perishability'};
   }
-  return {feasible:true,order:[...order],distanceMeters,durationSeconds,weightKg:weightGrams/1000};
+  return {feasible:true,order:[...order],distanceMeters,durationSeconds,drivingSeconds,arrivalSeconds:[...arrivals.values()],weightKg:weightGrams/1000};
 }
 /** Savings measured against two separate open D→pickup→M routes, never a closed-depot cycle. */
 export function clarkeWrightOpenRoutes(problem, compatible = () => true) {
@@ -58,7 +58,10 @@ export function clarkeWrightOpenRoutes(problem, compatible = () => true) {
     let best=null;
     for (let a=0;a<routes.length;a++) for (let b=a+1;b<routes.length;b++) {
       const ra=routes[a],rb=routes[b];
-      for (const left of [ra,[...ra].reverse()]) for (const right of [rb,[...rb].reverse()]) {
+      // Neither the matrix nor pickup windows are symmetric. Try B before A, too.
+      const orientations = r => r.length === 1 ? [r] : [r, [...r].reverse()];
+      for (const [first, second] of [[ra, rb], [rb, ra]])
+      for (const left of orientations(first)) for (const right of orientations(second)) {
         const joined=[...left,...right];
         const evaluation=evaluatePickupRoute(problem,joined,compatible);
         if (!evaluation.feasible) continue;

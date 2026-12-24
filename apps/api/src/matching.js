@@ -1,4 +1,6 @@
+import { occupied } from './offers.js';
 import { compatibleHandlingPair } from './product-compatibility.js';
+import { validateCoordinates } from './geo.js';
 import { previewVehicleEligibility } from './availability.js';
 
 const normalizeMarket = name => typeof name === 'string' ? name.trim().replace(/\s+/g, ' ').toLocaleLowerCase('en') : '';
@@ -26,6 +28,7 @@ export function previewRequestMatches(db, request, now = Date.now()) {
     const basic = previewVehicleEligibility(vehicle, declaration,
       { date: pickup.date, time: pickup.time, weightKg: request.quantityKg }, now);
     const reasons = [...basic.reasons];
+    if (occupied(db, vehicle, pickup.date)) reasons.push('Driver already booked on this date.');
     if (request.handling === 'chilled' && vehicle.bodyType !== 'refrigerated')
       reasons.push('Chilled produce requires a refrigerated vehicle.');
     if (request.handling === 'fragile' && vehicle.bodyType === 'open')
@@ -36,7 +39,7 @@ export function previewRequestMatches(db, request, now = Date.now()) {
       reasons.push('Unsupported product category.');
     return {
       vehicleId: vehicle.id, vehicleType: vehicle.vehicleType, bodyType: vehicle.bodyType,
-      maximumWeightKg: vehicle.maximumWeightKg, eligible: reasons.length === 0, reasons,
+      startPinned:validateCoordinates(declaration?.startCoordinates).valid, maximumWeightKg: vehicle.maximumWeightKg, eligible: reasons.length === 0, reasons,
     };
   });
   return {
@@ -80,7 +83,7 @@ export function previewGroupAllocation(db, requests, vehicles, now = Date.now())
         a.vehicleId === bin.vehicle.id && a.driverId === bin.vehicle.driverId && a.date === pickup.date);
       const basic = previewVehicleEligibility(bin.vehicle, declaration,
         { date: pickup.date, time: pickup.time, weightKg: request.quantityKg }, now);
-      if (!basic.eligible) continue;
+      if (!basic.eligible || occupied(db, bin.vehicle, pickup.date)) continue;
       if (request.handling === 'chilled' && bin.vehicle.bodyType !== 'refrigerated') continue;
       if (request.handling === 'fragile' && bin.vehicle.bodyType === 'open') continue;
       if (!['standard','fragile','chilled'].includes(request.handling) ||

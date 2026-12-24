@@ -1,56 +1,71 @@
-# ATPRO — Agricultural Transport Route Optimization
+# ATPRO • Agricultural Transport Route Optimization
 
-Android-first mobile application for a BCA academic capstone. ATPRO is designed to match compatible farmers' transport requests with available drivers, allocate vehicle capacity, and find feasible pickup routes to a single destination market.
+ATPRO helps farmers and drivers combine compatible pickups into a single market trip in Nepal. The Android-first Expo app talks to a Node.js API. The local setup needs no paid map key.
 
-## Implemented now
+## Screens
 
-1. A mobile landing screen that explains the agricultural transport workflow, with working navigation.
-2. A Farmer / Driver / Admin role explorer with on-device preference saving, restoration, changing and clearing.
+These phone-width previews render the mobile components in a web test harness with sample accounts and test pins. The trip shown used an OSRM road matrix. Native Android location permission, device geocoding and hardware back still need a device check.
 
-This first version is a public Expo prototype. Selecting a role is NOT registration or authentication. There is no real booking, login, operating backend, database, optimization, live GPS, APK or hosted live preview in this commit.
+| Welcome | Create account | Farmer |
+|---|---|---|
+| ![Welcome](docs/screens/home.png) | ![Farmer signup](docs/screens/signup.png) | ![Farmer requests](docs/screens/farmer.png) |
 
-## Run on an Android phone
+| Driver board | Optimized route | Admin |
+|---|---|---|
+| ![Public pickup names](docs/screens/driver.png) | ![Two-stop itinerary](docs/screens/plan.png) | ![Request monitor](docs/screens/admin.png) |
 
-Requires Node.js 22.13+, npm, internet access for first installation, and Expo Go installed on the phone.
+## Run on Kali and Android
 
-    cd apps/mobile
-    npm install
-    npm run start
+Use Node 22.13+ and a compatible Expo Go on Android. Connect the laptop and phone to the same trusted private Wi-Fi. Stop the existing API and Metro processes with Ctrl+C in their terminals before updating. Keep your existing mobile .env.
 
-Scan the terminal QR code using Expo Go while laptop and phone are on the same Wi-Fi network. If LAN is blocked, try the optional command: npx expo start --tunnel.
+In terminal one, from your clone, run the following. Skip the admin command if you already have an admin.
 
-## Verify
+```bash
+cd ~/ATPRO
+git pull --ff-only origin main
+cd apps/api
+npm run create-admin
+HOST=0.0.0.0 npm start
+```
 
-    cd apps/mobile
-    npm test
-    npm run typecheck
+Create an admin interactively while the API is stopped. Use a unique test email and a password of 12–128 characters. There is no shared password or public admin signup. Running the command again with an existing email leaves that account unchanged.
 
-The pure role and storage-contract suite runs with Node 22+ without installing packages. Type checking and mobile execution require dependencies and actual Expo Go or emulator use. GitHub Actions validates the project when runners can install those dependencies.
+In terminal two, install the new mobile dependencies and start Expo.
 
-## Architecture
+```bash
+cd ~/ATPRO/apps/mobile
+npm install
+test -f .env || cp .env.example .env
+hostname -I
+nano .env
+npx expo start -c
+```
 
-- Mobile: React Native, Expo SDK 58, TypeScript.
-- Backend, planned: Node.js, server-side RBAC, PostgreSQL.
-- Mapping, planned: OSM and OSRM road distances/times; honor public server usage policies.
-- Algorithms, planned: constraint-aware vehicle matching, adapted Clarke-Wright pickup route construction, feasible 2-opt with driver starting point and destination market fixed.
-- Roles: Farmer, Driver, Admin only. Cooperative help is possible without creating a fourth privileged role.
-- Vehicle requirements: body/type, weight and volume limits, product compatibility, perishability, availability and requested market/date.
-- Transport workflow: request, matching proposal, driver acceptance, trip assignment, individual pickup confirmations and delivery.
+Set `EXPO_PUBLIC_API_URL=http://192.168.1.66:4100` with your current laptop Wi-Fi address. Omit the trailing /api. In the phone browser, open the same address followed by `/api/health` and check for `{"status":"ok"}`. Scan Metro's QR in Expo Go. Keep both terminals running. If port 4100 is already in use, check `ss -ltnp 'sport = :4100'` before restarting the old server.
 
-See docs/PAGE_SPEC.md, docs/ARCHITECTURE.md, docs/DEVELOPMENT_PLAN.md, docs/CODE_FLOW.md and docs/PROGRESS.md.
+## Demonstrate the workflow
 
-No paid infrastructure is required for local development. Production hosting, SMS and high-volume routing may still cost money.
+1. Create a Driver account. Sign in, add a covered mini truck with 500 kg payload, and set tomorrow's shift from 08:30 to 17:00. Pin the starting place.
+2. Create two Farmer accounts with separate email addresses. Post 300 kg of tomatoes and 200 kg of carrots. Use standard handling, tomorrow at 09:00, different public pickup names, and the exact same market name and pin. Check each map pin. The account icon opens sign-out for testing on one phone.
+3. Open each request, review eligible vehicles, then invite the same truck from both Farmer accounts. A listing alone gives no driver the right to book it.
+4. Open Driver → Offers → Review route. Check the load, stop order, road estimates and waiting time, then accept. Feasibility depends on the chosen places and times. Confirm pickups in order and then delivery under Trips.
+5. Sign in as Admin to search requests by crop, place, farmer name or status. Check both farmers' individual delivery progress.
 
-This repository is independent of the user's previous e-selling project.
+See [the dispatch design and API walkthrough](docs/DISPATCH.md) for scope, constraints and tests.
 
-## Registration and login (2026-11-06)
+## Verification
 
-API-backed Farmer/Driver registration and login prototype now live in apps/api and apps/mobile. No public Admin registration. Roles come from server, never local role preference. Uses single-process atomic JSON file storage, salted scrypt password hashes and hashed, expiring bearer tokens. This is NOT production-ready or hosted.
+```bash
+cd ~/ATPRO/apps/api
+npm test
+cd ../mobile
+npm test
+npm run typecheck
+npx expo export --platform android --output-dir dist
+```
 
-Local setup (Node.js 22+):
-1. Terminal A: `cd apps/api && npm test && npm start`. Default API binds to 127.0.0.1.
-2. For Android testing on a trusted private Wi-Fi, explicitly bind to LAN: `HOST=0.0.0.0 npm start` (PowerShell: `$env:HOST="0.0.0.0"; npm start`). Stop after testing.
-3. In apps/mobile, copy .env.example to .env and replace example IP with laptop LAN IPv4. Run `npm install && npm start`. Scan QR with Expo Go. Restart after .env changes.
-4. Register, sign in, restart and test session restore, log out. Use disposable passwords on HTTP LAN only.
+## Development limits
 
-No real email verification, password reset, Admin provisioning, PostgreSQL, APK or public HTTPS endpoint. Expo Go is a local preview, not a public hosted URL.
+The API uses a single-process JSON store in `apps/api/data/auth.json`. Use test accounts and public landmarks only on the local HTTP demo. Keep the data file and .env out of Git. The app stores bearer tokens in Expo SecureStore. Production deployment still needs HTTPS, a multi-user database, email verification and recovery, and a routing service sized for its traffic.
+
+Map links use [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright). The phone resolves places through Expo Location. Road previews send pins to [OSRM](https://project-osrm.org/) for distance and duration estimates. Use the public service only for light testing. Set `ATPRO_OSRM_URL` on the server to a trusted public HTTPS OSRM origin to change providers.

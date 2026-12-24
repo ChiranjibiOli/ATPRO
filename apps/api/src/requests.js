@@ -42,6 +42,8 @@ export function validateTransportRequest(data, now = Date.now()) {
       category: data?.category,
       handling: data?.handling,
       quantityKg: data?.quantityKg,
+      // Existing private addresses stay private until explicitly published.
+      publishPickup: data?.publishPickup === true,
       pickupCoordinates:pickup.point,
       marketCoordinates:market.point,
       pickupAddress: typeof data?.pickupAddress === 'string' ? data.pickupAddress.trim() : '',

@@ -1,188 +1,226 @@
-import React,{useCallback,useEffect,useRef,useState} from 'react';
-import {ActivityIndicator,Alert,ScrollView,StyleSheet,Text,View} from 'react-native';
-import {ActionButton} from '../components/ActionButton';
-import {ApiError,farmerRequestDetail,cancelFarmerRequest,farmerRequestMatches,farmerRoadPreview,farmerOptimizedPreview,type FarmerOptimizedPreview,type FarmerRoadPreview,type RequestMatchPreview,type TransportRequest,type TransportOffer,createFarmerOffer} from '../auth/client';
-import {COLORS} from '../theme/palette';
+import React, { useState } from 'react';
+import { Text, View } from 'react-native';
+import { Send } from 'lucide-react-native';
+import {
+  farmerRequestDetail,
+  farmerRequestMatches,
+  cancelFarmerRequest,
+  createFarmerOffer,
+  farmerOptimizedPreview,
+  farmerRoadPreview,
+  type FarmerOptimizedPreview,
+  type FarmerRoadPreview,
+} from '../auth/client';
+import { km, words, when } from '../domain/forms';
+import { Badge, Button, confirmAction, LoadCard, Note, Page, Pair, s } from '../components/ui';
+import { useFeed, useNav, useTask } from '../navigation';
+import { MapLink } from '../components/PlaceField';
 
-type Props={token:string;id:string;onBack:()=>void;onEdit:(request:TransportRequest)=>void;onExpired:()=>void};
-export function RequestDetailScreen({token,id,onBack,onEdit,onExpired}:Props){
- const [request,setRequest]=useState<TransportRequest|null>(null);
- const [selectedVehicle,setSelectedVehicle]=useState<string|null>(null);
- const [offer,setOffer]=useState<TransportOffer|null>(null);
- const [offerError,setOfferError]=useState<string|null>(null);
- const [offerBusy,setOfferBusy]=useState(false);
- const [preview,setPreview]=useState<RequestMatchPreview|null>(null);
- const [previewLoading,setPreviewLoading]=useState(false);
- const [road,setRoad]=useState<FarmerRoadPreview|null>(null);
- const [roadLoading,setRoadLoading]=useState(false);
- const [optimized,setOptimized]=useState<FarmerOptimizedPreview|null>(null);
- const [optimizedLoading,setOptimizedLoading]=useState(false);
- const [optimizedError,setOptimizedError]=useState<string|null>(null);
- const [roadError,setRoadError]=useState<string|null>(null);
- const [previewError,setPreviewError]=useState<string|null>(null);
- const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false);
- const [error,setError]=useState<string|null>(null);
- const expired=useRef(onExpired);expired.current=onExpired;
- const load=useCallback(async()=>{
-  setLoading(true);setError(null);
-  try{setRequest((await farmerRequestDetail(token,id)).request);}
-  catch(e){if(e instanceof ApiError&&e.status===401){expired.current();return;}setError(e instanceof Error?e.message:'Cannot load request.');}
-  finally{setLoading(false);}
- },[token,id]);
- useEffect(()=>{void load();},[load]);
- const checkMatches=async()=>{
-  if(!request||request.status!=='pending'||previewLoading)return;
-  setPreviewLoading(true);setPreviewError(null);setPreview(null);setSelectedVehicle(null);
-  try{setPreview(await farmerRequestMatches(token,request.id));}
-  catch(e){if(e instanceof ApiError&&e.status===401){expired.current();return;}
-   setPreviewError(e instanceof Error?e.message:'Could not load preview.');}
-  finally{setPreviewLoading(false);}
- };
- const checkRoad=async()=>{
-  if(!request||request.status!=='pending'||roadLoading)return;
-  setRoadLoading(true);setRoadError(null);setRoad(null);
-  try{setRoad(await farmerRoadPreview(token,request.id));}
-  catch(e){if(e instanceof ApiError&&e.status===401){expired.current();return;}
-   setRoadError(e instanceof Error?e.message:'Could not calculate road route.');}
-  finally{setRoadLoading(false);}
- };
- const checkOptimized=async()=>{
-  if(!request||request.status!=='pending'||optimizedLoading)return;
-  setOptimizedLoading(true);setOptimizedError(null);setOptimized(null);
-  try{setOptimized(await farmerOptimizedPreview(token,request.id));}
-  catch(e){if(e instanceof ApiError&&e.status===401){expired.current();return;}
-   setOptimizedError(e instanceof Error?e.message:'Could not calculate shared route.');}
-  finally{setOptimizedLoading(false);}
- };
- const submitOffer=()=>{
-  if(!request||request.status!=='pending'||!selectedVehicle||offerBusy)return;
-  Alert.alert('Send transport proposal?','This is a 30-minute proposal, not a confirmed booking. The Driver must accept.',[
-   {text:'Not now',style:'cancel'},
-   {text:'Send proposal',onPress:()=>{void (async()=>{
-    setOfferBusy(true);setOfferError(null);
-    try{setOffer((await createFarmerOffer(token,request.id,selectedVehicle)).offer);}
-    catch(e){if(e instanceof ApiError&&e.status===401){expired.current();return;}
-     setOfferError(e instanceof Error?e.message:'Proposal failed.');
-     if(e instanceof ApiError&&e.status===409)await load();}
-    finally{setOfferBusy(false);}
-   })();}}
-  ]);
- };
- const reasonLabel=(reason:string):string=>({
-  missing_pickup_coordinates:'Add pickup latitude and longitude by editing this request.',
-  missing_market_coordinates:'Add destination market latitude and longitude by editing this request.',
-  missing_driver_start_coordinates:'The selected Driver has not declared starting coordinates for this date.',
-  no_eligible_vehicle:'No registered vehicle currently passes the weight, handling and availability checks.',
-  vehicle_not_eligible:'The selected vehicle is not eligible for this request.',
-  no_feasible_route:'No shared route satisfies capacity, pickup windows, availability and perishability.',
- } as Record<string,string>)[reason]??'Route not ready: '+reason.replace(/_/g,' ');
- const km=(meters:number)=> (meters/1000).toFixed(2)+' km';
- const minutes=(seconds:number)=> (seconds/60).toFixed(1)+' min';
- const cancel=()=>{
-  if(!request||request.status!=='pending'||busy)return;
-  Alert.alert('Cancel transport request?','This request will be marked cancelled. It cannot be edited or booked later.',[
-   {text:'Keep request',style:'cancel'},
-   {text:'Cancel request',style:'destructive',onPress:()=>{void (async()=>{
-    setBusy(true);setError(null);
-    try{await cancelFarmerRequest(token,request.id,request.revision);onBack();}
-    catch(e){if(e instanceof ApiError&&e.status===401){expired.current();return;}setError(e instanceof Error?e.message:'Cancellation failed.');if(e instanceof ApiError&&e.status===409)await load();}
-    finally{setBusy(false);}
-   })();}}
-  ]);
- };
- return <ScrollView contentContainerStyle={s.page}>
-  <Text style={s.kicker}>FARMER • REQUEST DETAILS</Text><Text style={s.title}>Transportation request</Text>
-  {loading?<ActivityIndicator color={COLORS.forest}/>:null}
-  {error?<View accessibilityRole="alert"><Text style={s.error}>{error}</Text><ActionButton label="Retry loading details" onPress={()=>void load()}/></View>:null}
-  {!loading&&request?<View style={s.card}>
-   <Text style={s.heading}>{request.productName} • {request.quantityKg} kg</Text>
-   <Text style={s.line}>Status: {request.status}</Text>
-   <Text style={s.line}>Category: {request.category}</Text><Text style={s.line}>Handling: {request.handling}</Text>
-   <Text style={s.line}>Pickup: {request.pickupAddress}</Text><Text style={s.line}>Market: {request.marketName}</Text>
-   <Text style={s.line}>Pickup time: {new Date(request.pickupAt).toLocaleString('en-NP',{timeZone:'Asia/Kathmandu'})} NPT</Text>
-   <Text style={s.line}>Maximum transit: {request.maxTransitHours} hours</Text>
-   <Text style={s.line}>Revision: {request.revision}</Text>
-   {request.status==='pending'?<>
-    <ActionButton label="Preview shared optimized route" disabled={busy||optimizedLoading} variant="secondary" onPress={()=>void checkOptimized()}/>
-    <ActionButton label="Preview road route" disabled={busy||roadLoading} variant="secondary" onPress={()=>void checkRoad()}/>
-    <ActionButton label="Find vehicles for transport proposal" disabled={busy||previewLoading||offerBusy} variant="secondary" onPress={()=>void checkMatches()}/>
-    <ActionButton label="Edit pending request" disabled={busy} onPress={()=>onEdit(request)}/>
-    <ActionButton label="Cancel pending request" disabled={busy} variant="secondary" onPress={cancel}/>
-   </>:<Text style={s.line}>Cancelled requests are read-only.</Text>}
-  </View>:null}
-  {roadLoading?<View style={s.card}><ActivityIndicator color={COLORS.forest}/><Text style={s.line}>Calculating road distance and travel time...</Text></View>:null}
-  {roadError?<View accessibilityRole="alert" style={s.card}><Text style={s.error}>{roadError}</Text><ActionButton label="Retry road preview" disabled={roadLoading} onPress={()=>void checkRoad()}/></View>:null}
-  {road?<View style={s.card}>
-    <Text style={s.heading}>Single-pickup road preview</Text>
-    {!road.ready?<View accessibilityRole="alert">
-      <Text style={s.line}>Route is not ready.</Text>
-      {road.reasons.map(reason=><Text key={reason} style={s.line}>• {reasonLabel(reason)}</Text>)}
-    </View>:<>
-      <Text style={s.line}>Vehicle: {road.vehicleType.replace('_',' ')} ({road.vehicleId.slice(0,8)})</Text>
-      {road.legs.map((leg,index)=><View key={index} style={s.matchRow}>
-        <Text style={s.line}>{index===0?'Driver start → Your pickup':'Your pickup → Destination market'}</Text>
-        <Text style={s.line}>{km(leg.distanceMeters)} • {minutes(leg.durationSeconds)}</Text>
-      </View>)}
-      <Text style={s.heading}>Total: {km(road.totalDistanceMeters)} • {minutes(road.totalDurationSeconds)}</Text>
-      <Text style={s.line}>{road.note}</Text>
-    </>}
-    <Text style={s.line}>Road estimates are provisional. No other Farmer pickups, optimization, reservation or Driver acceptance are included.</Text>
-  </View>:null}
-  {optimizedLoading?<ActivityIndicator color={COLORS.forest}/>:null}
-  {optimizedError?<View accessibilityRole="alert" style={s.card}><Text style={s.error}>{optimizedError}</Text><ActionButton label="Retry shared route preview" onPress={()=>void checkOptimized()}/></View>:null}
-  {optimized?<View style={s.card}>
-    <Text style={s.heading}>Proposed shared pickup route</Text>
-    {!optimized.ready?<>
-      <Text style={s.line}>A shared route is not ready.</Text>
-      {optimized.reasons.map(reason=><Text key={reason} style={s.line}>• {reasonLabel(reason)}</Text>)}
-    </>:<>
-      <Text style={s.line}>Vehicle type: {optimized.vehicleType.replace('_',' ')}</Text>
-      <Text style={s.line}>Pickups on this proposed route: {optimized.pickupCount}</Text>
-      <Text style={s.line}>Your pickup position: {optimized.ownPickupPosition} of {optimized.pickupCount}</Text>
-      <Text style={s.line}>Total load: {optimized.totalWeightKg} kg</Text>
-      <Text style={s.line}>Road distance: {km(optimized.totalDistanceMeters)}</Text>
-      <Text style={s.line}>Estimated duration (including waiting): {minutes(optimized.totalDurationSeconds)}</Text>
-      <Text style={s.line}>Distance reduced by 2-opt: {km(optimized.distanceSavedMeters)}</Text>
-      <Text style={s.line}>Other pending requests not on this route: {optimized.excludedRequestCount}</Text>
-      <Text style={s.line}>{optimized.note}</Text>
-    </>}
-  </View>:null}
-  {offerBusy?<ActivityIndicator color={COLORS.forest}/>:null}
-  {offerError?<View style={s.card} accessibilityRole="alert"><Text style={s.error}>{offerError}</Text><ActionButton label="Retry proposal" disabled={!selectedVehicle||offerBusy} onPress={submitOffer}/></View>:null}
-  {offer?<View style={s.card}><Text style={s.heading}>Proposal submitted</Text><Text style={s.line}>Status: {offer.status}. Driver acceptance is required.</Text><Text style={s.line}>Expires: {new Date(offer.expiresAt).toLocaleString('en-NP',{timeZone:'Asia/Kathmandu'})} NPT</Text></View>:null}
-  {previewLoading?<ActivityIndicator color={COLORS.forest}/>:null}
-  {previewError?<View accessibilityRole="alert" style={s.card}><Text style={s.error}>{previewError}</Text><ActionButton label="Retry matching preview" onPress={()=>void checkMatches()}/></View>:null}
-  {preview?<View style={s.card}>
-    <Text style={s.heading}>Same-market and date pool</Text>
-    <Text style={s.line}>{preview.group.marketName} • {preview.group.pickupDate}</Text>
-    <Text style={s.line}>{preview.group.pendingRequestCount} pending requests • {preview.group.totalWeightKg} kg combined</Text>
-    <Text style={s.heading}>Provisional weight allocation</Text>
-    <Text style={s.line}>Assigned: {preview.allocation.assignedRequestCount} requests • {preview.allocation.assignedWeightKg} kg</Text>
-    <Text style={s.line}>Unassigned: {preview.allocation.unassignedRequestCount} requests • {preview.allocation.unassignedWeightKg} kg</Text>
-    {preview.allocation.vehicles.length===0?<Text style={s.line}>No requests fit eligible vehicle capacity.</Text>:
-      preview.allocation.vehicles.map(v=><View key={v.vehicleId} style={s.matchRow}>
-        <Text style={s.line}>Vehicle {v.vehicleId.slice(0,8)} • {v.allocatedRequestCount} requests</Text>
-        <Text style={s.line}>{v.allocatedWeightKg} kg proposed • {v.remainingWeightKg} kg remaining</Text>
-      </View>)}
-    <Text style={s.line}>{preview.allocation.note}</Text>
-    <Text style={s.heading}>Choose a vehicle for a single-request offer</Text>
-    <Text style={s.line}>Only eligible vehicles can be selected. The backend rechecks road feasibility before saving the proposal.</Text>
-    {preview.candidates.filter(v=>v.eligible).length===0?<Text style={s.line}>No eligible vehicles to propose to.</Text>:null}
-    {preview.candidates.filter(v=>v.eligible).map(v=><ActionButton key={v.vehicleId}
-      label={(selectedVehicle===v.vehicleId?'Selected: ':'Select: ')+v.vehicleType.replace('_',' ')+' • '+v.bodyType+' • '+v.maximumWeightKg+' kg'}
-      variant="secondary" disabled={offerBusy||!!offer} onPress={()=>setSelectedVehicle(v.vehicleId)}/>)}
-    {selectedVehicle&&!offer?<ActionButton label="Send proposal to Driver" disabled={offerBusy} onPress={submitOffer}/>:null}
-    <Text style={s.heading}>Individual vehicle compatibility</Text>
-    {preview.candidates.length===0?<Text style={s.line}>No registered vehicles exist yet.</Text>:
-     preview.candidates.map(v=><View key={v.vehicleId} style={s.matchRow}>
-      <Text style={s.line}>{v.vehicleType.replace('_',' ')} • {v.bodyType} • {v.maximumWeightKg} kg</Text>
-      <Text style={s.line}>{v.eligible?'Passes preliminary checks':'Not eligible'}</Text>
-      {v.reasons.map(reason=><Text key={reason} style={s.line}>• {reason}</Text>)}
-     </View>)}
-    <Text style={s.line}>{preview.note}</Text>
-   </View>:null}
-  {busy?<ActivityIndicator color={COLORS.forest}/>:null}
-  <ActionButton label="Back to Farmer dashboard" variant="secondary" disabled={busy} onPress={onBack}/>
- </ScrollView>;
+export function RequestDetailScreen({ id }: { id: string }) {
+  const { go, back, token } = useNav(),
+    task = useTask();
+  const feed = useFeed(async () => {
+    const detail = await farmerRequestDetail(token, id);
+    const matches = detail.request.status === 'pending' ? await farmerRequestMatches(token, id) : undefined;
+    return { ...detail, matches };
+  });
+  const [estimate, setEstimate] = useState<{
+    vehicleId: string;
+    revision: number;
+    route: FarmerOptimizedPreview | FarmerRoadPreview;
+  }>();
+  const { request: r, matches, offers, progress } = feed.data ?? {};
+  const eligible = matches?.candidates.filter((v) => v.eligible) ?? [];
+  function estimateFor(vehicleId: string, shared: boolean) {
+    if (!r) return;
+    setEstimate(undefined);
+    void task.run<FarmerRoadPreview | FarmerOptimizedPreview>(
+      () => (shared ? farmerOptimizedPreview(token, id, vehicleId) : farmerRoadPreview(token, id, vehicleId)),
+      (route) => setEstimate({ vehicleId, revision: r.revision, route }),
+    );
+  }
+  const pins = !!r?.pickupCoordinates && !!r?.marketCoordinates;
+  return (
+    <Page title="Pickup details" feed={feed}>
+      {r ? (
+        <>
+          <LoadCard item={{ ...r, pickupName: r.pickupAddress }} />
+          {r.pickupCoordinates ? <MapLink point={r.pickupCoordinates} label="View pickup on map" /> : null}
+          {progress ? (
+            <View style={s.card}>
+              <Text style={s.h}>Trip progress</Text>
+              <Pair label="Driver" value={progress.driverName ?? 'Assigned'} />
+              <Pair label="Pickup order" value={progress.sequence + ' of ' + progress.totalStops} />
+              <Badge status={progress.status} />
+            </View>
+          ) : null}
+          {offers?.length ? (
+            <View style={s.card}>
+              <Text style={s.h}>Invitations</Text>
+              {offers.map((o) => (
+                <View key={o.id} style={s.between}>
+                  <View style={s.grow}>
+                    <Text style={s.label}>{words(o.vehicleType ?? 'Vehicle')}</Text>
+                    <Text style={s.tiny}>
+                      {o.status === 'proposed' ? 'Expires ' + when(o.expiresAt) : when(o.createdAt)}
+                    </Text>
+                  </View>
+                  <Badge status={o.status} />
+                </View>
+              ))}
+            </View>
+          ) : null}
+          {r.status === 'pending' && matches ? (
+            <>
+              <View style={s.row}>
+                <View style={s.grow}>
+                  <Button
+                    label="Edit pickup"
+                    variant="secondary"
+                    onPress={() => go({ name: 'form', existing: r })}
+                  />
+                </View>
+                <View style={s.grow}>
+                  <Button
+                    label="Cancel"
+                    variant="danger"
+                    busy={task.busy}
+                    onPress={() =>
+                      confirmAction(
+                        'Cancel pickup?',
+                        'This removes your request from the driver board.',
+                        'Cancel pickup',
+                        () => task.run(() => cancelFarmerRequest(token, id, r.revision), back),
+                        true,
+                      )
+                    }
+                  />
+                </View>
+              </View>
+              <Text style={s.h}>Vehicles for this pickup</Text>
+              <Text style={s.body}>
+                {matches.group.pendingRequestCount}{' '}
+                {matches.group.pendingRequestCount === 1 ? 'request' : 'requests'} to this market on the same
+                day · {matches.group.totalWeightKg} kg. Estimated capacity covers{' '}
+                {matches.allocation.assignedWeightKg} kg, leaving {matches.allocation.unassignedWeightKg} kg
+                unassigned.
+              </Text>
+              {!pins ? (
+                <Note message="Edit your pickup to add both map pins before inviting a vehicle." />
+              ) : null}
+              {!eligible.length ? (
+                <Note message="No vehicle currently fits this time, load and handling. Drivers can still see your listing." />
+              ) : null}
+              {eligible.map((v) => {
+                const invited = offers?.some((o) => o.vehicleId === v.vehicleId && o.status === 'proposed');
+                const plan =
+                  estimate?.vehicleId === v.vehicleId && estimate.revision === r.revision
+                    ? estimate.route
+                    : undefined;
+                return (
+                  <View key={v.vehicleId} style={s.card}>
+                    <Text style={s.h}>
+                      {words(v.vehicleType)} · {v.maximumWeightKg} kg
+                    </Text>
+                    <Text style={s.body}>
+                      {words(v.bodyType)} · Vehicle {v.vehicleId.slice(0, 6).toUpperCase()}
+                    </Text>
+                    {v.startPinned === false ? (
+                      <Note message="The driver still needs to pin a start location." />
+                    ) : pins ? (
+                      <>
+                        <View style={s.wrap}>
+                          <Button
+                            label="Shared route"
+                            variant="secondary"
+                            disabled={task.busy}
+                            onPress={() => estimateFor(v.vehicleId, true)}
+                          />
+                          <Button
+                            label="Solo route"
+                            variant="secondary"
+                            disabled={task.busy}
+                            onPress={() => estimateFor(v.vehicleId, false)}
+                          />
+                        </View>
+                        {plan?.ready ? (
+                          <View style={s.group}>
+                            <Pair
+                              label="Estimated route"
+                              value={
+                                km(plan.totalDistanceMeters) +
+                                ' · ' +
+                                Math.ceil(plan.totalDurationSeconds / 60) +
+                                ' min'
+                              }
+                            />
+                            {'pickupCount' in plan ? (
+                              <>
+                                <Pair
+                                  label="Your pickup"
+                                  value={plan.ownPickupPosition + ' of ' + plan.pickupCount}
+                                />
+                                <Pair label="Combined load" value={plan.totalWeightKg + ' kg'} />
+                                <Pair label="2-opt improvement" value={km(plan.distanceSavedMeters)} />
+                                <Text style={s.tiny}>
+                                  {plan.excludedRequestCount} other requests outside this route. Actual stops
+                                  depend on driver invitations.
+                                </Text>
+                              </>
+                            ) : (
+                              plan.legs.map((leg, i) => (
+                                <Pair
+                                  key={leg.from}
+                                  label={i ? 'Pickup to market' : 'Start to pickup'}
+                                  value={km(leg.distanceMeters)}
+                                />
+                              ))
+                            )}
+                          </View>
+                        ) : plan ? (
+                          <Note
+                            message={
+                              plan.reasons.includes('missing_driver_start_coordinates')
+                                ? 'The driver needs to pin their starting place.'
+                                : 'No route fits right now. Refresh or choose another vehicle.'
+                            }
+                          />
+                        ) : null}
+                        {invited ? (
+                          <Badge status="proposed" />
+                        ) : (
+                          <Button
+                            label="Invite driver"
+                            icon={Send}
+                            busy={task.busy}
+                            onPress={() =>
+                              confirmAction(
+                                'Invite this driver?',
+                                'The driver has 30 minutes to accept. Compatible invitations may travel together.',
+                                'Send invite',
+                                () =>
+                                  task.run(
+                                    () => createFarmerOffer(token, id, v.vehicleId),
+                                    () => void feed.refresh(),
+                                  ),
+                              )
+                            }
+                          />
+                        )}
+                      </>
+                    ) : null}
+                  </View>
+                );
+              })}
+              <Note error message={task.error} />
+              <Text style={s.tiny}>
+                Road estimates by OSRM · © OpenStreetMap contributors. Travel times exclude traffic and
+                loading.
+              </Text>
+            </>
+          ) : null}
+        </>
+      ) : null}
+    </Page>
+  );
 }
-const s=StyleSheet.create({page:{padding:22,gap:16,paddingBottom:45},kicker:{color:COLORS.forest,fontSize:11,fontWeight:'800',letterSpacing:1.4},title:{fontSize:28,fontWeight:'800',color:COLORS.ink},card:{backgroundColor:COLORS.white,borderWidth:1,borderColor:COLORS.line,borderRadius:14,padding:18,gap:13},heading:{fontSize:19,fontWeight:'700',color:COLORS.ink},line:{fontSize:15,lineHeight:23,color:COLORS.secondary},error:{color:'#A12727',fontSize:14},matchRow:{paddingVertical:10,borderTopWidth:1,borderColor:COLORS.line,gap:4}});

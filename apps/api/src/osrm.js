@@ -21,7 +21,7 @@ export async function roadMatrix(points, { baseUrl = 'https://router.project-osr
   url.searchParams.set('annotations', 'distance,duration');
   let response;
   try {
-    response = await fetchImpl(url.toString(), { method: 'GET', signal: AbortSignal.timeout(timeoutMs), headers: { Accept: 'application/json' } });
+    response = await fetchImpl(url.toString(), { method: 'GET', signal: AbortSignal.timeout(timeoutMs), headers: { Accept: 'application/json', 'User-Agent':'ATPRO/0.3 (https://github.com/ChiranjibiOli/ATPRO)' } });
   } catch { throw new RoutingUnavailableError('Road routing service is unavailable or timed out.'); }
   if (!response?.ok) throw new RoutingUnavailableError('Road routing service returned an HTTP error.');
   let data;
@@ -35,4 +35,27 @@ export async function roadMatrix(points, { baseUrl = 'https://router.project-osr
     throw new RoutingUnavailableError('Road matrix is incomplete or contains unreachable locations.');
   return { distancesMeters: data.distances, durationsSeconds: data.durations, pointCount: n,
     note: 'Road-network estimates only. No pickup order, vehicle allocation, perishability or booking has been confirmed.' };
+}
+
+// Small, process-local cache for classroom use. Repeated previews and invitations
+// for the same ordered pins share the same request. Do not persist personal pins.
+export function createRoadProvider({baseUrl = process.env.ATPRO_OSRM_URL, fetchImpl = fetch} = {}) {
+  const cache = new Map();
+  let nextStart = 0;
+  return async points => {
+    const key = points.map(osrmCoordinate).join(';');
+    const now = Date.now();
+    for (const [k,entry] of cache) if (entry.until <= now) cache.delete(k);
+    const hit = cache.get(key);
+    if (hit) return hit.promise;
+    const delay = Math.max(0,nextStart-now);
+    if (delay > 4000) throw new RoutingUnavailableError('Routing busy. Try again shortly.');
+    nextStart = now + delay + 1100;
+    const promise = new Promise(resolve => setTimeout(resolve,delay))
+      .then(() => roadMatrix(points,{baseUrl,fetchImpl}))
+      .catch(error => { cache.delete(key); throw error; });
+    if (cache.size >= 64) cache.delete(cache.keys().next().value);
+    cache.set(key,{promise,until:now + 120000});
+    return promise;
+  };
 }

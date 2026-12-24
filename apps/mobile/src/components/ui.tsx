@@ -1,0 +1,402 @@
+import React, { type ReactNode, useState } from 'react';
+import {
+  View,
+  Text,
+  TextInput,
+  ScrollView,
+  Pressable,
+  KeyboardAvoidingView,
+  Platform,
+  StyleSheet,
+  ActivityIndicator,
+  RefreshControl,
+  Alert,
+  type TextInputProps,
+} from 'react-native';
+import {
+  Apple,
+  Carrot,
+  Wheat,
+  Package,
+  ArrowLeft,
+  ChevronRight,
+  Eye,
+  EyeOff,
+  MapPin,
+  Navigation,
+  RefreshCw,
+  Sprout,
+  UserRound,
+  type LucideIcon,
+} from 'lucide-react-native';
+import { c, font } from '../theme/palette';
+import { useNav } from '../navigation';
+import { when, words } from '../domain/forms';
+import type { Listing } from '../auth/client';
+export { c, font };
+export { ActionButton as Button } from './ActionButton';
+export const s = StyleSheet.create({
+  title: { color: c.ink, fontFamily: font.heavy, fontSize: 32, lineHeight: 39, letterSpacing: -1.15 },
+  h: { color: c.ink, fontFamily: font.heavy, fontSize: 21, lineHeight: 28, letterSpacing: -0.55 },
+  body: { color: c.muted, fontFamily: font.regular, fontSize: 15, lineHeight: 22 },
+  label: { color: c.ink, fontFamily: font.bold, fontSize: 15, lineHeight: 21 },
+  tiny: { color: c.muted, fontFamily: font.bold, fontSize: 12, lineHeight: 18 },
+  kicker: {
+    fontFamily: font.heavy,
+    fontSize: 11,
+    letterSpacing: 1.6,
+    color: c.green,
+    textTransform: 'uppercase',
+  },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  wrap: { flexDirection: 'row', gap: 8, flexWrap: 'wrap', alignItems: 'center' },
+  grow: { flex: 1 },
+  group: { gap: 9 },
+  section: { gap: 15 },
+  card: {
+    backgroundColor: c.white,
+    borderColor: c.line,
+    borderWidth: 1,
+    borderRadius: 21,
+    padding: 17,
+    gap: 13,
+  },
+  line: { borderBottomWidth: 1, borderColor: c.line },
+  input: {
+    flex: 1,
+    color: c.ink,
+    fontFamily: font.regular,
+    fontSize: 16,
+    paddingVertical: 12,
+    minHeight: 52,
+  },
+  icon: {
+    height: 44,
+    width: 44,
+    borderRadius: 22,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: c.white,
+    borderWidth: 1,
+    borderColor: c.line,
+  },
+  hero: { backgroundColor: c.pine, padding: 20, borderRadius: 24, gap: 14 },
+  err: { fontSize: 14, color: c.red, fontFamily: font.bold, lineHeight: 20 },
+});
+export function Round({
+  label,
+  icon: Icon,
+  onPress,
+}: {
+  label: string;
+  icon: LucideIcon;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityLabel={label}
+      accessibilityRole="button"
+      style={({ pressed }) => [s.icon, pressed && { backgroundColor: c.mint }]}
+      onPress={onPress}
+    >
+      <Icon size={21} color={c.ink} />
+    </Pressable>
+  );
+}
+export function Link({
+  label,
+  onPress,
+  disabled = false,
+}: {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <Pressable
+      disabled={disabled}
+      accessibilityRole="button"
+      onPress={onPress}
+      style={{ minHeight: 44, justifyContent: 'center', alignSelf: 'center', opacity: disabled ? 0.45 : 1 }}
+    >
+      <Text style={[s.label, { color: c.green, textAlign: 'center' }]}>{label}</Text>
+    </Pressable>
+  );
+}
+export function Brand() {
+  return (
+    <View style={s.row}>
+      <View style={[s.icon, { borderWidth: 0, backgroundColor: c.pine }]}>
+        <Sprout color={c.lime} size={26} />
+      </View>
+      <Text style={[s.h, { fontSize: 23, letterSpacing: -1 }]}>ATPRO</Text>
+    </View>
+  );
+}
+type Feed = { data?: unknown; busy: boolean; error: string; refresh: () => void };
+export function Page({
+  title,
+  subtitle,
+  children,
+  feed,
+  root = false,
+  footer,
+}: {
+  title: string;
+  subtitle?: string;
+  children: ReactNode;
+  feed?: Feed;
+  root?: boolean;
+  footer?: ReactNode;
+}) {
+  const { back, go, user, notice } = useNav();
+  return (
+    <KeyboardAvoidingView style={s.grow} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <View style={[s.between, { paddingHorizontal: 20, paddingVertical: 10 }]}>
+        {root ? (
+          <View style={s.row}>
+            <Round label="My account" icon={UserRound} onPress={() => go({ name: 'profile' })} />
+            <View>
+              <Text style={s.kicker}>{user?.role}</Text>
+              <Text numberOfLines={1} style={[s.label, { maxWidth: 185 }]}>
+                {user?.name}
+              </Text>
+            </View>
+          </View>
+        ) : (
+          <Round icon={ArrowLeft} label="Back" onPress={back} />
+        )}
+        {feed ? <Round label="Refresh" icon={RefreshCw} onPress={feed.refresh} /> : <Brand />}
+      </View>
+      <ScrollView
+        automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: 36, gap: 19 }}
+        refreshControl={
+          feed ? (
+            <RefreshControl
+              refreshing={!!feed.data && feed.busy}
+              onRefresh={feed.refresh}
+              tintColor={c.green}
+            />
+          ) : undefined
+        }
+      >
+        <View style={{ gap: 6 }}>
+          <Text accessibilityRole="header" style={s.title}>
+            {title}
+          </Text>
+          {subtitle ? <Text style={s.body}>{subtitle}</Text> : null}
+        </View>
+        {notice ? <Note message={notice} /> : null}
+        {feed?.error ? <Note error message={feed.error} /> : null}
+        {feed && !feed.data ? (
+          feed.error ? (
+            <Link label="Try again" onPress={feed.refresh} />
+          ) : (
+            <ActivityIndicator color={c.green} />
+          )
+        ) : (
+          children
+        )}
+      </ScrollView>
+      {footer}
+    </KeyboardAvoidingView>
+  );
+}
+export function Note({ message, error = false }: { message?: string; error?: boolean }) {
+  if (!message) return null;
+  return (
+    <View style={{ borderRadius: 14, padding: 14, backgroundColor: error ? '#FDECE5' : c.mint }}>
+      <Text
+        accessibilityRole={error ? 'alert' : undefined}
+        style={error ? s.err : [s.body, { color: c.pine }]}
+      >
+        {message}
+      </Text>
+    </View>
+  );
+}
+export function Field({
+  label,
+  error,
+  secret,
+  hint,
+  ...props
+}: TextInputProps & { label: string; error?: string; secret?: boolean; hint?: string }) {
+  const [show, setShow] = useState(false);
+  const Icon = show ? EyeOff : Eye;
+  return (
+    <View style={{ gap: 6, minWidth: 0 }}>
+      <Text style={s.label}>{label}</Text>
+      <View
+        style={[
+          s.row,
+          {
+            backgroundColor: c.white,
+            paddingHorizontal: 14,
+            borderColor: error ? c.red : '#C8D6CC',
+            borderWidth: 1,
+            borderRadius: 14,
+          },
+        ]}
+      >
+        <TextInput
+          accessibilityLabel={label}
+          style={s.input}
+          placeholderTextColor="#76867F"
+          autoCorrect={false}
+          autoCapitalize="none"
+          secureTextEntry={secret && !show}
+          {...props}
+        />
+        {secret ? (
+          <Pressable
+            accessibilityLabel={(show ? 'Hide ' : 'Show ') + label}
+            accessibilityRole="button"
+            hitSlop={10}
+            onPress={() => setShow(!show)}
+          >
+            <Icon size={21} color={c.muted} />
+          </Pressable>
+        ) : null}
+      </View>
+      {error ? (
+        <Text accessibilityRole="alert" style={s.err}>
+          {error}
+        </Text>
+      ) : hint ? (
+        <Text style={s.tiny}>{hint}</Text>
+      ) : null}
+    </View>
+  );
+}
+export function Choices<T extends string>({
+  label,
+  choices,
+  value,
+  onChange,
+}: {
+  label: string;
+  choices: readonly T[];
+  value: T;
+  onChange: (v: T) => void;
+}) {
+  return (
+    <View style={s.group}>
+      <Text style={s.label}>{label}</Text>
+      <View style={s.wrap}>
+        {choices.map((item) => (
+          <Pressable
+            key={item}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: item === value }}
+            onPress={() => onChange(item)}
+            style={{
+              backgroundColor: item === value ? c.pine : c.white,
+              borderColor: item === value ? c.pine : c.line,
+              borderWidth: 1,
+              minHeight: 44,
+              justifyContent: 'center',
+              paddingHorizontal: 14,
+              borderRadius: 22,
+            }}
+          >
+            <Text style={[s.label, { fontSize: 14, color: item === value ? c.white : c.muted }]}>
+              {words(item)}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
+}
+export function Badge({ status }: { status: string }) {
+  const waiting = ['pending', 'proposed', 'pending_pickup'].includes(status);
+  const muted = ['declined', 'cancelled', 'unavailable', 'expired'].includes(status);
+  return (
+    <View
+      style={{
+        alignSelf: 'flex-start',
+        backgroundColor: waiting ? c.sand : muted ? c.paper : c.mint,
+        paddingVertical: 5,
+        paddingHorizontal: 10,
+        borderRadius: 14,
+      }}
+    >
+      <Text style={[s.tiny, { color: waiting ? c.rust : muted ? c.muted : c.green }]}>{words(status)}</Text>
+    </View>
+  );
+}
+export function Pair({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={s.between}>
+      <Text style={s.body}>{label}</Text>
+      <Text style={[s.label, { flexShrink: 1, textAlign: 'right' }]}>{value}</Text>
+    </View>
+  );
+}
+export function Journey({ from, to }: { from: string; to: string }) {
+  return (
+    <View style={{ gap: 10 }}>
+      <View style={s.row}>
+        <MapPin size={17} color={c.green} />
+        <Text style={[s.label, s.grow]}>{from}</Text>
+      </View>
+      <View style={s.row}>
+        <Navigation size={17} color={c.rust} />
+        <Text style={[s.label, s.grow]}>{to}</Text>
+      </View>
+    </View>
+  );
+}
+export function LoadCard({ item, onPress }: { item: Listing; onPress?: () => void }) {
+  const Icon = { fruit: Apple, vegetable: Carrot, grain: Wheat, other: Package }[item.category] ?? Package;
+  const content = (
+    <View style={s.card}>
+      <View style={s.between}>
+        <View style={[s.icon, { backgroundColor: c.sand, borderWidth: 0, borderRadius: 15 }]}>
+          <Icon size={24} color={c.rust} />
+        </View>
+        <View style={s.grow}>
+          <Text style={s.h}>{item.productName}</Text>
+          <Text style={s.tiny}>
+            {item.quantityKg} kg · {words(item.handling)}
+          </Text>
+        </View>
+        <Badge status={item.status} />
+      </View>
+      <Text style={s.tiny}>
+        {words(item.category)} · {item.maxTransitHours} h max transit
+      </Text>
+      <Journey from={item.pickupName || 'Private pickup'} to={item.marketName} />
+      <View style={s.line} />
+      <View style={s.between}>
+        <Text style={[s.body, s.grow]}>
+          {when(item.pickupAt)} NPT{item.farmerName ? ' · ' + item.farmerName : ''}
+        </Text>
+        {onPress ? <ChevronRight color={c.green} size={19} /> : null}
+      </View>
+    </View>
+  );
+  return onPress ? (
+    <Pressable accessibilityRole="button" onPress={onPress}>
+      {content}
+    </Pressable>
+  ) : (
+    content
+  );
+}
+export function confirmAction(
+  title: string,
+  body: string,
+  action: string,
+  fn: () => void,
+  destructive = false,
+) {
+  Alert.alert(title, body, [
+    { text: 'Go back', style: 'cancel' },
+    { text: action, style: destructive ? 'destructive' : 'default', onPress: fn },
+  ]);
+}

@@ -1,0 +1,93 @@
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
+import { AppState } from 'react-native';
+import {
+  ApiError,
+  type AuthUser,
+  type UserRole,
+  type LoginResult,
+  type TransportRequest,
+  type Plan,
+} from './auth/client';
+
+export type Screen =
+  | { name: 'home' | 'roles' | 'signup' | 'dashboard' | 'vehicle' | 'offers' | 'shift' | 'trips' | 'profile' }
+  | { name: 'register'; role: 'farmer' | 'driver' }
+  | { name: 'login'; role?: UserRole; email?: string }
+  | { name: 'form'; existing?: TransportRequest }
+  | { name: 'detail'; id: string }
+  | { name: 'plan'; plan: Plan };
+export type Navigation = {
+  page: Screen;
+  go: (page: Screen) => void;
+  replace: (page: Screen) => void;
+  back: () => void;
+  home: () => void;
+  user: AuthUser | null;
+  token: string;
+  login: (data: LoginResult) => Promise<void>;
+  signOut: () => Promise<void>;
+  expired: () => void;
+  preference: UserRole | null;
+  remember: (role: UserRole | null) => void;
+  notice: string;
+};
+export const Context = createContext<Navigation>(null!);
+export const useNav = () => useContext(Context);
+export function useTask() {
+  const { expired, token } = useNav();
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState(''),
+    [fields, setFields] = useState<Record<string, string>>({});
+  const running = useRef(false),
+    mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  async function run<T>(op: () => Promise<T>, done?: (value: T) => void) {
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
+    setError('');
+    setFields({});
+    try {
+      const value = await op();
+      if (mounted.current) done?.(value);
+    } catch (e) {
+      if (!mounted.current) return;
+      if (token && e instanceof ApiError && e.status === 401) {
+        expired();
+        return;
+      }
+      setFields(e instanceof ApiError ? (e.fields ?? {}) : {});
+      setError(e instanceof Error ? e.message : 'Something went wrong. Try again.');
+    } finally {
+      running.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  }
+  return { run, busy, error, fields, setFields, setError };
+}
+// Each page mounts for one route and session. Serialize refreshes and pause in background.
+export function useFeed<T>(load: () => Promise<T>, poll = true) {
+  const [data, setData] = useState<T>();
+  const task = useTask();
+  const refresh = () => task.run(load, setData);
+  useEffect(() => {
+    void refresh();
+    if (!poll) return;
+    const timer = setInterval(() => {
+      if (AppState.currentState === 'active') void refresh();
+    }, 15000);
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void refresh();
+    });
+    return () => {
+      clearInterval(timer);
+      sub.remove();
+    };
+  }, []);
+  return { data, refresh, busy: task.busy, error: task.error };
+}

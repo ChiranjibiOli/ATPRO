@@ -3,7 +3,7 @@
     "name": "ATPRO",
     "slug": "atpro-mobile",
     "scheme": "atpro",
-    "version": "0.1.0",
+    "version": "0.3.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
@@ -16,7 +16,16 @@
       "bundleIdentifier": "com.chiranjibioli.atpro"
     },
     "extra": {
-      "projectStage": "public-mobile-foundation"
-    }
+      "projectStage": "dispatch"
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Use your location to pin a pickup or vehicle start when you ask."
+        }
+      ],
+      "expo-secure-store"
+    ]
   }
 }

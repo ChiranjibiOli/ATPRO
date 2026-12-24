@@ -1,13 +1,16 @@
-export const COLORS = {
-  canvas: '#F6F8F4',
+export const c = {
+  paper: '#F8F9F4',
   white: '#FFFFFF',
-  ink: '#14281D',
-  secondary: '#4B6457',
-  muted: '#6D8175',
-  forest: '#145B40',
-  forestPressed: '#104631',
-  forestTint: '#E6F0E9',
-  line: '#D7E1D8',
-  warningTint: '#FFF4DA',
-  warningInk: '#654B15',
-} as const;
+  ink: '#122E26',
+  muted: '#526961',
+  line: '#DBE4DB',
+  green: '#126149',
+  pine: '#093E33',
+  lime: '#DBF37F',
+  mint: '#E2F2E6',
+  rust: '#A34418',
+  sand: '#FFF1D7',
+  red: '#A42A2A',
+  blue: '#224B72',
+};
+export const font = { regular: 'Manrope_500Medium', bold: 'Manrope_700Bold', heavy: 'Manrope_800ExtraBold' };

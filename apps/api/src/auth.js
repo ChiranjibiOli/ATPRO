@@ -4,14 +4,15 @@ const scrypt = promisify(scryptCallback);
 export const ROLE_SIGNUP = ['farmer', 'driver'];
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export function normalizeEmail(value) { return typeof value === 'string' ? value.trim().toLowerCase() : ''; }
-export function validateRegistration(data) {
+export function validateRegistration(data, allowedRoles = ROLE_SIGNUP) {
   const errors = {};
   const name = typeof data?.name === 'string' ? data.name.trim() : '';
   const email = normalizeEmail(data?.email);
   if (name.length < 2 || name.length > 100) errors.name = 'Name must contain 2–100 characters.';
-  if (email.length > 254 || !emailPattern.test(email)) errors.email = 'Enter a valid email.';
-  if (typeof data?.password !== 'string' || data.password.length < 12 || data.password.length > 128) errors.password = 'Use a password of 12–128 characters.';
-  if (!ROLE_SIGNUP.includes(data?.role)) errors.role = 'Choose Farmer or Driver.';
+  if (email.length > 254 || email.includes('..') || /^[.]|[.]@|@[.-]|[.-]$/.test(email) || !emailPattern.test(email)) errors.email = 'Enter a valid email.';
+  if (data?.confirmPassword !== undefined && data.confirmPassword !== data.password) errors.confirmPassword = 'Passwords do not match.';
+  if (typeof data?.password !== 'string' || data.password.trim().length < 12 || data.password.length > 128) errors.password = 'Use a password of 12–128 characters.';
+  if (!allowedRoles.includes(data?.role)) errors.role = 'Choose Farmer or Driver.';
   return { errors, clean: { name, email, role: data?.role } };
 }
 export async function passwordHash(password, salt = randomBytes(16).toString('hex')) {

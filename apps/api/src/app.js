@@ -1,3 +1,4 @@
+import { board, createPlanner, offerView, tripsFor } from './dispatch.js';
 import { transitionTrip } from './trip-lifecycle.js';
 import { createServer } from 'node:http';
 import { validateVehicle, createVehicle } from './vehicles.js';
@@ -5,9 +6,9 @@ import { validateAvailability, validateEligibilityQuery, previewVehicleEligibili
 import { validateTransportRequest, createRequest } from './requests.js';
 import { previewRequestMatches } from './matching.js';
 import { routeReadiness, summarizeRoadMatrix } from './route-preview.js';
-import { roadMatrix, RoutingUnavailableError } from './osrm.js';
+import { createRoadProvider, RoutingUnavailableError } from './osrm.js';
 import { optimizedFarmerPreview } from './optimized-preview.js';
-import { offerReadiness, proposedOffer, transitionOffer, offerPublic } from './offers.js';
+import { shiftKey, occupied, offerReadiness, proposedOffer, transitionOffer, offerPublic } from './offers.js';
 import { newToken, newUser, normalizeEmail, passwordHash, passwordMatches, publicUser, tokenDigest, validateRegistration } from './auth.js';
 
 const respond = (res, status, data) => {
@@ -39,7 +40,8 @@ function createLimiter({ limit = 12, windowMs = 60_000 } = {}) {
   };
 }
 const badCredentials = { error: 'Invalid email or password.' };
-export function createApp({ store, now = () => Date.now(), limiter = createLimiter(), matrixProvider = roadMatrix }) {
+export function createApp({ store, now = () => Date.now(), limiter = createLimiter(), matrixProvider = createRoadProvider() }) {
+  const planner = createPlanner(matrixProvider);
   return createServer(async (req, res) => {
     try {
       const path = new URL(req.url ?? '/', 'http://localhost').pathname;
@@ -61,13 +63,13 @@ export function createApp({ store, now = () => Date.now(), limiter = createLimit
           return result ? respond(res, 201, { user: result }) : respond(res, 409, { error: 'This email is already registered.' });
         }
         const email = normalizeEmail(data?.email);
-        if (!email || typeof data?.password !== 'string') return respond(res, 400, { error: 'Email and password are required.' });
+        if (!email || typeof data?.password !== 'string' || !data.password || data.password.length > 128) return respond(res, 400, { error: 'Email and password are required.' });
         const db = await store.read();
         const user = db.users.find(u => u.email === email);
         // Always run password hashing, even for unknown users, to reduce account enumeration via timing.
         const ok = user ? await passwordMatches(data.password, user.passwordSalt, user.passwordHash)
           : await passwordMatches(data.password, '00000000000000000000000000000000', '00'.repeat(64));
-        if (!user || !ok) return respond(res, 401, badCredentials);
+        if (!user || !ok || (data.role !== undefined && data.role !== user.role)) return respond(res, 401, badCredentials);
         const token = newToken();
         const expiresAt = new Date(now() + 8 * 60 * 60 * 1000).toISOString();
         await store.transaction(db2 => {
@@ -224,6 +226,41 @@ export function createApp({ store, now = () => Date.now(), limiter = createLimit
           return respond(res, 503, { error: 'Road optimization is currently unavailable. Try again later.' });
         }
       }
+      const review = /^\/api\/driver\/offers\/([0-9a-f-]{36})\/route$/.exec(path);
+      const confirm = /^\/api\/driver\/plans\/([0-9a-f-]{36})\/accept$/.exec(path);
+      const trips = /^\/api\/driver\/trips(?:\/([0-9a-f-]{36}))?$/.exec(path);
+      const admin = path === '/api/admin/requests';
+      if ((req.method === 'GET' && (admin || path === '/api/driver/requests' || trips)) ||
+          (req.method === 'POST' && (review || confirm))) {
+        const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? '')?.[1];
+        if (!token) return respond(res,401,{error:'Authentication required.'});
+        const currentUser = data => {
+          const session = data.sessions.find(s => s.tokenHash === tokenDigest(token) && Date.parse(s.expiresAt) > now());
+          return session && data.users.find(u => u.id === session.userId);
+        };
+        const db = await store.read();
+        const user = currentUser(db);
+        if (!user) return respond(res,401,{error:'Session expired.'});
+        if (user.role !== (admin ? 'admin' : 'driver')) return respond(res,403,{error:'Access denied.'});
+        if (trips) {
+          const list = tripsFor(db,user.id);
+          if (!trips[1]) return respond(res,200,{trips:list});
+          const trip = list.find(t => t.id === trips[1]);
+          return trip ? respond(res,200,{trip}) : respond(res,404,{error:'Trip not found.'});
+        }
+        if (!review && !confirm) return respond(res,200,board(db,admin,now()));
+        if (review && !limiter('route-review:'+user.id)) return respond(res,429,{error:'Try again in one minute.'});
+        const outcome = review ? await planner.review(db,user.id,review[1],now()) :
+          await store.transaction(data => {
+            const driver = currentUser(data);
+            if (driver?.id !== user.id || driver.role !== 'driver')
+              return {value:{status:401,error:'Session expired.'}};
+            const result = planner.accept(data,driver.id,confirm[1],now());
+            return {write:result.status===200,value:result};
+          });
+        const {status,...payload} = outcome;
+        return respond(res,status,payload);
+      }
       const pickupParts = /^\/api\/driver\/trips\/([0-9a-f-]{36})\/pickups\/([0-9a-f-]{36})\/confirm$/.exec(path);
       const deliveryParts = /^\/api\/driver\/trips\/([0-9a-f-]{36})\/deliver$/.exec(path);
       if (req.method === 'POST' && (pickupParts || deliveryParts)) {
@@ -255,7 +292,7 @@ export function createApp({ store, now = () => Date.now(), limiter = createLimit
         const expected=farmerOfferParts?'farmer':'driver';
         if(user.role!==expected)return respond(res,403,{error:expected==='farmer'?'Farmer access required.':'Driver access required.'});
         if(path==='/api/driver/offers') {
-          const offers=(db.offers??[]).filter(o=>o.driverId===user.id).map(offerPublic)
+          const offers=(db.offers??[]).filter(o=>o.driverId===user.id).map(o=>offerView(db,o,now()))
             .sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
           return respond(res,200,{offers});
         }
@@ -283,10 +320,10 @@ export function createApp({ store, now = () => Date.now(), limiter = createLimit
           const current=(data.requests??[]).find(r=>r.id===request.id&&r.farmerId===user.id);
           const valid=current&&offerReadiness(data,current,input.vehicleId,now());
           if(!current||current.status!=='pending'||(current.revision??1)!==proposal.offer.requestRevision||
-            valid.error||current.quantityKg!==proposal.offer.weightKg||
+            valid.error||shiftKey(valid.declaration)!==proposal.offer.shift||current.quantityKg!==proposal.offer.weightKg||
             current.marketName!==proposal.offer.marketName||
             (data.offers??[]).some(o=>o.requestId===current.id&&o.vehicleId===input.vehicleId&&
-              o.status==='proposed'&&Date.parse(o.expiresAt)>now()))
+              o.status==='proposed'&&o.requestRevision===(current.revision??1)&&(!o.shift||o.shift===proposal.offer.shift)&&Date.parse(o.expiresAt)>now()))
             return {value:null};
           data.offers??=[];data.offers.push(proposal.offer);
           return {write:true,value:offerPublic(proposal.offer)};
@@ -312,7 +349,16 @@ export function createApp({ store, now = () => Date.now(), limiter = createLimit
         if (user.role !== 'farmer') return respond(res, 403, { error: 'Farmer access required.' });
         const own = (db.requests ?? []).find(r => r.id === detailMatch[1] && r.farmerId === user.id);
         if (!own) return respond(res, 404, { error: 'Request not found.' });
-        if (req.method === 'GET') return respond(res, 200, { request: { ...own, revision: own.revision ?? 1 } });
+        if (req.method === 'GET') {
+          const offers = (db.offers ?? []).filter(o => o.requestId === own.id && o.farmerId === user.id)
+            .map(o => offerView(db,o,now())).reverse();
+          const assignment = (db.tripAssignments ?? []).find(a => a.requestId === own.id);
+          const trip = assignment && (db.trips ?? []).find(t => t.id === assignment.tripId);
+          const progress = trip ? { sequence:assignment.sequence, status:assignment.status,
+            driverName:db.users.find(u => u.id === trip.driverId)?.name,
+            totalStops:db.tripAssignments.filter(a => a.tripId === trip.id).length } : null;
+          return respond(res, 200, { request: { ...own, revision: own.revision ?? 1 },offers,progress });
+        }
         const input = await bodyJson(req);
         if (!Number.isSafeInteger(input?.revision) || input.revision < 1)
           return respond(res, 400, { error: 'A valid request revision is required.', fields: { revision: 'Revision must be a positive integer.' } });
@@ -392,6 +438,7 @@ export function createApp({ store, now = () => Date.now(), limiter = createLimit
         const saved=await store.transaction(data=>{
           const owned=(data.vehicles??[]).some(v=>v.id===vehicle.id&&v.driverId===user.id);
           if (!owned) return {value:null};
+          if (occupied(data, vehicle, clean.date)) return {value:'booked'};
           data.availability??=[];
           const existing=data.availability.find(a=>a.vehicleId===vehicle.id&&a.date===clean.date);
           const declaration={vehicleId:vehicle.id,driverId:user.id,...clean,updatedAt:new Date(now()).toISOString()};
@@ -399,6 +446,7 @@ export function createApp({ store, now = () => Date.now(), limiter = createLimit
           else data.availability.push(declaration);
           return {write:true,value:declaration};
         });
+        if (saved === 'booked') return respond(res,409,{error:'Finish the booked trip before changing this shift.'});
         return saved ? respond(res,200,{availability:saved}) : respond(res,404,{error:'Vehicle not found.'});
       }
       return respond(res, 404, { error: 'Not found.' });

@@ -1,58 +1,195 @@
-import React,{useCallback,useEffect,useRef,useState} from 'react';
-import {ActivityIndicator,Alert,ScrollView,StyleSheet,Text,View} from 'react-native';
-import {ActionButton} from '../components/ActionButton';
-import {ApiError,driverOffers,decideDriverOffer,type TransportOffer} from '../auth/client';
-import {COLORS} from '../theme/palette';
+import React from 'react';
+import { Text, View } from 'react-native';
+import { Route, Flag, Truck } from 'lucide-react-native';
+import { driverOffers, decideDriverOffer, reviewRoute, acceptRoute, type Plan } from '../auth/client';
+import { km, when, words } from '../domain/forms';
+import { Badge, Button, c, confirmAction, Journey, Note, Page, s } from '../components/ui';
+import { useFeed, useNav, useTask } from '../navigation';
 
-export function DriverOffersScreen({token,onBack,onExpired}:{token:string;onBack:()=>void;onExpired:()=>void}){
- const [offers,setOffers]=useState<TransportOffer[]>([]);
- const [loading,setLoading]=useState(true),[busy,setBusy]=useState<string|null>(null);
- const [error,setError]=useState<string|null>(null),[message,setMessage]=useState<string|null>(null);
- const expired=useRef(onExpired);expired.current=onExpired;
- const load=useCallback(async()=>{
-  setLoading(true);setError(null);
-  try{setOffers((await driverOffers(token)).offers);}
-  catch(e){if(e instanceof ApiError&&e.status===401){expired.current();return;}setError(e instanceof Error?e.message:'Unable to load offers.');}
-  finally{setLoading(false);}
- },[token]);
- useEffect(()=>{void load();},[load]);
- const decide=(offer:TransportOffer,decision:'accept'|'decline')=>{
-  Alert.alert(decision==='accept'?'Accept this trip?':'Decline this proposal?',
-   decision==='accept'?'Acceptance creates a confirmed trip for this single request.':'This proposal will be declined.',[
-   {text:'Cancel',style:'cancel'},
-   {text:decision==='accept'?'Accept trip':'Decline',style:decision==='decline'?'destructive':'default',onPress:()=>{void (async()=>{
-    setBusy(offer.id);setError(null);setMessage(null);
-    try{const result=await decideDriverOffer(token,offer.id,decision);
-      setMessage(result.trip?'Trip accepted: '+result.trip.id.slice(0,8):'Proposal declined.');
-      await load();
-    }catch(e){if(e instanceof ApiError&&e.status===401){expired.current();return;}
-      setError(e instanceof Error?e.message:'Could not update proposal.');
-      await load();
-    }finally{setBusy(null);}
-   })();}}
-  ]);
- };
- return <ScrollView contentContainerStyle={s.page}>
-  <Text style={s.kicker}>DRIVER • OFFERS</Text><Text style={s.title}>Transport proposals</Text>
-  <Text style={s.line}>Proposals are for one request each. Accepting confirms a trip; declining does not.</Text>
-  <ActionButton label="Refresh offers" variant="secondary" disabled={loading||!!busy} onPress={()=>void load()}/>
-  {loading?<ActivityIndicator color={COLORS.forest}/>:null}
-  {error?<View accessibilityRole="alert"><Text style={s.error}>{error}</Text><ActionButton label="Retry loading offers" onPress={()=>void load()}/></View>:null}
-  {message?<Text accessibilityRole="alert" style={s.line}>{message}</Text>:null}
-  {!loading&&!error&&offers.length===0?<Text style={s.line}>No transport proposals yet.</Text>:null}
-  {!loading&&offers.map(offer=>{
-   const pending=offer.status==='proposed'&&Date.parse(offer.expiresAt)>Date.now();
-   return <View key={offer.id} style={s.card}>
-    <Text style={s.heading}>{offer.marketName} • {offer.weightKg} kg</Text>
-    <Text style={s.line}>Pickup date: {offer.pickupDate}</Text>
-    <Text style={s.line}>Status: {pending?'Awaiting your decision':offer.status==='proposed'?'Expired':offer.status}</Text>
-    <Text style={s.line}>Distance: {(offer.distanceMeters/1000).toFixed(2)} km • Estimated driving: {(offer.durationSeconds/60).toFixed(1)} min</Text>
-    <Text style={s.line}>Expires: {new Date(offer.expiresAt).toLocaleString('en-NP',{timeZone:'Asia/Kathmandu'})} NPT</Text>
-    {pending?<><ActionButton label="Accept proposal" disabled={!!busy} onPress={()=>decide(offer,'accept')}/>
-     <ActionButton label="Decline proposal" variant="secondary" disabled={!!busy} onPress={()=>decide(offer,'decline')}/></>:null}
-   </View>;
-  })}
-  <ActionButton label="Back to Driver dashboard" variant="secondary" disabled={!!busy} onPress={onBack}/>
- </ScrollView>;
+export function DriverOffersScreen() {
+  const { token, go } = useNav(),
+    task = useTask();
+  const feed = useFeed(() => driverOffers(token));
+  return (
+    <Page
+      title="Driver offers"
+      subtitle="Farmers invite a specific vehicle. Review the suggested route before accepting."
+      feed={feed}
+    >
+      <Note error message={task.error} />
+      {!feed.data?.offers.length ? (
+        <Text style={s.body}>No invitations yet. Make sure your shift has a starting pin.</Text>
+      ) : null}
+      {feed.data?.offers.map((o) => (
+        <View key={o.id} style={s.card}>
+          <View style={s.between}>
+            <Text style={[s.h, s.grow]}>
+              {o.productName ?? 'Produce'} · {o.weightKg} kg
+            </Text>
+            <Badge status={o.status} />
+          </View>
+          <Journey from={o.pickupName ?? 'Pickup'} to={o.marketName} />
+          <Text style={s.body}>
+            {o.pickupAt ? when(o.pickupAt) + ' NPT' : o.pickupDate} · {km(o.distanceMeters)} solo
+          </Text>
+          {o.status === 'proposed' ? (
+            <>
+              <Text style={s.tiny}>Expires {when(o.expiresAt)} NPT</Text>
+              <Button
+                label="Review route"
+                icon={Route}
+                busy={task.busy}
+                onPress={() =>
+                  task.run(
+                    () => reviewRoute(token, o.id),
+                    ({ plan }) => go({ name: 'plan', plan }),
+                  )
+                }
+              />
+              <Button
+                label="Decline"
+                variant="secondary"
+                disabled={task.busy}
+                onPress={() =>
+                  confirmAction(
+                    'Decline offer?',
+                    o.marketName + ' · ' + o.weightKg + ' kg',
+                    'Decline',
+                    () =>
+                      task.run(
+                        () => decideDriverOffer(token, o.id, 'decline'),
+                        () => void feed.refresh(),
+                      ),
+                    true,
+                  )
+                }
+              />
+            </>
+          ) : null}
+        </View>
+      ))}
+    </Page>
+  );
 }
-const s=StyleSheet.create({page:{padding:22,gap:16,paddingBottom:44},kicker:{color:COLORS.forest,fontSize:11,fontWeight:'800',letterSpacing:1.4},title:{fontSize:28,fontWeight:'800',color:COLORS.ink},card:{backgroundColor:COLORS.white,borderWidth:1,borderColor:COLORS.line,borderRadius:14,padding:18,gap:12},heading:{fontSize:18,fontWeight:'700',color:COLORS.ink},line:{fontSize:15,lineHeight:23,color:COLORS.secondary},error:{color:'#A12727',fontSize:14}});
+
+function Waypoint({
+  number,
+  name,
+  detail,
+  time,
+}: {
+  number?: number;
+  name: string;
+  detail: string;
+  time?: string;
+}) {
+  const Icon = time ? Flag : Truck;
+  return (
+    <View style={s.row}>
+      <View
+        style={[s.icon, { backgroundColor: number ? c.mint : c.pine, width: 34, height: 34, borderWidth: 0 }]}
+      >
+        {number ? <Text style={s.label}>{number}</Text> : <Icon size={18} color={c.lime} />}
+      </View>
+      <View style={s.grow}>
+        <Text style={s.label}>{name}</Text>
+        <Text style={s.tiny}>{detail}</Text>
+      </View>
+      {time ? <Text style={s.label}>{nepalTime(time)}</Text> : null}
+    </View>
+  );
+}
+const nepalTime = (value: string) => when(value).slice(-5);
+
+export function PlanScreen({ plan: p }: { plan: Plan }) {
+  const { token, replace } = useNav(),
+    task = useTask();
+  return (
+    <Page title="Review route" subtitle={p.pickupDate + ' · Nepal time'}>
+      <View style={s.hero}>
+        <Text style={[s.kicker, { color: c.lime }]}>
+          {p.stops.length} {p.stops.length === 1 ? 'pickup' : 'pickups'} · {p.weightKg} / {p.capacityKg} kg
+        </Text>
+        <View style={{ height: 6, borderRadius: 3, backgroundColor: '#417264' }}>
+          <View
+            style={{
+              width: ((100 * p.weightKg) / p.capacityKg + '%') as `${number}%`,
+              height: 6,
+              backgroundColor: c.lime,
+              borderRadius: 3,
+            }}
+          />
+        </View>
+        <Text style={[s.title, { color: c.white }]}>{km(p.distanceMeters)}</Text>
+        <Text style={[s.body, { color: c.mint }]}>
+          {Math.ceil(p.drivingSeconds / 60)} min driving ·{' '}
+          {Math.round((p.durationSeconds - p.drivingSeconds) / 60)} min waiting from shift start
+        </Text>
+        {p.stops.length > 1 ? (
+          <Text style={[s.label, { color: c.lime }]}>{km(p.savedMeters)} saved vs. separate trips</Text>
+        ) : null}
+      </View>
+      <View style={s.card}>
+        <View
+          style={{ position: 'absolute', width: 2, backgroundColor: c.line, left: 33, top: 36, bottom: 36 }}
+        />
+        <Waypoint name={p.startName} detail="Start" />
+        {p.stops.map((stop, i) => (
+          <Waypoint
+            key={stop.id}
+            number={i + 1}
+            name={stop.pickupName ?? 'Private pickup'}
+            time={stop.estimatedAt}
+            detail={
+              stop.productName +
+              ' · ' +
+              stop.quantityKg +
+              ' kg · ' +
+              words(stop.handling) +
+              ' · ' +
+              stop.maxTransitHours +
+              ' h max'
+            }
+          />
+        ))}
+        <Waypoint name={p.marketName} detail="Market delivery" time={p.estimatedDelivery} />
+      </View>
+      {p.excludedCount ? (
+        <Note
+          message={
+            p.excludedCount + ' other invitations did not fit this route. Their requests stay pending.'
+          }
+        />
+      ) : null}
+      <Text style={s.body}>
+        Review expires {when(p.expiresAt)} NPT. Accepting books all listed stops for this shift.
+      </Text>
+      <Text style={s.tiny}>
+        Clarke–Wright route · 2-opt saved {km(p.twoOptMeters)} · Times are estimates from OSRM · ©
+        OpenStreetMap contributors
+      </Text>
+      <Note error message={task.error} />
+      <Button
+        label="Accept route"
+        busy={task.busy}
+        onPress={() =>
+          confirmAction(
+            'Book the entire route?',
+            p.stops.length +
+              (p.stops.length === 1 ? ' pickup to ' : ' pickups to ') +
+              p.marketName +
+              ' · ' +
+              p.weightKg +
+              ' kg',
+            'Accept',
+            () =>
+              task.run(
+                () => acceptRoute(token, p.planId),
+                () => replace({ name: 'trips' }),
+              ),
+          )
+        }
+      />
+    </Page>
+  );
+}
