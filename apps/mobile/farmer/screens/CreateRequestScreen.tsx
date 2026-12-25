@@ -16,6 +16,11 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
     [kg, setKg] = useState(r ? String(r.quantityKg) : '');
   const [category, setCategory] = useState<RequestInput['category']>(r?.category ?? 'vegetable');
   const [handling, setHandling] = useState<RequestInput['handling']>(r?.handling ?? 'standard');
+  const [mode, setMode] = useState<'open_matching' | 'invite_only'>(
+    !r || r.openMatching ? 'open_matching' : 'invite_only',
+  );
+  const [odor, setOdor] = useState<NonNullable<RequestInput['odor']>>(r?.odor ?? 'neutral');
+  const [deadline, setDeadline] = useState(r?.deliverBy ? nepal(r.deliverBy).slice(11, 16) : '');
   const [pickup, setPickup] = useState<Place>({ name: r?.pickupAddress ?? '', point: r?.pickupCoordinates });
   const [market, setMarket] = useState<Place>({ name: r?.marketName ?? '', point: r?.marketCoordinates });
   const [date, setDate] = useState(local.slice(0, 10) || dateAhead(1)),
@@ -33,6 +38,9 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
       pickupDate: date,
       pickupTime: time,
       publishPickup: true,
+      odor,
+      deliveryTime: deadline.trim(),
+      openMatching: mode === 'open_matching',
       pickupCoordinates: pickup.point ?? null,
       marketCoordinates: market.point ?? null,
     };
@@ -51,7 +59,10 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
         ' · ' +
         time +
         ' NPT\n\nDrivers see these place names.' +
-        (missing ? ' Add both pins later to invite a vehicle.' : ' Routing uses these pins with OSRM.'),
+        (mode === 'open_matching'
+          ? ' Any eligible driver may book this pickup as part of a shared route.'
+          : ' Only drivers you invite may book this pickup. They may combine compatible loads.') +
+        (missing ? ' Both pins are required for booking.' : ' Routing uses these pins with OSRM.'),
       r ? 'Update' : 'Post',
       () => {
         void task.run(
@@ -95,7 +106,25 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
         value={handling}
         onChange={setHandling}
       />
+      <Choices
+        label="Odor handling"
+        choices={['neutral', 'strong_odor', 'odor_sensitive'] as const}
+        value={odor}
+        onChange={setOdor}
+      />
+      <Text style={s.tiny}>Strong odors and odor-sensitive produce travel separately.</Text>
       <View style={s.line} />
+      <Choices
+        label="Who can book?"
+        choices={['open_matching', 'invite_only'] as const}
+        value={mode}
+        onChange={setMode}
+      />
+      <Text style={s.body}>
+        {mode === 'open_matching'
+          ? 'Eligible drivers can accept this pickup from the board and combine it with compatible loads.'
+          : 'Drivers see the listing. Only a driver you invite can accept it.'}
+      </Text>
       <Text style={s.h}>Pickup and market</Text>
       <Text style={s.body}>
         Use public place names. Drivers see them on the request board. Your assigned driver also sees your
@@ -141,6 +170,14 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
         onChangeText={setHours}
         keyboardType="number-pad"
         error={errors.maxTransitHours}
+      />
+      <Field
+        label="Deliver by (optional)"
+        placeholder="HH:mm"
+        value={deadline}
+        onChangeText={setDeadline}
+        hint="Latest market arrival on the same day, Nepal time."
+        error={errors.deliveryTime}
       />
       <Note message={task.error} error />
       <Button

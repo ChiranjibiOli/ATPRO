@@ -144,3 +144,111 @@ test('three app clients share requests and delivery state while keeping sessions
   assert.equal((await farmer.farmerRequests(f)).requests[0].status, 'delivered');
   assert.equal((await admin.requestBoard(a)).requests[0].status, 'delivered');
 });
+
+test('board booking and later re-optimization update both farmers and admin with one shared trip', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'atpro-pool-'));
+  const store = new JsonStore(join(dir, 'data.json'));
+  const api = createApp({
+    store,
+    matrixProvider: async (points) => {
+      const matrix = (n) => points.map((_, i) => points.map((_, j) => (i === j ? 0 : n)));
+      return { distancesMeters: matrix(1000), durationsSeconds: matrix(300) };
+    },
+  });
+  await new Promise((resolve) => api.listen(0, '127.0.0.1', resolve));
+  t.after(async () => {
+    await new Promise((resolve) => api.close(resolve));
+    await rm(dir, { recursive: true, force: true });
+  });
+  process.env.EXPO_PUBLIC_API_URL = 'http://127.0.0.1:' + api.address().port;
+  async function session(role, name) {
+    const data = { role, name, email: name + '@example.org', password: 'local-test-password' };
+    if (role === 'admin') await createAdmin(store, data);
+    else await register({ ...data, confirmPassword: data.password });
+    return (await login(data)).token;
+  }
+  const f1 = await session('farmer', 'Farmer1'),
+    f2 = await session('farmer', 'Farmer2');
+  const d = await session('driver', 'Driver1'),
+    rival = await session('driver', 'Driver2');
+  const a = await session('admin', 'Office');
+  const point = (latitude) => ({ latitude, longitude: 85.32 });
+  const date = dateAhead(1);
+  const crop = {
+    productName: 'Tomatoes',
+    quantityKg: 300,
+    category: 'vegetable',
+    handling: 'standard',
+    maxTransitHours: 4,
+    pickupAddress: 'Thimi',
+    publishPickup: true,
+    openMatching: true,
+    pickupDate: date,
+    pickupTime: '09:00',
+    marketName: 'Kalimati',
+    pickupCoordinates: point(27.65),
+    marketCoordinates: point(27.69),
+    deliveryTime: '12:00',
+  };
+  const first = (await farmer.createFarmerRequest(f1, crop)).request;
+  assert.equal((await driver.requestBoard(d)).requests[0].id, first.id);
+  const { vehicle } = await driver.registerVehicle(d, {
+    registrationPlate: 'BA 222',
+    vehicleType: 'mini_truck',
+    bodyType: 'covered',
+    maximumWeightKg: 500,
+  });
+  assert.match((await driver.requestBoard(d)).requests[0].matches[0].reason, /availability/);
+  await driver.saveDriverAvailability(d, vehicle.id, {
+    date,
+    startTime: '08:00',
+    endTime: '17:00',
+    startAddress: 'Banepa',
+    startCoordinates: point(27.61),
+  });
+  await assert.rejects(driver.reviewPickup(f1, first.id, vehicle.id), { status: 403 });
+  await assert.rejects(driver.reviewPickup(rival, first.id, vehicle.id), { status: 404 });
+  const { plan } = await driver.reviewPickup(d, first.id, vehicle.id);
+  assert.equal(plan.remainingKg, 200);
+  const { trip } = await driver.acceptRoute(d, plan.planId);
+  const second = (
+    await farmer.createFarmerRequest(f2, {
+      ...crop,
+      productName: 'Carrots',
+      quantityKg: 200,
+      pickupAddress: 'Bhaktapur',
+      pickupCoordinates: point(27.67),
+    })
+  ).request;
+  const match = (await driver.requestBoard(d)).requests[0].matches[0];
+  assert.equal(match.extending, true);
+  assert.equal(match.remainingKg, 200);
+  assert.equal((await farmer.farmerRequestMatches(f2, second.id)).candidates[0].remainingWeightKg, 200);
+  const revised = (await driver.reviewPickup(d, second.id, vehicle.id)).plan;
+  assert.equal(revised.weightKg, 500);
+  assert.equal(revised.savedMeters, 1000);
+  assert.equal((await driver.acceptRoute(d, revised.planId)).trip.id, trip.id);
+  assert.equal((await driver.requestBoard(d)).requests.length, 0);
+  const trips = (await driver.driverTrips(d)).trips;
+  assert.equal(trips.length, 1);
+  assert.equal(trips[0].remainingKg, 0);
+  for (const [token, request] of [
+    [f1, first],
+    [f2, second],
+  ]) {
+    const { progress } = await farmer.farmerRequestDetail(token, request.id);
+    assert.equal(progress.totalStops, 2);
+    assert.equal(progress.weightKg, 500);
+    assert.equal(progress.sequence, trips[0].stops.find((stop) => stop.requestId === request.id).sequence);
+  }
+  for (const stop of trips[0].stops) await driver.confirmStop(d, trip.id, stop.requestId);
+  await driver.confirmStop(d, trip.id);
+  const after = await admin.requestBoard(a);
+  assert.equal(after.summary.activeTrips, 0);
+  assert.equal(after.requests.length, 2);
+  assert.ok(
+    after.requests.every(
+      (r) => r.status === 'delivered' && r.trip.totalStops === 2 && r.trip.weightKg === 500,
+    ),
+  );
+});

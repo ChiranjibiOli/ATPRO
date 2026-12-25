@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node src/server.js",
     "test": "node --test tests/*.test.js",
+    "check-pickups": "node src/check-pickups.js",
     "create-admin": "node src/create-admin.js"
   },
   "engines": {

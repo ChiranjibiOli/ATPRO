@@ -1,5 +1,6 @@
 import React from 'react';
 import { Text, View } from 'react-native';
+import { km } from '../../src/domain/forms';
 import { requestBoard } from '../api';
 import { Requests } from '../../src/components/Requests';
 import { useFeed, useNav } from '../../src/navigation';
@@ -29,7 +30,33 @@ export function AdminDashboardScreen() {
         </View>
       ) : null}
       <Text style={s.h}>All requests ({feed.data?.requests.length})</Text>
-      <Requests board={feed.data} />
+      <Requests
+        board={feed.data}
+        renderDetails={(item) =>
+          item.trip ? (
+            <View style={s.group}>
+              <Text style={s.label}>
+                {item.trip.driverName} · Stop {item.trip.sequence} of {item.trip.totalStops}
+              </Text>
+              {item.trip.weightKg !== undefined ? (
+                <Text style={s.body}>
+                  {item.trip.weightKg} kg on route · {km(item.trip.distanceMeters ?? 0)}
+                  {' · '}
+                  {km(item.trip.savedMeters ?? 0)} saved
+                </Text>
+              ) : null}
+            </View>
+          ) : item.status === 'pending' ? (
+            <Text style={s.label}>
+              {item.onBoard === false
+                ? 'Window closed · reschedule'
+                : item.openMatching
+                  ? 'On board · Open matching'
+                  : 'On board · Invite only'}
+            </Text>
+          ) : null
+        }
+      />
     </Page>
   );
 }

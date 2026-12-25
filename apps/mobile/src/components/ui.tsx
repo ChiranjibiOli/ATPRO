@@ -364,7 +364,15 @@ export function Journey({ from, to }: { from: string; to: string }) {
     </View>
   );
 }
-export function LoadCard({ item, onPress }: { item: Listing; onPress?: () => void }) {
+export function LoadCard({
+  item,
+  onPress,
+  children,
+}: {
+  item: Listing;
+  onPress?: () => void;
+  children?: ReactNode;
+}) {
   const Icon = { fruit: Apple, vegetable: Carrot, grain: Wheat, other: Package }[item.category] ?? Package;
   const content = (
     <View style={s.card}>
@@ -382,15 +390,20 @@ export function LoadCard({ item, onPress }: { item: Listing; onPress?: () => voi
       </View>
       <Text style={s.tiny}>
         {words(item.category)} · {item.maxTransitHours} h max transit
+        {item.odor && item.odor !== 'neutral' ? ' · ' + words(item.odor) : ''}
+        {item.deliverBy ? ' · Market by ' + when(item.deliverBy).slice(-5) : ''}
       </Text>
       <Journey from={item.pickupName || 'Private pickup'} to={item.marketName} />
       <View style={s.line} />
       <View style={s.between}>
         <Text style={[s.body, s.grow]}>
-          {when(item.pickupAt)} NPT{item.farmerName ? ' · ' + item.farmerName : ''}
+          {when(item.pickupAt)}
+          {item.windowEndsAt ? ' – ' + when(item.windowEndsAt).slice(-5) : ''} NPT
+          {item.farmerName ? ' · ' + item.farmerName : ''}
         </Text>
         {onPress ? <ChevronRight color={c.green} size={19} /> : null}
       </View>
+      {children}
     </View>
   );
   return onPress ? (

@@ -7,8 +7,8 @@ ATPRO has **three separate mobile apps** in one repository on `main`. Each Expo 
 | [ATPRO Farmer](apps/mobile/farmer) | [ATPRO Driver](apps/mobile/driver) | [ATPRO Admin](apps/mobile/admin) |
 | --- | --- | --- |
 | ![Farmer welcome](docs/screens/farmer-home.png) | ![Driver welcome](docs/screens/driver-home.png) | ![Admin sign-in](docs/screens/admin-home.png) |
-| Post produce and invite a driver | Review loads and accept routes | Monitor requests and trips |
-| ![Farmer pickup list](docs/screens/farmer.png) | ![Driver pickup board](docs/screens/driver.png) | ![Admin activity](docs/screens/admin.png) |
+| Post produce and track a shared trip | Review loads and accept routes | Monitor requests and trips |
+| ![Farmer trip progress](docs/screens/farmer.png) | ![Driver pickup board](docs/screens/driver.png) | ![Admin activity](docs/screens/admin.png) |
 
 [Farmer registration](docs/screens/signup.png) · [Driver route review](docs/screens/plan.png) · [Dispatch walkthrough](docs/DISPATCH.md)
 
@@ -71,11 +71,14 @@ npm run android --workspace @atpro/admin
 
 ## Test the shared workflow
 
-1. In Driver, create an account, add a covered mini truck with 500 kg payload, and set tomorrow's shift from 08:30 to 17:00. Pin the starting place.
-2. In Farmer, post tomatoes with a public pickup name and a pinned market. Check Driver → Pickup board and Admin → Operations. Pull down to refresh or wait up to 15 seconds with the board open.
-3. In Farmer, invite the truck. For a shared route, invite the same truck from a second farmer account with compatible produce, the same market name and pin, and a compatible time. Try 300 kg of tomatoes and 200 kg of carrots.
-4. In Driver, open Offers → Review route. Check payload, stop order and times, then accept. Under Trips, confirm each pickup in order and then delivery.
-5. Verify delivery in Farmer and Admin. Signing out in one app leaves the others signed in.
+See the [step-by-step pooling demo and algorithm walkthrough](docs/DISPATCH.md) for screenshots, order calculations and the four-stop test.
+
+1. In Driver, add a covered 500 kg mini truck. Set tomorrow’s shift from 08:30 to 17:00 and pin its starting place.
+2. In Farmer, post 300 kg of tomatoes with **Open matching**, a public pickup place and a market. Pin both. Open **Driver → Pickup board → All loads** and refresh. **Invites** is for direct invitations.
+3. Review and accept the route. Before confirming the first pickup, post 200 kg of compatible carrots from a second account. Use the same date, destination name and pin.
+4. Select **Review updated trip → Update trip**. Confirm both pickups in order and deliver. Check the new status in Farmer and Admin.
+
+If a post is missing, run `npm run check-pickups` from the API folder. The read-only report shows whether each pickup is visible, closed or booked. Older posts remain invitation-only until edited. Choose **Edit pickup → Open matching** to allow eligible drivers to book directly.
 
 ## Verify the code
 

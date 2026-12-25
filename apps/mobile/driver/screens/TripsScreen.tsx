@@ -25,6 +25,20 @@ function TripCard({ trip: t, reload }: { trip: Trip; reload: () => void }) {
       <Text style={s.body}>
         {t.pickupDate} · {km(t.distanceMeters)} · {Math.ceil(t.durationSeconds / 60)} min
       </Text>
+      {t.weightKg !== undefined ? (
+        <View style={s.group}>
+          <Text style={s.label}>
+            {t.stops.length} stops · {t.weightKg} kg · {km(t.savedMeters ?? 0)} saved
+          </Text>
+          {t.status === 'accepted' && (t.remainingKg ?? 0) > 0 ? (
+            <Note
+              message={
+                t.remainingKg + ' kg free. Review more loads on the board before confirming the first pickup.'
+              }
+            />
+          ) : null}
+        </View>
+      ) : null}
       {t.startName ? <Text style={s.label}>Start at {t.startName}</Text> : null}
       {t.stops.map((stop) => (
         <View key={stop.sequence} style={s.group}>

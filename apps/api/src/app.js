@@ -3,7 +3,7 @@ import { transitionTrip } from './trip-lifecycle.js';
 import { createServer } from 'node:http';
 import { validateVehicle, createVehicle } from './vehicles.js';
 import { validateAvailability, validateEligibilityQuery, previewVehicleEligibility } from './availability.js';
-import { validateTransportRequest, createRequest } from './requests.js';
+import { validateTransportRequest, createRequest, openPickup } from './requests.js';
 import { previewRequestMatches } from './matching.js';
 import { routeReadiness, summarizeRoadMatrix } from './route-preview.js';
 import { createRoadProvider, RoutingUnavailableError } from './osrm.js';
@@ -227,11 +227,12 @@ export function createApp({ store, now = () => Date.now(), limiter = createLimit
         }
       }
       const review = /^\/api\/driver\/offers\/([0-9a-f-]{36})\/route$/.exec(path);
+      const boardReview = /^\/api\/driver\/requests\/([0-9a-f-]{36})\/vehicles\/([0-9a-f-]{36})\/route$/.exec(path);
       const confirm = /^\/api\/driver\/plans\/([0-9a-f-]{36})\/accept$/.exec(path);
       const trips = /^\/api\/driver\/trips(?:\/([0-9a-f-]{36}))?$/.exec(path);
       const admin = path === '/api/admin/requests';
       if ((req.method === 'GET' && (admin || path === '/api/driver/requests' || trips)) ||
-          (req.method === 'POST' && (review || confirm))) {
+          (req.method === 'POST' && (review || boardReview || confirm))) {
         const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? '')?.[1];
         if (!token) return respond(res,401,{error:'Authentication required.'});
         const currentUser = data => {
@@ -248,9 +249,10 @@ export function createApp({ store, now = () => Date.now(), limiter = createLimit
           const trip = list.find(t => t.id === trips[1]);
           return trip ? respond(res,200,{trip}) : respond(res,404,{error:'Trip not found.'});
         }
-        if (!review && !confirm) return respond(res,200,board(db,admin,now()));
-        if (review && !limiter('route-review:'+user.id)) return respond(res,429,{error:'Try again in one minute.'});
-        const outcome = review ? await planner.review(db,user.id,review[1],now()) :
+        if (!review && !boardReview && !confirm) return respond(res,200,board(db,admin,now(),user.id));
+        if ((review || boardReview) && !limiter('route-review:'+user.id)) return respond(res,429,{error:'Try again in one minute.'});
+        const outcome = (review || boardReview) ? await planner.review(db,user.id,review?.[1],now(),
+          boardReview && {requestId:boardReview[1],vehicleId:boardReview[2]}) :
           await store.transaction(data => {
             const driver = currentUser(data);
             if (driver?.id !== user.id || driver.role !== 'driver')
@@ -295,6 +297,26 @@ export function createApp({ store, now = () => Date.now(), limiter = createLimit
           const offers=(db.offers??[]).filter(o=>o.driverId===user.id).map(o=>offerView(db,o,now()))
             .sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
           return respond(res,200,{offers});
+        }
+        // Legacy clients can accept a single invitation, but cannot silently skip a
+        // shared itinerary or book from a stale solo estimate.
+        if(driverDecisionParts?.[2] === 'accept') {
+          if (!limiter('route-review:'+user.id)) return respond(res,429,{error:'Try again in one minute.'});
+          const review = await planner.review(db,user.id,driverDecisionParts[1],now());
+          if (!review.plan) return respond(res,review.status,{error:review.error});
+          if (review.plan.stops.length !== 1)
+            return respond(res,409,{error:'Review the shared route in the Driver app before accepting.'});
+          const result = await store.transaction(data=>{
+            const session = data.sessions.find(s=>s.tokenHash===tokenDigest(token) && Date.parse(s.expiresAt)>now());
+            if (session?.userId !== user.id || !data.users.some(u=>u.id===user.id && u.role==='driver'))
+              return {value:{status:401,error:'Session expired.'}};
+            const result = planner.accept(data,user.id,review.plan.planId,now());
+            if (result.status !== 200) return {value:result};
+            const offer = data.offers.find(o=>o.id===driverDecisionParts[1]);
+            return {write:true,value:{...result,offer:offerPublic(offer)}};
+          });
+          const {status,...payload}=result;
+          return respond(res,status,payload);
         }
         if(driverDecisionParts) {
           const result=await store.transaction(data=>{
@@ -356,8 +378,10 @@ export function createApp({ store, now = () => Date.now(), limiter = createLimit
           const trip = assignment && (db.trips ?? []).find(t => t.id === assignment.tripId);
           const progress = trip ? { sequence:assignment.sequence, status:assignment.status,
             driverName:db.users.find(u => u.id === trip.driverId)?.name,
-            totalStops:db.tripAssignments.filter(a => a.tripId === trip.id).length } : null;
-          return respond(res, 200, { request: { ...own, revision: own.revision ?? 1 },offers,progress });
+            totalStops:db.tripAssignments.filter(a => a.tripId === trip.id).length,
+            estimatedAt:assignment.estimatedAt, estimatedDelivery:trip.estimatedDelivery, weightKg:trip.weightKg,
+            distanceMeters:trip.distanceMeters, savedMeters:trip.savedMeters } : null;
+          return respond(res, 200, { request: { ...own, revision: own.revision ?? 1, onBoard:openPickup(own,now()) },offers,progress });
         }
         const input = await bodyJson(req);
         if (!Number.isSafeInteger(input?.revision) || input.revision < 1)

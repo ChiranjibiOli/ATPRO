@@ -112,3 +112,15 @@ export const confirmStop = (token: string, id: string, requestId?: string) =>
   );
 export const requestBoard = (token: string) =>
   apiRequest<Board>('/api/driver/requests', 'GET', undefined, token);
+
+export const reviewPickup = (token: string, requestId: string, vehicleId: string) =>
+  apiRequest<{ plan: Plan }>(
+    '/api/driver/requests/' +
+      encodeURIComponent(requestId) +
+      '/vehicles/' +
+      encodeURIComponent(vehicleId) +
+      '/route',
+    'POST',
+    {},
+    token,
+  );

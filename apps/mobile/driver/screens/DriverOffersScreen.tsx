@@ -12,13 +12,13 @@ export function DriverOffersScreen() {
   const feed = useFeed(() => driverOffers(token));
   return (
     <Page
-      title="Driver offers"
-      subtitle="Farmers invite a specific vehicle. Review the suggested route before accepting."
+      title="Invitations"
+      subtitle="These farmers chose your vehicle. Other loads appear on the Pickup board."
       feed={feed}
     >
       <Note error message={task.error} />
       {!feed.data?.offers.length ? (
-        <Text style={s.body}>No invitations yet. Make sure your shift has a starting pin.</Text>
+        <Text style={s.body}>No invitations yet. Go back to the board to review open matches.</Text>
       ) : null}
       {feed.data?.offers.map((o) => (
         <View key={o.id} style={s.card}>
@@ -106,6 +106,16 @@ export function PlanScreen({ plan: p }: { plan: Plan }) {
     task = useTask();
   return (
     <Page title="Review route" subtitle={p.pickupDate + ' · Nepal time'}>
+      {p.existingCount ? (
+        <Note
+          message={
+            p.existingCount +
+            ' already booked · ' +
+            (p.stops.length - p.existingCount) +
+            ' new. Confirm to update the same trip and its pickup order.'
+          }
+        />
+      ) : null}
       <View style={s.hero}>
         <Text style={[s.kicker, { color: c.lime }]}>
           {p.stops.length} {p.stops.length === 1 ? 'pickup' : 'pickups'} · {p.weightKg} / {p.capacityKg} kg
@@ -120,6 +130,9 @@ export function PlanScreen({ plan: p }: { plan: Plan }) {
             }}
           />
         </View>
+        <Text style={[s.label, { color: c.mint }]}>
+          {p.plate} · {p.remainingKg} kg left
+        </Text>
         <Text style={[s.title, { color: c.white }]}>{km(p.distanceMeters)}</Text>
         <Text style={[s.body, { color: c.mint }]}>
           {Math.ceil(p.drivingSeconds / 60)} min driving ·{' '}
@@ -141,6 +154,7 @@ export function PlanScreen({ plan: p }: { plan: Plan }) {
             name={stop.pickupName ?? 'Private pickup'}
             time={stop.estimatedAt}
             detail={
+              (stop.booked ? 'Booked · ' : '') +
               stop.productName +
               ' · ' +
               stop.quantityKg +
@@ -148,7 +162,9 @@ export function PlanScreen({ plan: p }: { plan: Plan }) {
               words(stop.handling) +
               ' · ' +
               stop.maxTransitHours +
-              ' h max'
+              ' h max' +
+              (stop.odor && stop.odor !== 'neutral' ? ' · ' + words(stop.odor) : '') +
+              (stop.deliverBy ? ' · Deliver by ' + nepalTime(stop.deliverBy) : '')
             }
           />
         ))}
@@ -157,31 +173,63 @@ export function PlanScreen({ plan: p }: { plan: Plan }) {
       {p.excludedCount ? (
         <Note
           message={
-            p.excludedCount + ' other invitations did not fit this route. Their requests stay pending.'
+            p.excludedCount +
+            ' other matching loads left out of this plan. They stay open for other vehicles.'
           }
         />
       ) : null}
       <Text style={s.body}>
-        Review expires {when(p.expiresAt)} NPT. Accepting books all listed stops for this shift.
+        Review expires {when(p.expiresAt)} NPT. Confirming books every listed stop for this shift.
       </Text>
-      <Text style={s.tiny}>
-        Clarke–Wright route · 2-opt saved {km(p.twoOptMeters)} · Times are estimates from OSRM · ©
-        OpenStreetMap contributors
-      </Text>
+      {p.stops.length > 1 ? (
+        <View style={s.card}>
+          <Text style={s.h}>Route comparison</Text>
+          {(
+            [
+              ['Separate trips', p.separateMeters],
+              ['Clarke–Wright', p.mergedMeters],
+              ['After 2-opt', p.distanceMeters],
+            ] as const
+          ).map(([label, meters]) => (
+            <View style={s.group} key={label}>
+              <View style={s.between}>
+                <Text style={s.label}>{label}</Text>
+                <Text style={s.label}>{km(meters)}</Text>
+              </View>
+              <View style={{ height: 6, borderRadius: 3, backgroundColor: c.line }}>
+                <View
+                  style={{
+                    height: 6,
+                    borderRadius: 3,
+                    backgroundColor: label === 'Separate trips' ? c.rust : c.green,
+                    width: ((100 * meters) / Math.max(1, p.separateMeters) + '%') as `${number}%`,
+                  }}
+                />
+              </View>
+            </View>
+          ))}
+          <Text style={s.tiny}>
+            {p.twoOptMeters > 0
+              ? 'Reordering saved another ' + Math.round(p.twoOptMeters) + ' m.'
+              : '2-opt found no shorter feasible order.'}
+          </Text>
+        </View>
+      ) : null}
+      <Text style={s.tiny}>Times are estimates from OSRM · © OpenStreetMap contributors</Text>
       <Note error message={task.error} />
       <Button
-        label="Accept route"
+        label={p.existingCount ? 'Update trip' : 'Accept route'}
         busy={task.busy}
         onPress={() =>
           confirmAction(
-            'Book the entire route?',
+            p.existingCount ? 'Update your booked trip?' : 'Book the entire route?',
             p.stops.length +
               (p.stops.length === 1 ? ' pickup to ' : ' pickups to ') +
               p.marketName +
               ' · ' +
               p.weightKg +
               ' kg',
-            'Accept',
+            p.existingCount ? 'Update' : 'Accept',
             () =>
               task.run(
                 () => acceptRoute(token, p.planId),
