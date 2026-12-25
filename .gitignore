@@ -19,3 +19,8 @@ apps/api/data/
 .DS_Store
 apps/mobile/*/android/
 apps/mobile/*/ios/
+google-services.json
+GoogleService-Info.plist
+*.p8
+*.p12
+*firebase-adminsdk*.json

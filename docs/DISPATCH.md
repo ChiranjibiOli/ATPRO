@@ -2,7 +2,7 @@
 
 ## Find a missing post
 
-Open **Driver → Pickup board → All loads**, clear the search field and refresh. A post can be visible before the driver registers a truck. **Vehicle matches** narrows the list to vehicles that pass the initial checks. **Invites** shows only invitations sent to the driver's vehicles. **Trips** shows booked work. The board refreshes on entry, on foregrounding, by pull-to-refresh and every 15 seconds while active.
+Open **Driver → Pickup board → All loads**, clear the search field, select All dates and refresh. A post can be visible before the driver registers a truck. **Vehicle matches** narrows the list to vehicles that pass the initial checks. **Inbox** shows only invitations sent to the driver's vehicles. **Trips** shows booked work. The board refreshes on entry, on foregrounding, by pull-to-refresh and every 15 seconds while active.
 
 On the API laptop, run the read-only check in the same environment as the running API.
 
@@ -31,7 +31,7 @@ The old board removed a request at its **ready time**. A 09:00 pickup now stays 
 4. From a second Farmer account post 200 kg of carrots from Madhyapur Thimi, same handling, date, market name and market pin. The driver can now select **Review updated trip** and **Update trip**. The original stop stays booked. Both farmers see the revised stop order and arrival estimates. Admin sees one active trip.
 5. Post another 100 kg. It stays pending for another vehicle. Confirm pickups in sequence and then delivery. Check both farmers and Admin for Delivered.
 
-If both loads exist before the first review, ATPRO can combine them in one acceptance. Invite only is also supported. Each such farmer must invite that vehicle, and an invitation lasts up to 30 minutes. An invitation on an open post does not reserve it for that driver.
+If both loads exist before the first review, ATPRO can combine them in one acceptance. Each farmer using **Choose driver** must invite that vehicle. [Direct requests](BOOKING.md) are exclusive until resolved or the pickup window closes. A separate short invitation under More options lasts up to 30 minutes and preserves open matching.
 
 | [Board](screens/driver.png) | [Revised route](screens/plan.png) | [Booked trip](screens/trip.png) |
 | --- | --- | --- |
@@ -41,7 +41,7 @@ If both loads exist before the first review, ATPRO can combine them in one accep
 
 ### 1. Listing and eligibility
 
-The server derives the farmer from the session. A new mobile form defaults to Open matching and explains this before posting. Setting Invite only restricts booking to the invited vehicle. Missing permission on old records defaults to Invite only. The driver board shows public place names and hides farmer identities and exact pins. After booking, the assigned driver receives the pickup details. Admin sees all statuses.
+The server derives the farmer from the session. A new mobile form defaults to Open matching and explains this before posting. Choosing a driver restricts booking to the invited vehicle. Missing permission on old records defaults to Invite only. Public listings show place names. Only the addressed driver sees the requesting farmer’s name in a direct invitation. Exact pickup pins stay off the board. After booking, the assigned driver receives the pickup details. Admin sees all statuses.
 
 The matching code checks vehicle ownership and registration, the Nepal date, available shift, remaining payload, body type, handling, odor and any existing trip. Chilled loads require refrigeration. Fragile produce requires a covered or refrigerated body. Loads must share the same handling class. A strong-odor load cannot travel with an odor-sensitive one. Farmers choose these properties.
 

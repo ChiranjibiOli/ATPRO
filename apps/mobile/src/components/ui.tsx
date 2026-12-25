@@ -288,11 +288,13 @@ export function Field({
 export function Choices<T extends string>({
   label,
   choices,
+  format = words,
   value,
   onChange,
 }: {
   label: string;
   choices: readonly T[];
+  format?: (value: T) => string;
   value: T;
   onChange: (v: T) => void;
 }) {
@@ -317,7 +319,7 @@ export function Choices<T extends string>({
             }}
           >
             <Text style={[s.label, { fontSize: 14, color: item === value ? c.white : c.muted }]}>
-              {words(item)}
+              {format(item)}
             </Text>
           </Pressable>
         ))}

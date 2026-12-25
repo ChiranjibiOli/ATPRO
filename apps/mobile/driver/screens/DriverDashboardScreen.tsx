@@ -3,6 +3,8 @@ import { Text, View, Pressable } from 'react-native';
 import { CalendarDays, Inbox, Route, Truck, type LucideIcon } from 'lucide-react-native';
 import { requestBoard, reviewPickup } from '../api';
 import type { Listing } from '../../src/auth/client';
+import { DateField } from '../../src/components/Schedule';
+import { nepal, when } from '../../src/domain/forms';
 import { Requests } from '../../src/components/Requests';
 import { useFeed, useNav, useTask } from '../../src/navigation';
 import { Button, c, Page, s, Note, Choices } from '../../src/components/ui';
@@ -27,7 +29,7 @@ function MatchActions({ item }: { item: Listing }) {
             <Button
               icon={Route}
               busy={task.busy}
-              label={m.extending ? 'Review updated trip' : m.invited ? 'Review invitation' : 'Review route'}
+              label={m.extending ? 'Review updated trip' : m.invited ? 'Review request' : 'Review route'}
               onPress={() =>
                 task.run(
                   () => reviewPickup(token, item.id, m.vehicleId),
@@ -47,11 +49,13 @@ export function DriverDashboardScreen() {
   const { token, go } = useNav();
   const feed = useFeed(() => requestBoard(token));
   const [filter, setFilter] = React.useState<'all_loads' | 'vehicle_matches'>('all_loads');
-  const rows = feed.data?.requests ?? [];
+  const [date, setDate] = React.useState('');
+  const latest = feed.data?.latestRequest;
+  const rows = (feed.data?.requests ?? []).filter((r) => !date || nepal(r.pickupAt).slice(0, 10) === date);
   const matches = rows.filter((r) => r.matches?.some((m) => !m.reason));
   const filtered = filter === 'vehicle_matches';
   const shortcuts: [string, LucideIcon, 'offers' | 'trips' | 'vehicle' | 'shift'][] = [
-    ['Invites', Inbox, 'offers'],
+    ['Inbox', Inbox, 'offers'],
     ['Trips', Route, 'trips'],
     ['Vehicle', Truck, 'vehicle'],
     ['Schedule', CalendarDays, 'shift'],
@@ -86,6 +90,24 @@ export function DriverDashboardScreen() {
           </Pressable>
         ))}
       </View>
+      {latest ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => go({ name: 'offers' })}
+          style={[s.hero, { gap: 6 }]}
+        >
+          <Text style={[s.kicker, { color: c.lime }]}>Pickup request · {latest.farmerName ?? 'Farmer'}</Text>
+          <Text style={[s.h, { color: c.white }]}>
+            {latest.productName} · {latest.weightKg} kg
+          </Text>
+          <Text style={[s.body, { color: c.mint }]}>
+            {latest.pickupName ?? 'Pickup'} → {latest.marketName}
+          </Text>
+          <Text style={[s.label, { color: c.white }]}>
+            {latest.pickupAt ? when(latest.pickupAt) : latest.pickupDate} · View request →
+          </Text>
+        </Pressable>
+      ) : null}
       {feed.data?.vehicleCount === 0 ? (
         <View style={s.hero}>
           <Text style={[s.h, { color: c.white }]}>Get ready for pickups</Text>
@@ -99,9 +121,7 @@ export function DriverDashboardScreen() {
         <Text style={s.h}>
           {rows.length} open · {matches.length} {matches.length === 1 ? 'vehicle match' : 'vehicle matches'}
         </Text>
-        <Text style={s.body}>
-          Review a load to check road times and combine nearby pickups. Invites are sent directly by farmers.
-        </Text>
+        <DateField label="Pickup date" optional value={date} onChange={setDate} />
         <Choices
           label="Show"
           choices={['all_loads', 'vehicle_matches'] as const}
@@ -115,7 +135,7 @@ export function DriverDashboardScreen() {
         empty={
           filtered
             ? 'Check All loads for details, then verify your vehicle and shift.'
-            : 'No open pickups. Booked loads move to Trips. A pickup closes after one hour or at its market deadline.'
+            : 'No open pickups for this selection.'
         }
       />
     </Page>

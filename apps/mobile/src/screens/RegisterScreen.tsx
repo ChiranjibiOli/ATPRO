@@ -28,14 +28,7 @@ export function RegisterScreen({ role }: { role: 'farmer' | 'driver' }) {
     );
   }
   return (
-    <Page
-      title={'New ' + role + ' account'}
-      subtitle={
-        role === 'driver'
-          ? 'You can add a vehicle and set your schedule after signing in.'
-          : 'Use the name your driver should ask for at pickup.'
-      }
-    >
+    <Page title={'New ' + role + ' account'}>
       <Field
         label="Full name"
         placeholder="Your full name"

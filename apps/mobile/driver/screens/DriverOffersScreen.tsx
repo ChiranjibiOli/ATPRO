@@ -1,7 +1,9 @@
 import React from 'react';
 import { Text, View } from 'react-native';
+import { AlertControl } from '../alerts';
 import { Route, Flag, Truck } from 'lucide-react-native';
 import { driverOffers, decideDriverOffer, reviewRoute, acceptRoute, type Plan } from '../api';
+import { displayDate } from '../../src/domain/calendar';
 import { km, when, words } from '../../src/domain/forms';
 import { Badge, Button, c, confirmAction, Journey, Note, Page, s } from '../../src/components/ui';
 import { useFeed, useNav, useTask } from '../../src/navigation';
@@ -11,63 +13,72 @@ export function DriverOffersScreen() {
     task = useTask();
   const feed = useFeed(() => driverOffers(token));
   return (
-    <Page
-      title="Invitations"
-      subtitle="These farmers chose your vehicle. Other loads appear on the Pickup board."
-      feed={feed}
-    >
+    <Page title="Inbox" feed={feed}>
       <Note error message={task.error} />
-      {!feed.data?.offers.length ? (
-        <Text style={s.body}>No invitations yet. Go back to the board to review open matches.</Text>
-      ) : null}
-      {feed.data?.offers.map((o) => (
-        <View key={o.id} style={s.card}>
-          <View style={s.between}>
-            <Text style={[s.h, s.grow]}>
-              {o.productName ?? 'Produce'} · {o.weightKg} kg
+      {!feed.data?.offers.length ? <Text style={s.body}>No requests yet.</Text> : null}
+      <AlertControl enabled={!!feed.data?.alertsEnabled} reload={feed.refresh} />
+      {feed.data?.offers
+        .slice()
+        .sort((a, b) => Number(b.status === 'proposed') - Number(a.status === 'proposed'))
+        .map((o) => (
+          <View key={o.id} style={s.card}>
+            {o.farmerName ? <Text style={s.kicker}>{o.farmerName} · Direct request</Text> : null}
+            <View style={s.between}>
+              <Text style={[s.h, s.grow]}>
+                {o.productName ?? 'Produce'} · {o.weightKg} kg
+              </Text>
+              <Badge status={o.status === 'proposed' ? 'pending' : o.status} />
+            </View>
+            <Journey from={o.pickupName ?? 'Pickup'} to={o.marketName} />
+            <Text style={s.body}>
+              {o.pickupAt ? when(o.pickupAt) + ' NPT' : o.pickupDate}
+              {o.distanceMeters !== undefined ? ' · ' + km(o.distanceMeters) + ' solo' : ''}
             </Text>
-            <Badge status={o.status} />
-          </View>
-          <Journey from={o.pickupName ?? 'Pickup'} to={o.marketName} />
-          <Text style={s.body}>
-            {o.pickupAt ? when(o.pickupAt) + ' NPT' : o.pickupDate} · {km(o.distanceMeters)} solo
-          </Text>
-          {o.status === 'proposed' ? (
-            <>
-              <Text style={s.tiny}>Expires {when(o.expiresAt)} NPT</Text>
-              <Button
-                label="Review route"
-                icon={Route}
-                busy={task.busy}
-                onPress={() =>
-                  task.run(
-                    () => reviewRoute(token, o.id),
-                    ({ plan }) => go({ name: 'plan', plan }),
-                  )
-                }
-              />
-              <Button
-                label="Decline"
-                variant="secondary"
-                disabled={task.busy}
-                onPress={() =>
-                  confirmAction(
-                    'Decline offer?',
-                    o.marketName + ' · ' + o.weightKg + ' kg',
-                    'Decline',
-                    () =>
+            {o.status === 'proposed' ? (
+              <>
+                <Text style={s.tiny}>
+                  {displayDate(o.pickupDate, 'BS')} · Until {when(o.expiresAt)} NPT
+                </Text>
+                {o.needsShift ? (
+                  <Button
+                    label="Set shift for this date"
+                    onPress={() => go({ name: 'shift', vehicleId: o.vehicleId, date: o.pickupDate })}
+                  />
+                ) : (
+                  <Button
+                    label="Review & accept"
+                    icon={Route}
+                    busy={task.busy}
+                    onPress={() =>
                       task.run(
-                        () => decideDriverOffer(token, o.id, 'decline'),
-                        () => void feed.refresh(),
-                      ),
-                    true,
-                  )
-                }
-              />
-            </>
-          ) : null}
-        </View>
-      ))}
+                        () => reviewRoute(token, o.id),
+                        ({ plan }) => go({ name: 'plan', plan }),
+                      )
+                    }
+                  />
+                )}
+                <Button
+                  label="Decline"
+                  variant="secondary"
+                  disabled={task.busy}
+                  onPress={() =>
+                    confirmAction(
+                      'Decline offer?',
+                      o.marketName + ' · ' + o.weightKg + ' kg',
+                      'Decline',
+                      () =>
+                        task.run(
+                          () => decideDriverOffer(token, o.id, 'decline'),
+                          () => void feed.refresh(),
+                        ),
+                      true,
+                    )
+                  }
+                />
+              </>
+            ) : null}
+          </View>
+        ))}
     </Page>
   );
 }
@@ -170,17 +181,8 @@ export function PlanScreen({ plan: p }: { plan: Plan }) {
         ))}
         <Waypoint name={p.marketName} detail="Market delivery" time={p.estimatedDelivery} />
       </View>
-      {p.excludedCount ? (
-        <Note
-          message={
-            p.excludedCount +
-            ' other matching loads left out of this plan. They stay open for other vehicles.'
-          }
-        />
-      ) : null}
-      <Text style={s.body}>
-        Review expires {when(p.expiresAt)} NPT. Confirming books every listed stop for this shift.
-      </Text>
+      {p.excludedCount ? <Note message={p.excludedCount + ' loads remain open.'} /> : null}
+      <Text style={s.body}>Confirm all stops by {when(p.expiresAt)} NPT.</Text>
       {p.stops.length > 1 ? (
         <View style={s.card}>
           <Text style={s.h}>Route comparison</Text>
@@ -215,7 +217,7 @@ export function PlanScreen({ plan: p }: { plan: Plan }) {
           </Text>
         </View>
       ) : null}
-      <Text style={s.tiny}>Times are estimates from OSRM · © OpenStreetMap contributors</Text>
+      <Text style={s.tiny}>OSRM · © OpenStreetMap contributors</Text>
       <Note error message={task.error} />
       <Button
         label={p.existingCount ? 'Update trip' : 'Accept route'}

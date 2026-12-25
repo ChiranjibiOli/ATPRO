@@ -10,7 +10,8 @@ import {
 } from './auth/client';
 
 export type Screen =
-  | { name: 'home' | 'register' | 'dashboard' | 'vehicle' | 'offers' | 'shift' | 'trips' | 'profile' }
+  | { name: 'home' | 'register' | 'dashboard' | 'vehicle' | 'offers' | 'trips' | 'profile' }
+  | { name: 'shift'; vehicleId?: string; date?: string }
   | { name: 'login'; email?: string }
   | { name: 'form'; existing?: TransportRequest }
   | { name: 'detail'; id: string }

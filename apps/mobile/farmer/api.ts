@@ -84,3 +84,11 @@ export const createFarmerOffer = (token: string, requestId: string, vehicleId: s
     { vehicleId },
     token,
   );
+
+export const requestDriver = (token: string, id: string, vehicleId: string, revision: number) =>
+  apiRequest<{ offer: TransportOffer }>(
+    '/api/farmer/requests/' + encodeURIComponent(id) + '/direct',
+    'POST',
+    { vehicleId, revision },
+    token,
+  );

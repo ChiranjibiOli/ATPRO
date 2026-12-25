@@ -134,6 +134,9 @@ export type RequestMatchPreview = {
     vehicleType: Vehicle['vehicleType'];
     bodyType: Vehicle['bodyType'];
     maximumWeightKg: number;
+    driverName?: string;
+    canRequest?: boolean;
+    shift?: { from: string; until: string } | null;
     startPinned?: boolean;
     remainingWeightKg?: number;
     joiningTrip?: boolean;
@@ -185,6 +188,10 @@ export type FarmerOptimizedPreview =
     };
 
 export type TransportOffer = {
+  direct?: boolean;
+  needsShift?: boolean;
+  farmerName?: string;
+  driverName?: string;
   id: string;
   requestId: string;
   vehicleId: string;
@@ -196,13 +203,15 @@ export type TransportOffer = {
   marketName: string;
   pickupDate: string;
   weightKg: number;
-  distanceMeters: number;
-  durationSeconds: number;
+  distanceMeters?: number;
+  durationSeconds?: number;
   expiresAt: string;
   createdAt: string;
 };
 
+export type Position = { point: Coordinates; updatedAt: string };
 export type TripProgress = {
+  location?: Position | null;
   sequence: number;
   driverName?: string;
   totalStops: number;
@@ -249,6 +258,7 @@ export type Listing = Pick<
 export type Board = {
   requests: Listing[];
   invitationCount?: number;
+  latestRequest?: TransportOffer | null;
   vehicleCount?: number;
   summary?: { farmers: number; drivers: number; vehicles: number; activeTrips: number };
 };
@@ -276,6 +286,9 @@ export type Plan = {
   stops: (Listing & { estimatedAt: string; booked: boolean })[];
 };
 export type Trip = {
+  startPoint?: Coordinates | null;
+  revision: number;
+  location?: Position | null;
   id: string;
   vehicleId: string;
   pickupDate: string;

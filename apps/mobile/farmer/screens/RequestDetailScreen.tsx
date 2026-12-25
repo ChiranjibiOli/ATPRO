@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { Text, View } from 'react-native';
-import { Send } from 'lucide-react-native';
+import { RouteMap } from '../../src/components/RouteMap';
+import { displayDate } from '../../src/domain/calendar';
 import {
   farmerRequestDetail,
   farmerRequestMatches,
   cancelFarmerRequest,
+  requestDriver,
   createFarmerOffer,
   farmerOptimizedPreview,
   farmerRoadPreview,
@@ -12,7 +14,19 @@ import {
   type FarmerRoadPreview,
 } from '../api';
 import { km, words, when } from '../../src/domain/forms';
-import { Badge, Button, confirmAction, LoadCard, Note, Page, Pair, s } from '../../src/components/ui';
+import {
+  Badge,
+  Button,
+  c,
+  Field,
+  Link,
+  confirmAction,
+  LoadCard,
+  Note,
+  Page,
+  Pair,
+  s,
+} from '../../src/components/ui';
 import { useFeed, useNav, useTask } from '../../src/navigation';
 import { MapLink } from '../../src/components/PlaceField';
 
@@ -30,7 +44,18 @@ export function RequestDetailScreen({ id }: { id: string }) {
     route: FarmerOptimizedPreview | FarmerRoadPreview;
   }>();
   const { request: r, matches, offers, progress } = feed.data ?? {};
-  const eligible = matches?.candidates.filter((v) => v.eligible) ?? [];
+  const [query, setQuery] = useState(''),
+    [expanded, setExpanded] = useState('');
+  const pending = offers?.find((o) => o.direct && o.status === 'proposed');
+  const history = offers?.filter((o) => o !== pending);
+  const choices = matches?.candidates.filter((v) => v.canRequest) ?? [];
+  const drivers = choices.filter((v) =>
+    [v.driverName, words(v.vehicleType), words(v.bodyType)]
+      .join(' ')
+      .toLowerCase()
+      .includes(query.trim().toLowerCase()),
+  );
+
   function estimateFor(vehicleId: string, shared: boolean) {
     if (!r) return;
     setEstimate(undefined);
@@ -39,18 +64,28 @@ export function RequestDetailScreen({ id }: { id: string }) {
       (route) => setEstimate({ vehicleId, revision: r.revision, route }),
     );
   }
-  const readyCount = eligible.filter((v) => v.startPinned).length;
-  const pins = !!r?.pickupCoordinates && !!r?.marketCoordinates;
+  const pins = !!r?.pickupCoordinates && !!r?.marketCoordinates && r.publishPickup;
   return (
     <Page title="Pickup details" feed={feed}>
       {r ? (
         <>
           <LoadCard item={{ ...r, pickupName: r.pickupAddress }} />
-          {r.pickupCoordinates ? <MapLink point={r.pickupCoordinates} label="View pickup on map" /> : null}
+
           {progress ? (
             <View style={s.card}>
-              <Text style={s.h}>Trip progress</Text>
-              <Pair label="Driver" value={progress.driverName ?? 'Assigned'} />
+              <View style={s.between}>
+                <Text style={[s.h, s.grow]}>{progress.driverName ?? 'Your driver'}</Text>
+                <Badge status={progress.status} />
+              </View>
+              {r.pickupCoordinates && r.marketCoordinates && progress.status !== 'delivered' ? (
+                <>
+                  <RouteMap
+                    points={[r.pickupCoordinates, r.marketCoordinates]}
+                    done={progress.status === 'picked_up' ? 1 : 0}
+                    location={progress.location}
+                  />
+                </>
+              ) : null}
               <Pair label="Pickup order" value={progress.sequence + ' of ' + progress.totalStops} />
               {progress.estimatedAt ? (
                 <Pair label="Expected pickup" value={when(progress.estimatedAt)} />
@@ -64,55 +99,203 @@ export function RequestDetailScreen({ id }: { id: string }) {
               {progress.savedMeters !== undefined && progress.totalStops > 1 ? (
                 <Pair label="Route savings" value={km(progress.savedMeters)} />
               ) : null}
-              {progress.status === 'pending_pickup' ? (
-                <Text style={s.tiny}>Order and estimates can change until the first pickup.</Text>
-              ) : null}
-              <Badge status={progress.status} />
             </View>
           ) : null}
-          {offers?.length ? (
-            <View style={s.card}>
-              <Text style={s.h}>Invitations</Text>
-              {offers.map((o) => (
-                <View key={o.id} style={s.between}>
-                  <View style={s.grow}>
-                    <Text style={s.label}>{words(o.vehicleType ?? 'Vehicle')}</Text>
-                    <Text style={s.tiny}>
-                      {o.status === 'proposed' ? 'Expires ' + when(o.expiresAt) : when(o.createdAt)}
-                    </Text>
-                  </View>
-                  <Badge status={o.status} />
-                </View>
-              ))}
-            </View>
-          ) : null}
-          {r.status === 'pending' && matches ? (
+          <Note error message={task.error} />
+          {r.status === 'pending' ? (
             <>
-              <View style={s.card}>
-                <Text style={s.h}>
-                  {r.onBoard === false
-                    ? 'Pickup window closed'
-                    : r.onBoard
-                      ? 'On the driver board'
-                      : 'Check API version'}
-                </Text>
-                <Text style={s.body}>
-                  {r.onBoard === undefined
-                    ? 'Restart the updated API to see board status.'
-                    : r.onBoard === false
-                      ? 'Edit the pickup date and time to list it again.'
-                      : !pins
-                        ? 'Drivers can see your post. Pin both places to enable booking.'
-                        : r.openMatching
-                          ? 'Eligible drivers can review and book this pickup directly.'
-                          : 'Invite a vehicle below or edit this pickup and choose Open matching.'}
-                </Text>
-                {r.onBoard !== false && pins ? (
-                  <Text style={s.tiny}>
-                    {readyCount} vehicles pass the initial checks. Road times are checked during review.
+              {r.onBoard === false ? (
+                <Note message="Pickup window closed. Edit the date to list again." />
+              ) : !pins ? (
+                <Note message="Edit the pickup and pin both public places to book a driver." />
+              ) : pending ? (
+                <View style={s.card}>
+                  <Text style={s.kicker}>Request sent</Text>
+                  <Text style={s.h}>{pending.driverName}</Text>
+                  <Text style={s.body}>
+                    {pending.needsShift ? 'Waiting for a shift' : 'Waiting for acceptance'} · Until{' '}
+                    {when(pending.expiresAt)} NPT
                   </Text>
-                ) : null}
-              </View>
+                  <Text style={s.tiny}>Editing the pickup withdraws this request.</Text>
+                </View>
+              ) : matches ? (
+                <>
+                  <View style={s.group}>
+                    <View style={s.between}>
+                      <Text style={s.h}>Choose a driver</Text>
+                      <Text style={s.tiny}>{r.openMatching ? 'Open matching' : 'Direct booking'}</Text>
+                    </View>
+                    <Text style={s.body}>
+                      {displayDate(matches.group.pickupDate, 'BS')} · {when(r.pickupAt).slice(-5)} NPT
+                    </Text>
+                    {choices.length > 2 ? (
+                      <Field
+                        label="Search"
+                        placeholder="Driver or vehicle"
+                        value={query}
+                        onChangeText={setQuery}
+                        autoCapitalize="none"
+                      />
+                    ) : query ? (
+                      <Link label="Clear search" onPress={() => setQuery('')} />
+                    ) : null}
+                    {!drivers.length ? (
+                      <Note
+                        message={
+                          choices.length
+                            ? 'No results. Try another name.'
+                            : matches.candidates.length
+                              ? 'No vehicle fits this load and time.'
+                              : 'No registered vehicles yet.'
+                        }
+                      />
+                    ) : null}
+                  </View>
+                  {drivers.map((v) => {
+                    const show = expanded === v.vehicleId;
+                    const invited = offers?.some(
+                      (o) => o.vehicleId === v.vehicleId && o.status === 'proposed',
+                    );
+                    const plan =
+                      estimate?.vehicleId === v.vehicleId && estimate.revision === r.revision
+                        ? estimate.route
+                        : undefined;
+                    return (
+                      <View key={v.vehicleId} style={s.card}>
+                        <View style={s.row}>
+                          <View style={[s.icon, { backgroundColor: c.mint, borderWidth: 0 }]}>
+                            <Text style={[s.h, { color: c.green }]}>
+                              {v.driverName?.charAt(0).toUpperCase()}
+                            </Text>
+                          </View>
+                          <View style={s.grow}>
+                            <Text style={s.h}>{v.driverName}</Text>
+                            <Text style={s.tiny}>
+                              {words(v.vehicleType)} · {words(v.bodyType)} · {v.maximumWeightKg} kg
+                            </Text>
+                          </View>
+                        </View>
+                        <View style={s.between}>
+                          <Text style={[s.label, s.grow, { color: v.shift ? c.green : c.rust }]}>
+                            {v.shift ? v.shift.from + ' – ' + v.shift.until + ' NPT' : 'Shift on request'}
+                          </Text>
+                          <Text style={s.tiny}>#{v.vehicleId.slice(0, 6).toUpperCase()}</Text>
+                        </View>
+                        {v.joiningTrip ? (
+                          <Text style={s.body}>Shared trip · {v.remainingWeightKg} kg free</Text>
+                        ) : null}
+                        <Button
+                          label={v.shift ? 'Request driver' : 'Request this date'}
+                          disabled={task.busy}
+                          onPress={() =>
+                            confirmAction(
+                              'Request ' + v.driverName + '?',
+                              when(r.pickupAt) +
+                                ' NPT · ' +
+                                r.quantityKg +
+                                ' kg\nOnly this driver can accept. This replaces other invitations. Booking is confirmed on acceptance.',
+                              'Send request',
+                              () =>
+                                task.run(
+                                  () => requestDriver(token, id, v.vehicleId, r.revision),
+                                  () => void feed.refresh(),
+                                ),
+                            )
+                          }
+                        />
+                        {v.eligible && v.startPinned ? (
+                          <>
+                            <Link
+                              label={show ? 'Hide options' : 'More options'}
+                              onPress={() => setExpanded(show ? '' : v.vehicleId)}
+                            />
+                            {show ? (
+                              <View style={s.group}>
+                                <View style={s.wrap}>
+                                  <Button
+                                    label="Shared route"
+                                    variant="secondary"
+                                    disabled={task.busy}
+                                    onPress={() => estimateFor(v.vehicleId, true)}
+                                  />
+                                  <Button
+                                    label="Solo route"
+                                    variant="secondary"
+                                    disabled={task.busy}
+                                    onPress={() => estimateFor(v.vehicleId, false)}
+                                  />
+                                </View>
+                                {plan?.ready ? (
+                                  <View style={s.group}>
+                                    <Pair
+                                      label="Estimate"
+                                      value={
+                                        km(plan.totalDistanceMeters) +
+                                        ' · ' +
+                                        Math.ceil(plan.totalDurationSeconds / 60) +
+                                        ' min'
+                                      }
+                                    />
+                                    {'pickupCount' in plan ? (
+                                      <>
+                                        <Pair
+                                          label="Your pickup"
+                                          value={plan.ownPickupPosition + ' of ' + plan.pickupCount}
+                                        />
+                                        <Pair label="Combined load" value={plan.totalWeightKg + ' kg'} />
+                                        <Pair label="2-opt savings" value={km(plan.distanceSavedMeters)} />
+                                      </>
+                                    ) : (
+                                      plan.legs.map((l, i) => (
+                                        <Pair
+                                          key={l.from}
+                                          label={i ? 'Pickup to market' : 'Start to pickup'}
+                                          value={km(l.distanceMeters)}
+                                        />
+                                      ))
+                                    )}
+                                    <Text style={s.tiny}>OSRM · © OpenStreetMap contributors</Text>
+                                  </View>
+                                ) : plan ? (
+                                  <Note message="No route fits this schedule." />
+                                ) : null}
+                                {invited ? (
+                                  <Badge status="proposed" />
+                                ) : (
+                                  <Button
+                                    label="Invite for 30 minutes"
+                                    variant="secondary"
+                                    busy={task.busy}
+                                    onPress={() =>
+                                      confirmAction(
+                                        'Send short invite?',
+                                        'Other eligible drivers can still accept under your current booking settings.',
+                                        'Invite',
+                                        () =>
+                                          task.run(
+                                            () => createFarmerOffer(token, id, v.vehicleId),
+                                            () => void feed.refresh(),
+                                          ),
+                                      )
+                                    }
+                                  />
+                                )}
+                              </View>
+                            ) : null}
+                          </>
+                        ) : null}
+                      </View>
+                    );
+                  })}
+                  {matches.group.pendingRequestCount > 1 ? (
+                    <Text style={s.tiny}>
+                      {matches.group.pendingRequestCount} pickups to this market ·{' '}
+                      {matches.group.totalWeightKg} kg · {matches.allocation.assignedWeightKg} kg fit
+                      scheduled vehicles by weight
+                    </Text>
+                  ) : null}
+                </>
+              ) : null}
               <View style={s.row}>
                 <View style={s.grow}>
                   <Button
@@ -129,7 +312,7 @@ export function RequestDetailScreen({ id }: { id: string }) {
                     onPress={() =>
                       confirmAction(
                         'Cancel pickup?',
-                        'This removes your request from the driver board.',
+                        'This removes the pickup and pending invitations.',
                         'Cancel pickup',
                         () => task.run(() => cancelFarmerRequest(token, id, r.revision), back),
                         true,
@@ -138,146 +321,25 @@ export function RequestDetailScreen({ id }: { id: string }) {
                   />
                 </View>
               </View>
-              {r.onBoard !== false ? (
-                <>
-                  <Text style={s.h}>Vehicles for this pickup</Text>
-                  <Text style={s.body}>
-                    {matches.group.pendingRequestCount}{' '}
-                    {matches.group.pendingRequestCount === 1 ? 'request' : 'requests'} to this market on the
-                    same day · {matches.group.totalWeightKg} kg. Preliminary weight allocation covers{' '}
-                    {matches.allocation.assignedWeightKg} kg, leaving {matches.allocation.unassignedWeightKg}{' '}
-                    kg unassigned. Road times and booking permissions can reduce this estimate.
-                  </Text>
-                  {!pins ? (
-                    <Note message="Edit your pickup to add both map pins before inviting a vehicle." />
-                  ) : null}
-                  {!eligible.length ? (
-                    <Note
-                      message={
-                        matches.candidates.length
-                          ? 'No initial match. ' +
-                            [...new Set(matches.candidates.flatMap((v) => v.reasons))].slice(0, 3).join(' ')
-                          : 'There are no registered vehicles yet.'
-                      }
-                    />
-                  ) : null}
-                  {eligible.map((v) => {
-                    const invited = offers?.some(
-                      (o) => o.vehicleId === v.vehicleId && o.status === 'proposed',
-                    );
-                    const plan =
-                      estimate?.vehicleId === v.vehicleId && estimate.revision === r.revision
-                        ? estimate.route
-                        : undefined;
-                    return (
-                      <View key={v.vehicleId} style={s.card}>
-                        <Text style={s.h}>
-                          {words(v.vehicleType)} · {v.maximumWeightKg} kg
-                        </Text>
-                        <Text style={s.body}>
-                          {words(v.bodyType)} · Vehicle {v.vehicleId.slice(0, 6).toUpperCase()}
-                        </Text>
-                        {v.joiningTrip ? (
-                          <Note
-                            message={'Existing trip · ' + v.remainingWeightKg + ' kg free before your load.'}
-                          />
-                        ) : null}
-                        {v.startPinned === false ? (
-                          <Note message="The driver still needs to pin a start location." />
-                        ) : pins ? (
-                          <>
-                            <View style={s.wrap}>
-                              <Button
-                                label="Shared route"
-                                variant="secondary"
-                                disabled={task.busy}
-                                onPress={() => estimateFor(v.vehicleId, true)}
-                              />
-                              <Button
-                                label="Solo route"
-                                variant="secondary"
-                                disabled={task.busy}
-                                onPress={() => estimateFor(v.vehicleId, false)}
-                              />
-                            </View>
-                            {plan?.ready ? (
-                              <View style={s.group}>
-                                <Pair
-                                  label="Estimated route"
-                                  value={
-                                    km(plan.totalDistanceMeters) +
-                                    ' · ' +
-                                    Math.ceil(plan.totalDurationSeconds / 60) +
-                                    ' min'
-                                  }
-                                />
-                                {'pickupCount' in plan ? (
-                                  <>
-                                    <Pair
-                                      label="Your pickup"
-                                      value={plan.ownPickupPosition + ' of ' + plan.pickupCount}
-                                    />
-                                    <Pair label="Combined load" value={plan.totalWeightKg + ' kg'} />
-                                    <Pair label="2-opt improvement" value={km(plan.distanceSavedMeters)} />
-                                    <Text style={s.tiny}>
-                                      {plan.excludedRequestCount} other requests outside this route. Actual
-                                      stops depend on booking permissions and driver acceptance.
-                                    </Text>
-                                  </>
-                                ) : (
-                                  plan.legs.map((leg, i) => (
-                                    <Pair
-                                      key={leg.from}
-                                      label={i ? 'Pickup to market' : 'Start to pickup'}
-                                      value={km(leg.distanceMeters)}
-                                    />
-                                  ))
-                                )}
-                              </View>
-                            ) : plan ? (
-                              <Note
-                                message={
-                                  plan.reasons.includes('missing_driver_start_coordinates')
-                                    ? 'The driver needs to pin their starting place.'
-                                    : 'No route fits right now. Refresh or choose another vehicle.'
-                                }
-                              />
-                            ) : null}
-                            {invited ? (
-                              <Badge status="proposed" />
-                            ) : (
-                              <Button
-                                label="Invite driver"
-                                icon={Send}
-                                busy={task.busy}
-                                onPress={() =>
-                                  confirmAction(
-                                    'Invite this driver?',
-                                    'Invitation valid for up to 30 minutes. Compatible loads may travel together.',
-                                    'Send invite',
-                                    () =>
-                                      task.run(
-                                        () => createFarmerOffer(token, id, v.vehicleId),
-                                        () => void feed.refresh(),
-                                      ),
-                                  )
-                                }
-                              />
-                            )}
-                          </>
-                        ) : null}
-                      </View>
-                    );
-                  })}
-                  <Note error message={task.error} />
-                  <Text style={s.tiny}>
-                    Road estimates by OSRM · © OpenStreetMap contributors. Travel times exclude traffic and
-                    loading.
-                  </Text>
-                </>
-              ) : null}
             </>
           ) : null}
+          {history?.length ? (
+            <View style={s.card}>
+              <Text style={s.h}>Request history</Text>
+              {history.map((o) => (
+                <View key={o.id} style={s.between}>
+                  <View style={s.grow}>
+                    <Text style={s.label}>{o.driverName ?? words(o.vehicleType ?? 'Driver')}</Text>
+                    <Text style={s.tiny}>
+                      {o.status === 'proposed' ? 'Until ' + when(o.expiresAt) : when(o.createdAt)}
+                    </Text>
+                  </View>
+                  <Badge status={o.status} />
+                </View>
+              ))}
+            </View>
+          ) : null}
+          {r.pickupCoordinates ? <MapLink point={r.pickupCoordinates} label="View pickup on map" /> : null}
         </>
       ) : null}
     </Page>

@@ -8,6 +8,8 @@ import {
   type Vehicle,
   type DriverAvailability,
 } from '../api';
+import { DateField, TimeField } from '../../src/components/Schedule';
+import { displayDate } from '../../src/domain/calendar';
 import { dateAhead, type Place } from '../../src/domain/forms';
 import { Button, Choices, Field, Link, Note, Page, s } from '../../src/components/ui';
 import { PlaceField } from '../../src/components/PlaceField';
@@ -16,18 +18,24 @@ import { useFeed, useNav, useTask } from '../../src/navigation';
 function ShiftForm({
   vehicle,
   entries,
+  initial,
   reload,
 }: {
   vehicle: Vehicle;
   entries: DriverAvailability[];
+  initial?: string;
   reload: () => void;
 }) {
-  const { token } = useNav(),
+  const { token, back } = useNav(),
     task = useTask();
-  const [date, setDate] = useState(dateAhead(1)),
-    [start, setStart] = useState('07:00'),
-    [end, setEnd] = useState('17:00');
-  const [place, setPlace] = useState<Place>({ name: '' });
+  const existing = entries.find((e) => e.date === initial);
+  const [date, setDate] = useState(initial ?? dateAhead(1)),
+    [start, setStart] = useState(existing?.startTime ?? '07:00'),
+    [end, setEnd] = useState(existing?.endTime ?? '17:00');
+  const [place, setPlace] = useState<Place>({
+    name: existing?.startAddress ?? '',
+    point: existing?.startCoordinates,
+  });
   const [kg, setKg] = useState(''),
     [time, setTime] = useState('09:00'),
     [notice, setNotice] = useState('');
@@ -50,6 +58,10 @@ function ShiftForm({
           startCoordinates: place.point ?? null,
         }),
       () => {
+        if (initial && date === initial && place.point) {
+          back();
+          return;
+        }
         setNotice('Shift saved for ' + date + '.');
         reload();
       },
@@ -59,57 +71,42 @@ function ShiftForm({
     setNotice('');
     void task.run(
       () => previewDriverEligibility(token, vehicle.id, { date, time, weightKg: Number(kg) }),
-      (data) =>
-        setNotice(
-          data.eligible
-            ? 'Weight and time fit this saved shift. Road and handling checks come later.'
-            : data.reasons.join(' '),
-        ),
+      (data) => setNotice(data.eligible ? 'Weight and time fit this shift.' : data.reasons.join(' ')),
     );
   };
   return (
     <>
-      {entries.map((a) => (
-        <View style={s.card} key={a.date}>
-          <Text style={s.label}>
-            {a.date} · {a.startTime} – {a.endTime}
-          </Text>
-          <Text style={s.body}>
-            {a.startAddress}
-            {a.startCoordinates ? ' · Pinned' : ''}
-          </Text>
-          <Link label="Edit this shift" onPress={() => choose(a)} />
-        </View>
-      ))}
-      <Text style={s.h}>Set availability</Text>
-      <Text style={s.body}>
-        One shift per vehicle per day, in Nepal time. Saving the same date replaces that shift.
-      </Text>
-      <Field
-        label="Date"
+      {!initial &&
+        entries.map((a) => (
+          <View style={s.card} key={a.date}>
+            <Text style={s.label}>
+              {displayDate(a.date, 'AD')} · {a.startTime} – {a.endTime}
+            </Text>
+            <Text style={s.body}>
+              {a.startAddress}
+              {a.startCoordinates ? ' · Pinned' : ''}
+            </Text>
+            <Link label="Edit this shift" onPress={() => choose(a)} />
+          </View>
+        ))}
+      <Text style={s.h}>Shift · Nepal time</Text>
+      <DateField
+        label="Shift date"
         value={date}
-        onChangeText={setDate}
-        placeholder="YYYY-MM-DD"
+        onChange={(d) => {
+          const found = entries.find((a) => a.date === d);
+          if (found) choose(found);
+          else setDate(d);
+          setNotice('');
+        }}
         error={task.fields.date}
       />
       <View style={s.row}>
         <View style={s.grow}>
-          <Field
-            label="From"
-            value={start}
-            placeholder="HH:mm"
-            onChangeText={setStart}
-            error={task.fields.startTime}
-          />
+          <TimeField label="From" value={start} onChange={setStart} error={task.fields.startTime} />
         </View>
         <View style={s.grow}>
-          <Field
-            label="Until"
-            value={end}
-            placeholder="HH:mm"
-            onChangeText={setEnd}
-            error={task.fields.endTime}
-          />
+          <TimeField label="Until" value={end} onChange={setEnd} error={task.fields.endTime} />
         </View>
       </View>
       <PlaceField
@@ -119,18 +116,18 @@ function ShiftForm({
         placeholder="e.g. Banepa, Kavre"
         error={task.fields.startAddress || task.fields.startCoordinates}
       />
-      <Text style={s.tiny}>
-        {place.point
-          ? 'Routing uses your start pin with OSRM.'
-          : 'Add a map pin to receive invitations for this shift.'}
-      </Text>
-      <Button label="Save shift" busy={task.busy} onPress={save} />
+      {!place.point ? <Text style={s.tiny}>Pin your start to accept requests.</Text> : null}
+      <Button
+        label={entries.some((a) => a.date === date) ? 'Update shift' : 'Save shift'}
+        busy={task.busy}
+        onPress={save}
+      />
       <Note message={notice} />
       <Note error message={task.error} />
       <View style={s.line} />
       <Text style={s.h}>Check a load</Text>
-      <Text style={s.body}>Test the saved shift for {date}.</Text>
-      <Field label="Pickup time" value={time} onChangeText={setTime} error={task.fields.time} />
+
+      <TimeField label="Pickup time" value={time} onChange={setTime} error={task.fields.time} />
       <Field
         label="Load (kg)"
         value={kg}
@@ -142,7 +139,7 @@ function ShiftForm({
     </>
   );
 }
-export function DriverAvailabilityScreen() {
+export function DriverAvailabilityScreen({ vehicleId, date }: { vehicleId?: string; date?: string }) {
   const { token, replace } = useNav(),
     [plate, setPlate] = useState('');
   const feed = useFeed(async () => {
@@ -150,7 +147,8 @@ export function DriverAvailabilityScreen() {
     return { ...o, ...a };
   }, false);
   const vehicles = feed.data?.vehicles ?? [],
-    vehicle = vehicles.find((v) => v.registrationPlate === plate) ?? vehicles[0];
+    vehicle =
+      vehicles.find((v) => (plate ? v.registrationPlate === plate : v.id === vehicleId)) ?? vehicles[0];
   return (
     <Page title="Schedule" feed={feed}>
       {vehicle ? (
@@ -163,6 +161,7 @@ export function DriverAvailabilityScreen() {
           />
           <ShiftForm
             key={vehicle.id}
+            initial={vehicleId === vehicle.id ? date : undefined}
             vehicle={vehicle}
             entries={feed.data?.availability.filter((a) => a.vehicleId === vehicle.id) ?? []}
             reload={feed.refresh}

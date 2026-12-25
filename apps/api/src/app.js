@@ -1,3 +1,5 @@
+import { directRequest, activeDirect, notifyDriver, sendPush, setDevice } from './direct.js';
+import { createTracking } from './tracking.js';
 import { board, createPlanner, offerView, tripsFor } from './dispatch.js';
 import { transitionTrip } from './trip-lifecycle.js';
 import { createServer } from 'node:http';
@@ -6,7 +8,7 @@ import { validateAvailability, validateEligibilityQuery, previewVehicleEligibili
 import { validateTransportRequest, createRequest, openPickup } from './requests.js';
 import { previewRequestMatches } from './matching.js';
 import { routeReadiness, summarizeRoadMatrix } from './route-preview.js';
-import { createRoadProvider, RoutingUnavailableError } from './osrm.js';
+import { createRoadProvider, RoutingUnavailableError, roadShape } from './osrm.js';
 import { optimizedFarmerPreview } from './optimized-preview.js';
 import { shiftKey, occupied, offerReadiness, proposedOffer, transitionOffer, offerPublic } from './offers.js';
 import { newToken, newUser, normalizeEmail, passwordHash, passwordMatches, publicUser, tokenDigest, validateRegistration } from './auth.js';
@@ -40,12 +42,70 @@ function createLimiter({ limit = 12, windowMs = 60_000 } = {}) {
   };
 }
 const badCredentials = { error: 'Invalid email or password.' };
-export function createApp({ store, now = () => Date.now(), limiter = createLimiter(), matrixProvider = createRoadProvider() }) {
+export function createApp({
+  store,
+  now = () => Date.now(),
+  limiter = createLimiter(),
+  matrixProvider = createRoadProvider(),
+  pushProvider = sendPush,
+  routeLine = createRoadProvider({ provider: roadShape }),
+}) {
   const planner = createPlanner(matrixProvider);
+  const tracking = createTracking();
+  const alertDriver = (id) =>
+    void notifyDriver(store, id, now(), pushProvider).catch(() =>
+      console.warn('Push unavailable. Request saved in driver inbox.'),
+    );
   return createServer(async (req, res) => {
     try {
       const path = new URL(req.url ?? '/', 'http://localhost').pathname;
       if (path === '/api/health' && req.method === 'GET') return respond(res, 200, { status: 'ok' });
+      const direct = /^\/api\/farmer\/requests\/([0-9a-f-]{36})\/direct$/.exec(path);
+      const share = /^\/api\/driver\/trips\/([0-9a-f-]{36})\/location$/.exec(path);
+      const shape = /^\/api\/driver\/trips\/([0-9a-f-]{36})\/shape$/.exec(path);
+      const device = path === '/api/driver/notifications';
+      if ((req.method === 'POST' && (direct || share || device)) || (req.method === 'GET' && shape)) {
+        const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? '')?.[1];
+        if (!token) return respond(res, 401, { error: 'Authentication required.' });
+        const digest = tokenDigest(token);
+        const input = shape ? null : await bodyJson(req);
+        const result = await store.transaction((data) => {
+          const session = data.sessions.find(
+            (s) => s.tokenHash === digest && Date.parse(s.expiresAt) > now(),
+          );
+          const user = session && data.users.find((u) => u.id === session.userId);
+          if (!user) return { value: { status: 401, error: 'Session expired.' } };
+          if (user.role !== (direct ? 'farmer' : 'driver'))
+            return { value: { status: 403, error: 'Access denied.' } };
+          if (shape) {
+            const trip = tripsFor(data, user.id).find((t) => t.id === shape[1] && t.status !== 'completed');
+            if (!trip) return { value: { status: 404, error: 'Active trip not found.' } };
+            return { value: { status: 200, trip } };
+          }
+          if (share) return { value: tracking.update(data, user.id, share[1], input, now()) };
+          if (!limiter((direct ? 'offer-proposal:' : 'device:') + user.id))
+            return { value: { status: 429, error: 'Try again in one minute.' } };
+          if (device) {
+            const value = setDevice(data, session, input?.token);
+            return { write: value.status === 200, value };
+          }
+          const value = directRequest(data, user.id, direct[1], input, now());
+          if (value.offer) value.offer = offerView(data, value.offer, now());
+          return { write: value.status === 201, value };
+        });
+        if (result.trip) {
+          const t = result.trip;
+          try {
+            const line = await routeLine([t.startPoint, ...t.stops.map((s) => s.point), t.marketPoint]);
+            return respond(res, 200, { line, revision: t.revision });
+          } catch {
+            return respond(res, 503, { error: 'Road map unavailable. Use the stop pins.' });
+          }
+        }
+        if (result.offer) alertDriver(result.offer.id);
+        const { status, ...payload } = result;
+        return respond(res, status, payload);
+      }
       const isAuth = path === '/api/auth/register' || path === '/api/auth/login';
       if (isAuth && req.method === 'POST') {
         if (!limiter(req.socket.remoteAddress + ':' + path)) return respond(res, 429, { error: 'Too many attempts. Try again later.' });
@@ -244,7 +304,7 @@ export function createApp({ store, now = () => Date.now(), limiter = createLimit
         if (!user) return respond(res,401,{error:'Session expired.'});
         if (user.role !== (admin ? 'admin' : 'driver')) return respond(res,403,{error:'Access denied.'});
         if (trips) {
-          const list = tripsFor(db,user.id);
+          const list = tripsFor(db,user.id).map(t=>({...t,location:tracking.current(t,now())}));
           if (!trips[1]) return respond(res,200,{trips:list});
           const trip = list.find(t => t.id === trips[1]);
           return trip ? respond(res,200,{trip}) : respond(res,404,{error:'Trip not found.'});
@@ -276,6 +336,7 @@ export function createApp({ store, now = () => Date.now(), limiter = createLimit
           const outcome=transitionTrip(data,(pickupParts||deliveryParts)[1],user.id,pickupParts?pickupParts[2]:null,now());
           return {write:outcome.status===200,value:outcome};
         });
+        if(deliveryParts && result.status===200)tracking.clear(deliveryParts[1]);
         const {status,...payload}=result;
         return respond(res,status,payload);
       }
@@ -296,7 +357,7 @@ export function createApp({ store, now = () => Date.now(), limiter = createLimit
         if(path==='/api/driver/offers') {
           const offers=(db.offers??[]).filter(o=>o.driverId===user.id).map(o=>offerView(db,o,now()))
             .sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
-          return respond(res,200,{offers});
+          return respond(res,200,{offers,alertsEnabled:!!session.pushToken});
         }
         // Legacy clients can accept a single invitation, but cannot silently skip a
         // shared itinerary or book from a stale solo estimate.
@@ -331,6 +392,7 @@ export function createApp({ store, now = () => Date.now(), limiter = createLimit
         if(!input||typeof input!=='object'||Array.isArray(input)||
           Object.keys(input).length!==1||!/^[0-9a-f-]{36}$/.test(input.vehicleId??''))
           return respond(res,400,{error:'A valid vehicleId is required.'});
+        if(activeDirect(db,request,now()))return respond(res,409,{error:'A direct request is pending.'});
         const ready=offerReadiness(db,request,input.vehicleId,now());
         if(ready.error)return respond(res,409,{error:ready.error});
         if(!limiter('offer-proposal:'+user.id))return respond(res,429,{error:'Too many proposals. Try again later.'});
@@ -341,15 +403,20 @@ export function createApp({ store, now = () => Date.now(), limiter = createLimit
         const outcome=await store.transaction(data=>{
           const current=(data.requests??[]).find(r=>r.id===request.id&&r.farmerId===user.id);
           const valid=current&&offerReadiness(data,current,input.vehicleId,now());
-          if(!current||current.status!=='pending'||(current.revision??1)!==proposal.offer.requestRevision||
+          if(!current||current.status!=='pending'||activeDirect(data,current,now())||(current.revision??1)!==proposal.offer.requestRevision||
             valid.error||shiftKey(valid.declaration)!==proposal.offer.shift||current.quantityKg!==proposal.offer.weightKg||
             current.marketName!==proposal.offer.marketName||
             (data.offers??[]).some(o=>o.requestId===current.id&&o.vehicleId===input.vehicleId&&
               o.status==='proposed'&&o.requestRevision===(current.revision??1)&&(!o.shift||o.shift===proposal.offer.shift)&&Date.parse(o.expiresAt)>now()))
             return {value:null};
-          data.offers??=[];data.offers.push(proposal.offer);
+          data.offers??=[];
+          // A superseded direct invite must not come back if capacity later changes.
+          for(const old of data.offers)if(old.direct && old.requestId===current.id &&
+            old.requestRevision===(current.revision??1) && old.status==='proposed')old.status='unavailable';
+          data.offers.push(proposal.offer);
           return {write:true,value:offerPublic(proposal.offer)};
         });
+        if(outcome)alertDriver(outcome.id);
         return outcome?respond(res,201,{offer:outcome}):respond(res,409,{error:'Request or offer changed. Reload and retry.'});
       }
       // Farmer-owned request lifecycle: do not reveal the existence of another farmer's ID.
@@ -376,7 +443,7 @@ export function createApp({ store, now = () => Date.now(), limiter = createLimit
             .map(o => offerView(db,o,now())).reverse();
           const assignment = (db.tripAssignments ?? []).find(a => a.requestId === own.id);
           const trip = assignment && (db.trips ?? []).find(t => t.id === assignment.tripId);
-          const progress = trip ? { sequence:assignment.sequence, status:assignment.status,
+          const progress = trip ? { location:tracking.current(trip,now()), sequence:assignment.sequence, status:assignment.status,
             driverName:db.users.find(u => u.id === trip.driverId)?.name,
             totalStops:db.tripAssignments.filter(a => a.tripId === trip.id).length,
             estimatedAt:assignment.estimatedAt, estimatedDelivery:trip.estimatedDelivery, weightKg:trip.weightKg,

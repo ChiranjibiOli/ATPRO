@@ -2,6 +2,12 @@
 
 ATPRO has **three separate mobile apps** in one repository on `main`. Each Expo project has its own executable entry point, launcher icon, application ID, login and session storage. All three use one Node.js API and one data store.
 
+## Book a driver
+
+Choose a pickup date in AD or BS and select a driver, even if they have no shift yet. The driver can set a shift, decline, or review and accept a pooled route. On the delivery day, booked farmers can follow the driver when location sharing is on.
+
+[Booking walkthrough and phone alert setup](docs/BOOKING.md) · [Calendar](docs/screens/bs.png) · [Driver list](docs/screens/detail.png) · [Inbox](docs/screens/inbox.png) · [Route map](docs/screens/trip.png)
+
 ## Screens
 
 | [ATPRO Farmer](apps/mobile/farmer) | [ATPRO Driver](apps/mobile/driver) | [ATPRO Admin](apps/mobile/admin) |
@@ -12,7 +18,7 @@ ATPRO has **three separate mobile apps** in one repository on `main`. Each Expo 
 
 [Farmer registration](docs/screens/signup.png) · [Driver route review](docs/screens/plan.png) · [Dispatch walkthrough](docs/DISPATCH.md)
 
-These previews render the separate entry points at phone width in a browser test harness. The workflow uses sample accounts, test pins and OSRM road estimates. GPS permission, native storage, hardware back and actual installation still need a phone check.
+These previews render the separate entry points at phone width in a browser test harness. The workflow uses sample accounts, test pins, a simulated GPS position and OSRM road estimates. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). GPS permission, native storage, hardware back and actual installation still need a phone check.
 
 ## Run on Kali
 
@@ -74,7 +80,7 @@ npm run android --workspace @atpro/admin
 See the [step-by-step pooling demo and algorithm walkthrough](docs/DISPATCH.md) for screenshots, order calculations and the four-stop test.
 
 1. In Driver, add a covered 500 kg mini truck. Set tomorrow’s shift from 08:30 to 17:00 and pin its starting place.
-2. In Farmer, post 300 kg of tomatoes with **Open matching**, a public pickup place and a market. Pin both. Open **Driver → Pickup board → All loads** and refresh. **Invites** is for direct invitations.
+2. In Farmer, post 300 kg of tomatoes with **Open matching**, a public pickup place and a market. Pin both. Open **Driver → Pickup board → All loads** and refresh. **Inbox** contains requests sent to a specific driver.
 3. Review and accept the route. Before confirming the first pickup, post 200 kg of compatible carrots from a second account. Use the same date, destination name and pin.
 4. Select **Review updated trip → Update trip**. Confirm both pickups in order and deliver. Check the new status in Farmer and Admin.
 
@@ -96,4 +102,4 @@ The test suite runs the three client modules against a temporary API. The Androi
 
 Use test accounts and public landmarks on the local HTTP demo. Keep the JSON data file and .env out of Git. Production deployment still needs HTTPS, a multi-user database, email verification and recovery, and a routing service sized for its traffic.
 
-Map links use [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Farmer and Driver use Expo Location for place lookup. Road previews send pins to [OSRM](https://project-osrm.org/) for distance and duration estimates. Use the public service only for light testing. Set `ATPRO_OSRM_URL` on the server to a trusted public HTTPS OSRM origin to change providers.
+Interactive maps and links use [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Farmer and Driver use Expo Location for place lookup. Road previews send pins to [OSRM](https://project-osrm.org/) for distance and duration estimates. Use the public service only for light testing. Set `ATPRO_OSRM_URL` on the server to a trusted public HTTPS OSRM origin to change providers.

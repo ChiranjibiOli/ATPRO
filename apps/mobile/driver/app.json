@@ -20,7 +20,7 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Use your location to pin a pickup or vehicle start when you ask."
+          "locationWhenInUsePermission": "Pin your vehicle start or share your location with booked farmers while Trips is open."
         }
       ],
       "expo-secure-store"

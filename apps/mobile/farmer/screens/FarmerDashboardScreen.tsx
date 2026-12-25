@@ -13,18 +13,13 @@ export function FarmerDashboardScreen() {
   return (
     <Page root title="My harvest" feed={feed}>
       <View style={s.hero}>
-        <Text style={[s.kicker, { color: c.lime }]}>Transport</Text>
         <Text style={[s.h, { color: c.white }]}>
           {pending} pending · {booked} on trips
         </Text>
         <Button variant="lime" icon={Plus} label="New pickup" onPress={() => go({ name: 'form' })} />
       </View>
       <Text style={s.h}>My requests</Text>
-      {!requests.length ? (
-        <Text style={s.body}>
-          Post your first pickup to find a driver. Your delivery status will appear here.
-        </Text>
-      ) : null}
+      {!requests.length ? <Text style={s.body}>No pickups yet.</Text> : null}
       {requests.map((r) => (
         <LoadCard
           key={r.id}

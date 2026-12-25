@@ -1,4 +1,5 @@
 import React from 'react';
+import { AlertListener } from './alerts';
 import { AppShell } from '../src/AppShell';
 import { Page, Link } from '../src/components/ui';
 import { useNav, type Screen } from '../src/navigation';
@@ -14,7 +15,7 @@ import { TripsScreen } from './screens/TripsScreen';
 function DriverLogin({ email }: { email?: string }) {
   const { replace } = useNav();
   return (
-    <Page title="Driver sign-in" subtitle="Check invitations and pick up your next load.">
+    <Page title="Driver sign-in">
       <LoginForm email={email} />
       <Link label="Create a driver account" onPress={() => replace({ name: 'register' })} />
     </Page>
@@ -30,7 +31,7 @@ function workspace(page: Screen) {
     case 'vehicle':
       return <RegisterVehicleScreen />;
     case 'shift':
-      return <DriverAvailabilityScreen />;
+      return <DriverAvailabilityScreen vehicleId={page.vehicleId} date={page.date} />;
     case 'offers':
       return <DriverOffersScreen />;
     case 'plan':
@@ -42,5 +43,13 @@ function workspace(page: Screen) {
   }
 }
 export default function DriverApp() {
-  return <AppShell app="driver" welcomeColor="#FFE6BF" entry={entry} workspace={workspace} />;
+  return (
+    <AppShell
+      listener={<AlertListener />}
+      app="driver"
+      welcomeColor="#FFE6BF"
+      entry={entry}
+      workspace={workspace}
+    />
+  );
 }

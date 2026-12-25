@@ -22,20 +22,7 @@ export function HomeScreen() {
         </View>
       </View>
       <View style={{ padding: 25, gap: 15, flexGrow: 1, justifyContent: 'center' }}>
-        <Text
-          style={[
-            s.title,
-            {
-              fontSize: Math.min(44, width * 0.105),
-              lineHeight: Math.min(50, width * 0.12),
-              letterSpacing: -1.7,
-            },
-          ]}
-        >
-          From farm to{String.fromCharCode(10)}
-          <Text style={{ color: c.green }}>market, together.</Text>
-        </Text>
-        <Text style={s.body}>Post your harvest, choose a vehicle and follow the delivery to market.</Text>
+        <Text style={s.title}>Book a pickup</Text>
         <Note message={notice} />
         <View style={[s.group, { marginTop: 8 }]}>
           <Button label="Sign in" onPress={() => go({ name: 'login' })} icon={ArrowRight} />

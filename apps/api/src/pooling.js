@@ -3,7 +3,8 @@ import { compatibleHandlingPair } from './product-compatibility.js';
 import { previewVehicleEligibility } from './availability.js';
 import { nepalPickupAt, pickupWindowEnd } from './requests.js';
 
-export const localDate = (iso) => new Date(Date.parse(iso) + 345 * 60000).toISOString().slice(0, 10);
+export const localDate = (iso) =>
+  new Date((typeof iso === 'number' ? iso : Date.parse(iso)) + 345 * 60000).toISOString().slice(0, 10);
 export const grams = (kg) => Math.ceil(kg * 1000 - 1e-7);
 export const capacity = (vehicle) => Math.floor(vehicle.maximumWeightKg * 1000 + 1e-7);
 export const activeTrip = (db, vehicle, date) =>
@@ -58,12 +59,15 @@ export function vehicleMatch(db, request, vehicle, now) {
   const declaration = db.availability?.find(
     (a) => a.vehicleId === vehicle.id && a.driverId === vehicle.driverId && a.date === date,
   );
-  const { reasons } = previewVehicleEligibility(
+  const { reasons: scheduleReasons } = previewVehicleEligibility(
     vehicle,
     declaration,
     { date, time, weightKg: request.quantityKg },
     now,
   );
+  const reasons = declaration ? [...scheduleReasons] : [];
+  if (!declaration && (vehicle.status !== 'registered' || grams(request.quantityKg) > capacity(vehicle)))
+    reasons.push('Vehicle or payload unavailable.');
   if (request.handling === 'chilled' && vehicle.bodyType !== 'refrigerated')
     reasons.push('Chilled produce requires a refrigerated vehicle.');
   if (request.handling === 'fragile' && vehicle.bodyType === 'open')
@@ -102,7 +106,8 @@ export function vehicleMatch(db, request, vehicle, now) {
     start,
     end,
     ...load,
-    reasons,
+    blockingReasons: reasons,
+    reasons: declaration ? reasons : [...reasons, ...scheduleReasons],
     startPinned: validateCoordinates(declaration?.startCoordinates).valid,
   };
 }

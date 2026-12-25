@@ -69,22 +69,7 @@ export function DriverWelcome() {
         </View>
       </View>
       <View style={{ padding: 25, gap: 15, flexGrow: 1, justifyContent: 'center' }}>
-        <Text
-          style={[
-            s.title,
-            {
-              fontSize: Math.min(44, width * 0.104),
-              lineHeight: Math.min(50, width * 0.12),
-              letterSpacing: -1.7,
-            },
-          ]}
-        >
-          Your truck.{'\n'}
-          <Text style={{ color: c.rust }}>One smart route.</Text>
-        </Text>
-        <Text style={s.body}>
-          Set your schedule, combine nearby pickups and deliver fresh produce to market.
-        </Text>
+        <Text style={s.title}>Find pickups</Text>
         <Note message={notice} />
         <View style={[s.group, { marginTop: 8 }]}>
           <Button label="Sign in" icon={ArrowRight} onPress={() => go({ name: 'login' })} />

@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text } from 'react-native';
 import { Badge, Button, confirmAction, Note, Page, s } from '../../src/components/ui';
+import { TripMap } from './TripMap';
 import { MapLink } from '../../src/components/PlaceField';
 import { driverTrips, confirmStop, type Trip } from '../api';
 import { km, when } from '../../src/domain/forms';
@@ -28,17 +29,15 @@ function TripCard({ trip: t, reload }: { trip: Trip; reload: () => void }) {
       {t.weightKg !== undefined ? (
         <View style={s.group}>
           <Text style={s.label}>
-            {t.stops.length} stops · {t.weightKg} kg · {km(t.savedMeters ?? 0)} saved
+            {t.stops.length} {t.stops.length === 1 ? 'pickup' : 'pickups'} · {t.weightKg} kg
+            {t.stops.length > 1 ? ' · ' + km(t.savedMeters ?? 0) + ' saved' : ''}
           </Text>
           {t.status === 'accepted' && (t.remainingKg ?? 0) > 0 ? (
-            <Note
-              message={
-                t.remainingKg + ' kg free. Review more loads on the board before confirming the first pickup.'
-              }
-            />
+            <Text style={s.tiny}>{t.remainingKg} kg free until first pickup</Text>
           ) : null}
         </View>
       ) : null}
+      {t.status !== 'completed' ? <TripMap trip={t} /> : null}
       {t.startName ? <Text style={s.label}>Start at {t.startName}</Text> : null}
       {t.stops.map((stop) => (
         <View key={stop.sequence} style={s.group}>
@@ -80,9 +79,7 @@ export function TripsScreen() {
     feed = useFeed(() => driverTrips(token));
   return (
     <Page title="My trips" feed={feed}>
-      {!feed.data?.trips.length ? (
-        <Text style={s.body}>Accepted routes and completed trips will appear here.</Text>
-      ) : null}
+      {!feed.data?.trips.length ? <Text style={s.body}>No trips yet.</Text> : null}
       {feed.data?.trips.map((trip) => (
         <TripCard trip={trip} key={trip.id} reload={feed.refresh} />
       ))}

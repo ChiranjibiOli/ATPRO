@@ -4,6 +4,7 @@ import { ArrowRight } from 'lucide-react-native';
 import { createFarmerRequest, updateFarmerRequest, type RequestInput, type TransportRequest } from '../api';
 import { dateAhead, nepal, type Place } from '../../src/domain/forms';
 import { Button, Choices, confirmAction, Field, Note, Page, s } from '../../src/components/ui';
+import { DateField, TimeField } from '../../src/components/Schedule';
 import { PlaceField } from '../../src/components/PlaceField';
 import { useNav, useTask } from '../../src/navigation';
 
@@ -45,6 +46,10 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
       marketCoordinates: market.point ?? null,
     };
     const missing = !pickup.point || !market.point;
+    if (missing && mode === 'invite_only') {
+      task.setError('Pin both places to choose a driver.');
+      return;
+    }
     confirmAction(
       r ? 'Update this request?' : 'Post this request?',
       product +
@@ -58,12 +63,10 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
         date +
         ' · ' +
         time +
-        ' NPT\n\nDrivers see these place names.' +
-        (mode === 'open_matching'
-          ? ' Any eligible driver may book this pickup as part of a shared route.'
-          : ' Only drivers you invite may book this pickup. They may combine compatible loads.') +
-        (missing ? ' Both pins are required for booking.' : ' Routing uses these pins with OSRM.'),
-      r ? 'Update' : 'Post',
+        ' NPT\n\nDrivers see public place names.' +
+        (mode === 'open_matching' ? ' Eligible drivers can book.' : ' Only invited drivers can book.') +
+        (missing ? ' Both pins are required for booking.' : ' Pins go to OSRM for routing.'),
+      r ? 'Update' : mode === 'invite_only' ? 'Save & continue' : 'Post',
       () => {
         void task.run(
           () => (r ? updateFarmerRequest(token, r.id, r.revision, input) : createFarmerRequest(token, input)),
@@ -73,10 +76,7 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
     );
   }
   return (
-    <Page
-      title={r ? 'Edit request' : 'New pickup'}
-      subtitle="Tell drivers what you’re sending and where it needs to go."
-    >
+    <Page title={r ? 'Edit request' : 'New pickup'}>
       <Field
         label="Produce"
         value={product}
@@ -112,24 +112,19 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
         value={odor}
         onChange={setOdor}
       />
-      <Text style={s.tiny}>Strong odors and odor-sensitive produce travel separately.</Text>
+
       <View style={s.line} />
       <Choices
-        label="Who can book?"
+        label="Booking"
+        format={(value) => (value === 'invite_only' ? 'Choose driver' : 'Open matching')}
         choices={['open_matching', 'invite_only'] as const}
         value={mode}
         onChange={setMode}
       />
-      <Text style={s.body}>
-        {mode === 'open_matching'
-          ? 'Eligible drivers can accept this pickup from the board and combine it with compatible loads.'
-          : 'Drivers see the listing. Only a driver you invite can accept it.'}
+      <Text style={s.tiny}>
+        {mode === 'open_matching' ? 'Eligible drivers can book.' : 'Choose a driver after saving.'}
       </Text>
-      <Text style={s.h}>Pickup and market</Text>
-      <Text style={s.body}>
-        Use public place names. Drivers see them on the request board. Your assigned driver also sees your
-        name and pickup pin.
-      </Text>
+      <Text style={s.h}>Route</Text>
       <PlaceField
         label="Pickup place"
         value={pickup}
@@ -145,45 +140,36 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
         error={errors.marketName || errors.marketCoordinates}
         placeholder="e.g. Kalimati Market, Kathmandu"
       />
-      {!pickup.point || !market.point ? (
-        <Note message="Find both places on the map for road routing. You can post names now and add pins later." />
-      ) : null}
+      {!pickup.point || !market.point ? <Note message="Pin both places for booking." /> : null}
       <View style={s.line} />
-      <Text style={s.h}>Pickup window</Text>
+      <Text style={s.h}>Schedule · Nepal</Text>
+      <DateField label="Pickup date" value={date} onChange={setDate} error={errors.pickupDate} />
+      <View style={s.row}>
+        <View style={s.grow}>
+          <TimeField label="Ready from" value={time} onChange={setTime} />
+        </View>
+        <View style={s.grow}>
+          <TimeField
+            label="Deliver by"
+            optional
+            value={deadline}
+            onChange={setDeadline}
+            error={errors.deliveryTime}
+          />
+        </View>
+      </View>
       <Field
-        label="Date in Nepal"
-        value={date}
-        onChangeText={setDate}
-        placeholder="YYYY-MM-DD"
-        error={errors.pickupDate}
-      />
-      <Field
-        label="Ready from (24-hour time)"
-        value={time}
-        onChangeText={setTime}
-        placeholder="HH:mm"
-        hint="Allow one hour for the driver to arrive."
-      />
-      <Field
-        label="Maximum hours in transit"
+        label="Max. hours in transit"
         value={hours}
         onChangeText={setHours}
         keyboardType="number-pad"
         error={errors.maxTransitHours}
       />
-      <Field
-        label="Deliver by (optional)"
-        placeholder="HH:mm"
-        value={deadline}
-        onChangeText={setDeadline}
-        hint="Latest market arrival on the same day, Nepal time."
-        error={errors.deliveryTime}
-      />
       <Note message={task.error} error />
       <Button
         icon={ArrowRight}
         busy={task.busy}
-        label={r ? 'Review changes' : 'Review pickup'}
+        label={r ? 'Review changes' : mode === 'invite_only' ? 'Choose driver' : 'Review pickup'}
         onPress={submit}
       />
     </Page>

@@ -1,4 +1,5 @@
 import { vehicleMatch, capacity, grams } from './pooling.js';
+import { directoryEntry } from './direct.js';
 import { openPickup } from './requests.js';
 import { compatibleHandlingPair } from './product-compatibility.js';
 
@@ -25,20 +26,15 @@ export function previewRequestMatches(db, request, now = Date.now()) {
         samePoint(r.marketCoordinates, request.marketCoordinates)) &&
       nepalDateTime(r.pickupAt)?.date === pickup.date,
   );
-  const candidates = (db.vehicles ?? []).map((vehicle) => {
-    const { reasons, startPinned, remaining, trip } = vehicleMatch(db, request, vehicle, now);
-    return {
-      vehicleId: vehicle.id,
-      vehicleType: vehicle.vehicleType,
-      bodyType: vehicle.bodyType,
-      startPinned,
-      remainingWeightKg: (remaining ?? 0) / 1000,
-      joiningTrip: !!trip,
-      maximumWeightKg: vehicle.maximumWeightKg,
-      eligible: reasons.length === 0,
-      reasons,
-    };
-  });
+  const candidates = (db.vehicles ?? [])
+    .map((vehicle) => directoryEntry(db, request, vehicle, now))
+    .sort(
+      (a, b) =>
+        Number(b.eligible && b.startPinned) - Number(a.eligible && a.startPinned) ||
+        Number(b.canRequest) - Number(a.canRequest) ||
+        Number(b.joiningTrip) - Number(a.joiningTrip) ||
+        a.remainingWeightKg - b.remainingWeightKg,
+    );
   return {
     requestId: request.id,
     group: {

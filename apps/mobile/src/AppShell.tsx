@@ -15,10 +15,11 @@ import { AccountScreen } from './screens/AccountScreen';
 type Props = {
   app: UserRole;
   welcomeColor: string;
+  listener?: React.ReactNode;
   entry: (page: Screen) => React.ReactNode;
   workspace: (page: Screen) => React.ReactNode;
 };
-export function AppShell({ app, welcomeColor, entry, workspace }: Props) {
+export function AppShell({ app, welcomeColor, entry, workspace, listener }: Props) {
   const store = React.useMemo(() => sessionStore(SecureStore, app), [app]);
   const [fonts, fontError] = useFonts({ Manrope_500Medium, Manrope_700Bold, Manrope_800ExtraBold });
   const [stack, setStack] = useState<Screen[]>([{ name: 'home' }]);
@@ -133,6 +134,7 @@ export function AppShell({ app, welcomeColor, entry, workspace }: Props) {
               notice,
             }}
           >
+            {ready && user ? listener : null}
             {ready && (fonts || fontError) ? (
               <View style={s.grow} key={page.name + stack.length}>
                 {!user ? entry(page) : page.name === 'profile' ? <AccountScreen /> : workspace(page)}

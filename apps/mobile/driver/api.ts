@@ -77,7 +77,12 @@ export const previewDriverEligibility = (
   );
 
 export const driverOffers = (token: string) =>
-  apiRequest<{ offers: TransportOffer[] }>('/api/driver/offers', 'GET', undefined, token);
+  apiRequest<{ offers: TransportOffer[]; alertsEnabled: boolean }>(
+    '/api/driver/offers',
+    'GET',
+    undefined,
+    token,
+  );
 
 export const decideDriverOffer = (token: string, id: string, decision: 'accept' | 'decline') =>
   apiRequest<{ offer: TransportOffer; trip?: { id: string; status: string } }>(
@@ -122,5 +127,22 @@ export const reviewPickup = (token: string, requestId: string, vehicleId: string
       '/route',
     'POST',
     {},
+    token,
+  );
+
+export const registerAlerts = (token: string, device: string | null) =>
+  apiRequest<{ enabled: boolean }>('/api/driver/notifications', 'POST', { token: device }, token);
+export const sharePosition = (token: string, id: string, point: Coordinates | null) =>
+  apiRequest<{ location: import('../src/auth/client.ts').Position | null }>(
+    '/api/driver/trips/' + encodeURIComponent(id) + '/location',
+    'POST',
+    { point },
+    token,
+  );
+export const routeShape = (token: string, id: string) =>
+  apiRequest<{ line: [number, number][]; revision: number }>(
+    '/api/driver/trips/' + encodeURIComponent(id) + '/shape',
+    'GET',
+    undefined,
     token,
   );
