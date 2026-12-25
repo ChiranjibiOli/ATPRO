@@ -1,0 +1,254 @@
+import { validRates } from './vehicles.js';
+import { verified } from './verification.js';
+import { validateCoordinates } from './geo.js';
+import { routeStop, localDate, sameDestination, grams } from './pooling.js';
+import { compatibleHandlingLoad } from './product-compatibility.js';
+import { nepalPickupAt, pickupWindowEnd } from './requests.js';
+import { clarkeWrightOpenRoutes, evaluatePickupRoute, improveFixedEndpointTwoOpt } from './optimization.js';
+
+const conflict = (error) => ({ status: 409, error });
+const iso = (ms) => new Date(ms).toISOString();
+export const speedCap = () => {
+  const cap = Number(process.env.ATPRO_MAX_KMH);
+  return Number.isFinite(cap) && cap > 0 && cap <= 80 ? cap : 40;
+};
+// Never speed up a slower road leg. This is a planning ceiling, not a posted speed limit.
+export function capMatrix(matrix, kmh) {
+  return {
+    ...matrix,
+    durationsSeconds: matrix.durationsSeconds.map((row, i) =>
+      row.map((t, j) => Math.max(t, (matrix.distancesMeters[i][j] * 3.6) / kmh)),
+    ),
+  };
+}
+export const ordered = (db, id) =>
+  (db.tripAssignments ?? []).filter((a) => a.tripId === id).sort((a, b) => a.sequence - b.sequence);
+export function rideContext(db, userId, id, input, now) {
+  const trip = db.trips?.find((t) => t.id === id && t.driverId === userId);
+  if (!trip) return { status: 404, error: 'Trip not found.' };
+  if (trip.status !== 'accepted' || (trip.revision ?? 1) !== input?.revision)
+    return conflict('Trip changed. Refresh and review the stops.');
+  if (trip.pickupDate !== localDate(now)) return conflict('Start on the scheduled day in Nepal.');
+  if (db.trips.some((t) => t.driverId === userId && t.status === 'in_transit'))
+    return conflict('Finish your current ride first.');
+  const vehicle = db.vehicles.find(
+    (v) => v.id === trip.vehicleId && v.driverId === userId && v.status === 'registered',
+  );
+  const shift = db.availability?.find(
+    (s) => s.vehicleId === vehicle?.id && s.driverId === userId && s.date === trip.pickupDate,
+  );
+  const end = shift && Date.parse(nepalPickupAt(shift.date, shift.endTime));
+  if (
+    !vehicle ||
+    !shift ||
+    !end ||
+    now >= end ||
+    now < Date.parse(nepalPickupAt(shift.date, shift.startTime))
+  )
+    return conflict('Start within your saved shift.');
+  const assignments = ordered(db, id);
+  const loads = assignments.map((a) => db.requests.find((r) => r.id === a.requestId));
+  if (
+    !loads.length ||
+    assignments.some((a) => a.status !== 'pending_pickup') ||
+    loads.some(
+      (r) =>
+        r?.status !== 'assigned' ||
+        localDate(r.pickupAt) !== trip.pickupDate ||
+        pickupWindowEnd(r) <= now ||
+        (r.deliverBy && Date.parse(r.deliverBy) <= now) ||
+        !sameDestination(r, {
+          marketName: trip.marketName,
+          marketCoordinates: trip.marketPoint ?? loads[0]?.marketCoordinates,
+        }) ||
+        (r.handling === 'chilled' && vehicle.bodyType !== 'refrigerated') ||
+        (r.handling === 'fragile' && vehicle.bodyType === 'open'),
+    ) ||
+    !compatibleHandlingLoad(loads)
+  )
+    return conflict('Check the booked cargo, pickup windows and market deadlines.');
+  if (vehicle.rate != null && (input.rate !== vehicle.rate || input.fullLoad !== vehicle.fullLoad))
+    return conflict('Use the published vehicle rates.');
+  if (!validRates(input)) return { status: 400, error: 'Check the full-load price and rate per km in NPR.' };
+  if (
+    db.strictVerification &&
+    (!verified(
+      db.users.find((u) => u.id === userId),
+      trip.vehicleId,
+    ) ||
+      loads.some((r) => !verified(db.users.find((u) => u.id === r.farmerId))))
+  )
+    return conflict('Verify all accounts and the vehicle first.');
+  const origin = validateCoordinates(input.point ?? shift.startCoordinates).point;
+  if (!origin || !Number.isInteger(input.loadMinutes) || input.loadMinutes < 0 || input.loadMinutes > 120)
+    return { status: 400, error: 'Check your start and loading minutes (0–120).' };
+  const points = [origin, ...loads.map((r) => r.pickupCoordinates), loads[0].marketCoordinates];
+  const key = JSON.stringify([points, shift, vehicle, loads.map((r) => [r.id, r.revision]), trip.revision]);
+  return { trip, assignments, vehicle, loads, end, points, key, shift };
+}
+
+// Split rounded paisa by load. Cumulative rounding guarantees an exact total.
+export function allocate(trip, stops) {
+  const weights = stops.map((a) => grams(a.actualKg ?? a.weightKg));
+  const total = weights.reduce((a, b) => a + b, 0);
+  trip.loadedKg =
+    stops.reduce(
+      (sum, a) =>
+        sum + (a.status === 'picked_up' || a.status === 'delivered' ? grams(a.actualKg ?? a.weightKg) : 0),
+      0,
+    ) / 1000;
+  trip.weightKg = total / 1000;
+  trip.remainingKg = (Math.round(trip.capacityKg * 1000) - total) / 1000;
+  if (!trip.rate) return;
+  // Each paid segment is divided only among the cargo already onboard.
+  // The empty approach is excluded. Unused capacity is not billed.
+  let basePaid = 0,
+    roadPaid = 0,
+    weight = 0,
+    meters = 0;
+  for (let i = 0; i < stops.length; i++) {
+    const stop = stops[i];
+    weight += weights[i];
+    const cumulative = Math.round((100 * trip.fullLoad * weight) / (trip.capacityKg * 1000));
+    stop.loadCost = (cumulative - basePaid) / 100;
+    basePaid = cumulative;
+    stop.roadPaisa = 0;
+    meters += stop.outMeters;
+    const roadSubtotal = Math.round((meters * trip.rate) / 10);
+    const legCost = roadSubtotal - roadPaid;
+    roadPaid = roadSubtotal;
+    let used = 0,
+      assigned = 0;
+    for (let j = 0; j <= i; j++) {
+      used += weights[j];
+      const subtotal = Math.round(legCost * (used / weight));
+      stops[j].roadPaisa += subtotal - assigned;
+      assigned = subtotal;
+    }
+  }
+  let distance = 0;
+  for (const a of [...stops].reverse()) {
+    distance += a.outMeters;
+    a.carriedMeters = distance;
+    a.distanceCost = a.roadPaisa / 100;
+    a.share = (Math.round(a.loadCost * 100) + a.roadPaisa) / 100;
+    delete a.roadPaisa;
+  }
+  trip.cost = (basePaid + roadPaid) / 100;
+}
+export function launch(context, input, matrix, now) {
+  const { trip, vehicle, loads, assignments, end, points, shift } = context;
+  const problem = {
+    ...matrix,
+    pickups: loads.map((r) => ({ ...routeStop(r, now), serviceSeconds: input.loadMinutes * 60 })),
+    vehicleCapacityKg: vehicle.maximumWeightKg,
+    maxRouteSeconds: (end - now) / 1000,
+  };
+  // Rebuild from the actual origin. The previous order is a safe fallback for a fragmented savings result.
+  const initial = clarkeWrightOpenRoutes(problem, () => true, 0).routes[0];
+  const prior = evaluatePickupRoute(
+    problem,
+    loads.map((_, i) => i + 1),
+  );
+  const candidates = [initial, prior].filter((r) => r?.feasible && r.order.length === loads.length);
+  const best = candidates
+    .map((base) => ({ base, route: improveFixedEndpointTwoOpt(problem, base.order) }))
+    .sort(
+      (a, b) =>
+        a.route.distanceMeters - b.route.distanceMeters || a.route.durationSeconds - b.route.durationSeconds,
+    )[0];
+  if (!best)
+    return conflict('No route fits every booking. Check loading time, the shift and delivery deadlines.');
+  const { route, base } = best;
+  const separate = route.order.reduce(
+    (sum, i) => sum + matrix.distancesMeters[0][i] + matrix.distancesMeters[i].at(-1),
+    0,
+  );
+  const order = route.order.map((i) => assignments[i - 1]);
+  route.order.forEach((i, j) => {
+    const a = order[j];
+    Object.assign(a, {
+      outMeters: matrix.distancesMeters[i][route.order[j + 1] ?? loads.length + 1],
+      sequence: j + 1,
+      estimatedAt: iso(now + route.arrivalSeconds[j] * 1000),
+      legSeconds: matrix.durationsSeconds[route.order[j - 1] ?? 0][i],
+    });
+  });
+  Object.assign(trip, {
+    needsReplan: false,
+    status: 'in_transit',
+    startedAt: iso(now),
+    updatedAt: iso(now),
+    revision: (trip.revision ?? 1) + 1,
+    startName: input.point ? 'Departure pin' : shift.startAddress,
+    startPoint: points[0],
+    marketPoint: points.at(-1),
+    speedKmh: speedCap(),
+    rate: input.rate,
+    fullLoad: input.fullLoad,
+    loadMinutes: input.loadMinutes,
+    capacityKg: vehicle.maximumWeightKg,
+    drivingSeconds: route.drivingSeconds,
+    durationSeconds: route.durationSeconds,
+    distanceMeters: route.distanceMeters,
+    twoOptMeters: base.distanceMeters - route.distanceMeters,
+    savedMeters: Math.max(0, separate - route.distanceMeters),
+    estimatedDelivery: iso(now + route.durationSeconds * 1000),
+    marketSeconds: matrix.durationsSeconds[route.order.at(-1)].at(-1),
+  });
+  allocate(trip, order);
+  return { status: 200, tripId: trip.id };
+}
+
+export function updateEtas(db, trip, stops, now) {
+  if (!trip.startedAt) return;
+  let cursor = now;
+  for (const a of stops) {
+    if (a.status !== 'pending_pickup') continue;
+    const pickup = db.requests.find((r) => r.id === a.requestId);
+    cursor = Math.max(cursor + (a.arrivedAt ? 0 : a.legSeconds * 1000), Date.parse(pickup.pickupAt));
+    a.estimatedAt = iso(cursor);
+    cursor += trip.loadMinutes * 60000;
+  }
+  trip.estimatedDelivery = iso(cursor + trip.marketSeconds * 1000);
+}
+export function arrive(db, id, userId, requestId, now) {
+  const t = db.trips?.find((t) => t.id === id && t.driverId === userId);
+  if (!t) return { status: 404, error: 'Trip not found.' };
+  const stops = ordered(db, id),
+    next = stops.find((s) => s.status === 'pending_pickup');
+  if (t.status !== 'in_transit' || next?.requestId !== requestId || next.arrivedAt)
+    return conflict('Confirm arrival at the next stop only.');
+  next.arrivedAt = iso(now);
+  updateEtas(db, t, stops, now);
+  return { status: 200, arrivedAt: next.arrivedAt };
+}
+
+export function expiredBooking(db, r, now) {
+  if (
+    r.status !== 'assigned' ||
+    (pickupWindowEnd(r) > now && (!r.deliverBy || Date.parse(r.deliverBy) > now))
+  )
+    return;
+  const a = db.tripAssignments?.find((a) => a.requestId === r.id && a.status === 'pending_pickup');
+  return a && db.trips.find((t) => t.id === a.tripId && t.status === 'accepted');
+}
+export function releaseExpired(db, r, trip) {
+  db.tripAssignments = db.tripAssignments.filter((a) => a.requestId !== r.id);
+  const rest = ordered(db, trip.id);
+  if (rest.length) {
+    rest.forEach((a, i) => {
+      a.sequence = i + 1;
+      delete a.estimatedAt;
+    });
+    trip.stopCount = rest.length;
+    trip.capacityKg ??= db.vehicles.find((v) => v.id === trip.vehicleId).maximumWeightKg;
+    allocate(trip, rest);
+    trip.revision = (trip.revision ?? 1) + 1;
+    trip.needsReplan = true;
+    delete trip.estimatedDelivery;
+    trip.distanceMeters = trip.durationSeconds = trip.savedMeters = 0;
+  } else db.trips = db.trips.filter((t) => t.id !== trip.id);
+  for (const o of db.offers ?? []) if (o.requestId === r.id && o.status === 'accepted') o.status = 'expired';
+  r.status = 'pending';
+}

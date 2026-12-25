@@ -395,6 +395,11 @@ export function LoadCard({
         {item.odor && item.odor !== 'neutral' ? ' · ' + words(item.odor) : ''}
         {item.deliverBy ? ' · Market by ' + when(item.deliverBy).slice(-5) : ''}
       </Text>
+      {item.farmerVerified != null ? (
+        <Text style={[s.tiny, { color: item.farmerVerified ? c.green : c.rust }]}>
+          {item.farmerVerified ? 'Verified farmer' : 'Unverified farmer'}
+        </Text>
+      ) : null}
       <Journey from={item.pickupName || 'Private pickup'} to={item.marketName} />
       <View style={s.line} />
       <View style={s.between}>

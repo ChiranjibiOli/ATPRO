@@ -92,3 +92,19 @@ export const requestDriver = (token: string, id: string, vehicleId: string, revi
     { vehicleId, revision },
     token,
   );
+
+export const withdrawDirect = (token: string, id: string, offerId: string, revision: number) =>
+  apiRequest<{ request: TransportRequest }>(
+    '/api/farmer/requests/' + encodeURIComponent(id) + '/direct/withdraw',
+    'POST',
+    { offerId, revision },
+    token,
+  );
+
+export const answerProposal = (token: string, id: string, decision: 'accept' | 'decline') =>
+  apiRequest<{ decision: string }>(
+    '/api/farmer/proposals/' + encodeURIComponent(id) + '/' + decision,
+    'POST',
+    {},
+    token,
+  );

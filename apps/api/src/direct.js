@@ -1,3 +1,4 @@
+import { verified } from './verification.js';
 import { randomUUID } from 'node:crypto';
 import { validateCoordinates } from './geo.js';
 import { openPickup, pickupWindowEnd } from './requests.js';
@@ -14,6 +15,7 @@ export function directoryEntry(db, request, vehicle, now) {
     !match.blockingReasons.length &&
     (!declaration || reasons.length === 0);
   return {
+    verified: verified(driver, vehicle.id),
     driverName: canRequest ? driver.name : undefined,
     canRequest,
     startPinned,
@@ -23,6 +25,8 @@ export function directoryEntry(db, request, vehicle, now) {
     reasons,
     shift: canRequest && declaration ? { from: declaration.startTime, until: declaration.endTime } : null,
     vehicleId: vehicle.id,
+    fullLoad: vehicle.fullLoad,
+    rate: vehicle.rate,
     vehicleType: vehicle.vehicleType,
     bodyType: vehicle.bodyType,
     maximumWeightKg: vehicle.maximumWeightKg,
@@ -45,7 +49,12 @@ export function activeDirect(db, request, now) {
   // A driver who set the wrong hours can fix the shift without losing the invitation.
   if (
     !vehicleMatch(db, request, vehicle, now).trip &&
-    directoryEntry({ ...db, availability: [] }, request, vehicle, now).canRequest
+    directoryEntry(
+      { ...db, strictVerification: db.strictVerification, availability: [] },
+      request,
+      vehicle,
+      now,
+    ).canRequest
   )
     return active;
 }
@@ -70,7 +79,12 @@ export function directRequest(db, farmerId, id, input, now) {
   if (!entry.canRequest) return { status: 409, error: 'This vehicle cannot take that load or date.' };
   const stamp = new Date(now).toISOString();
   // A direct request supersedes older invitations and any open-match plan.
-  Object.assign(request, { openMatching: false, revision: input.revision + 1, updatedAt: stamp });
+  Object.assign(request, {
+    allowProposals: false,
+    openMatching: false,
+    revision: input.revision + 1,
+    updatedAt: stamp,
+  });
   const offer = {
     id: randomUUID(),
     direct: true,
@@ -136,9 +150,30 @@ export async function notifyDriver(store, offerId, now, send) {
     body: r.quantityKg + ' kg · ' + offer.pickupDate + ' · ' + time + ' NPT. Open to review.',
     sound: 'default',
     channelId: 'requests',
-    data: { screen: 'offers' },
+    data: { screen: 'invitation', id: offer.id },
     // Long-range bookings should not queue a stale phone alert for months.
     ttl: Math.max(1, Math.min(3600, Math.floor((Date.parse(offer.expiresAt) - now) / 1000))),
   }));
   for (let i = 0; i < messages.length; i += 100) await send(messages.slice(i, i + 100));
+}
+
+// A pending invitation can be withdrawn without changing the pickup window or making it public.
+export function withdrawDirect(db, farmerId, id, input, now) {
+  const request = db.requests?.find((r) => r.id === id && r.farmerId === farmerId);
+  if (!request) return { status: 404, error: 'Pickup not found.' };
+  if (!Number.isSafeInteger(input?.revision) || typeof input?.offerId !== 'string')
+    return { status: 400, error: 'Choose a pending invitation.' };
+  const offer = activeDirect(db, request, now);
+  if (
+    !offer ||
+    offer.id !== input.offerId ||
+    offer.farmerId !== farmerId ||
+    request.revision !== input.revision ||
+    db.tripAssignments?.some((a) => a.requestId === id)
+  )
+    return { status: 409, error: 'This invitation changed. Refresh the pickup.' };
+  const updatedAt = new Date(now).toISOString();
+  Object.assign(offer, { status: 'withdrawn', updatedAt });
+  Object.assign(request, { openMatching: false, revision: request.revision + 1, updatedAt });
+  return { status: 200, request };
 }

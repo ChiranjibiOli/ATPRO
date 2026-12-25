@@ -39,10 +39,10 @@ export function validateTransportRequest(data, now = Date.now()) {
   if (
     typeof data?.quantityKg !== 'number' ||
     !Number.isFinite(data.quantityKg) ||
-    data.quantityKg <= 0 ||
+    data.quantityKg < 0.001 ||
     data.quantityKg > 50000
   )
-    fields.quantityKg = 'Weight must be greater than 0 and at most 50,000 kg.';
+    fields.quantityKg = 'Weight must be between 0.001 and 50,000 kg.';
   if (!textField(data?.pickupAddress, 5, 200))
     fields.pickupAddress = 'Pickup address must contain 5–200 characters.';
   if (!textField(data?.marketName, 3, 120)) fields.marketName = 'Market must contain 3–120 characters.';
@@ -70,6 +70,7 @@ export function validateTransportRequest(data, now = Date.now()) {
       handling: data?.handling,
       odor,
       deliverBy,
+      allowProposals: data?.allowProposals === true && data?.publishPickup === true && !data?.openMatching,
       openMatching: data?.openMatching === true,
       quantityKg: data?.quantityKg,
       // Existing private addresses stay private until explicitly published.

@@ -72,6 +72,7 @@ export type RequestInput = {
   handling: 'standard' | 'fragile' | 'chilled';
   quantityKg: number;
   publishPickup?: boolean;
+  allowProposals?: boolean;
   openMatching?: boolean;
   odor?: 'neutral' | 'strong_odor' | 'odor_sensitive';
   deliveryTime?: string;
@@ -84,6 +85,13 @@ export type RequestInput = {
   maxTransitHours: number;
 };
 export type TransportRequest = Omit<RequestInput, 'pickupDate' | 'pickupTime' | 'deliveryTime'> & {
+  proposalCount?: number;
+  canReschedule?: boolean;
+  driverUpdate?: {
+    name: string;
+    rideStatus?: Trip['status'];
+    status: TransportOffer['status'] | 'needs_shift';
+  };
   deliverBy?: string | null;
   onBoard?: boolean;
   id: string;
@@ -96,6 +104,8 @@ export type TransportRequest = Omit<RequestInput, 'pickupDate' | 'pickupTime' | 
 };
 
 export type Vehicle = {
+  rate?: number;
+  fullLoad?: number;
   id: string;
   driverId: string;
   registrationPlate: string;
@@ -136,6 +146,9 @@ export type RequestMatchPreview = {
     maximumWeightKg: number;
     driverName?: string;
     canRequest?: boolean;
+    verified?: boolean;
+    rate?: number;
+    fullLoad?: number;
     shift?: { from: string; until: string } | null;
     startPinned?: boolean;
     remainingWeightKg?: number;
@@ -189,6 +202,7 @@ export type FarmerOptimizedPreview =
 
 export type TransportOffer = {
   direct?: boolean;
+  farmerVerified?: boolean;
   needsShift?: boolean;
   farmerName?: string;
   driverName?: string;
@@ -199,7 +213,7 @@ export type TransportOffer = {
   pickupName?: string | null;
   pickupAt?: string;
   vehicleType?: string;
-  status: 'proposed' | 'accepted' | 'declined' | 'expired' | 'unavailable';
+  status: 'proposed' | 'accepted' | 'declined' | 'expired' | 'unavailable' | 'withdrawn';
   marketName: string;
   pickupDate: string;
   weightKg: number;
@@ -211,6 +225,20 @@ export type TransportOffer = {
 
 export type Position = { point: Coordinates; updatedAt: string };
 export type TripProgress = {
+  tripId?: string;
+  rideStatus?: Trip['status'];
+  startedAt?: string;
+  arrivedAt?: string;
+  loadedKg?: number;
+  capacityKg?: number;
+  actualKg?: number;
+  cost?: number;
+  share?: number;
+  rate?: number;
+  fullLoad?: number;
+  distanceCost?: number;
+  loadCost?: number;
+  carriedMeters?: number;
   location?: Position | null;
   sequence: number;
   driverName?: string;
@@ -223,6 +251,16 @@ export type TripProgress = {
 };
 export type RequestDetail = {
   request: TransportRequest;
+  proposals?: {
+    id: string;
+    driverName: string;
+    vehicleType: string;
+    bodyType: string;
+    capacityKg: number;
+    rate?: number;
+    fullLoad?: number;
+    verified?: boolean;
+  }[];
   offers: TransportOffer[];
   progress: null | (TripProgress & { status: string });
 };
@@ -239,6 +277,9 @@ export type Listing = Pick<
   | 'maxTransitHours'
 > & {
   pickupName: string | null;
+  revision?: number;
+  allowProposals?: boolean;
+  farmerVerified?: boolean;
   farmerName?: string;
   windowEndsAt?: string;
   deliverBy?: string | null;
@@ -252,6 +293,8 @@ export type Listing = Pick<
     remainingKg?: number;
     invited?: boolean;
     extending?: boolean;
+    canPropose?: boolean;
+    sent?: boolean;
     reason?: string;
   }>;
 };
@@ -286,6 +329,17 @@ export type Plan = {
   stops: (Listing & { estimatedAt: string; booked: boolean })[];
 };
 export type Trip = {
+  needsReplan?: boolean;
+  driverName?: string;
+  capacityKg?: number;
+  startedAt?: string;
+  loadedKg?: number;
+  drivingSeconds?: number;
+  cost?: number;
+  rate?: number;
+  fullLoad?: number;
+  loadMinutes?: number;
+  speedKmh?: number;
   startPoint?: Coordinates | null;
   revision: number;
   location?: Position | null;
@@ -306,6 +360,10 @@ export type Trip = {
   stops: Array<{
     requestId: string;
     sequence: number;
+    actualKg?: number;
+    arrivedAt?: string;
+    pickedUpAt?: string;
+    share?: number;
     status: 'pending_pickup' | 'picked_up' | 'delivered';
     weightKg: number;
     productName: string;

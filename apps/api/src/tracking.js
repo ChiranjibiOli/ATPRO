@@ -25,8 +25,8 @@ export function createTracking() {
       clear(t.id);
       return { status: 200, location: null };
     }
-    if (!['accepted', 'in_transit'].includes(t.status) || t.pickupDate !== localDate(now))
-      return { status: 409, error: 'Location sharing is available on the trip date.' };
+    if (t.status !== 'in_transit' || t.pickupDate !== localDate(now))
+      return { status: 409, error: 'Start the ride before sharing location.' };
     const point = validateCoordinates(input?.point).point;
     if (!point) return { status: 400, error: 'Invalid location.' };
     clear(t.id);

@@ -1,3 +1,4 @@
+import { verified } from './verification.js';
 import { marketKey, samePoint, validateCoordinates } from './geo.js';
 import { compatibleHandlingPair } from './product-compatibility.js';
 import { previewVehicleEligibility } from './availability.js';
@@ -66,6 +67,15 @@ export function vehicleMatch(db, request, vehicle, now) {
     now,
   );
   const reasons = declaration ? [...scheduleReasons] : [];
+  if (
+    db.strictVerification &&
+    (!verified(
+      db.users.find((u) => u.id === vehicle.driverId),
+      vehicle.id,
+    ) ||
+      !verified(db.users.find((u) => u.id === request.farmerId)))
+  )
+    reasons.push('Both accounts and this vehicle require verification.');
   if (!declaration && (vehicle.status !== 'registered' || grams(request.quantityKg) > capacity(vehicle)))
     reasons.push('Vehicle or payload unavailable.');
   if (request.handling === 'chilled' && vehicle.bodyType !== 'refrigerated')

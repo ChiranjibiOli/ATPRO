@@ -1,4 +1,5 @@
 import React from 'react';
+import { AdminRides, AdminReviews } from './screens/Operations';
 import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
 import { LockKeyhole } from 'lucide-react-native';
 import { AppShell } from '../src/AppShell';
@@ -56,7 +57,17 @@ export default function AdminApp() {
       app="admin"
       welcomeColor="#122E49"
       entry={() => <AdminLogin />}
-      workspace={() => <AdminDashboardScreen />}
+      workspace={(page) =>
+        page.name === 'rides' ? (
+          <AdminRides />
+        ) : page.name === 'monitor' ? (
+          <AdminRides id={page.id} />
+        ) : page.name === 'reviews' ? (
+          <AdminReviews />
+        ) : (
+          <AdminDashboardScreen />
+        )
+      }
     />
   );
 }

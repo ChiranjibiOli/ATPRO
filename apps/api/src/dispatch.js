@@ -1,3 +1,5 @@
+import { verified } from './verification.js';
+import { currentBids, visibleBids } from './proposals.js';
 import { activeDirect } from './direct.js';
 import { randomUUID } from 'node:crypto';
 import { offerPublic, offerReadiness, shiftKey } from './offers.js';
@@ -22,6 +24,8 @@ function listing(request) {
     maxTransitHours,
     odor: request.odor ?? 'neutral',
     deliverBy: request.deliverBy ?? null,
+    revision: request.revision ?? 1,
+    allowProposals: !!request.allowProposals,
     openMatching: request.openMatching === true,
     windowEndsAt: new Date(
       Math.min(pickupWindowEnd(request), request.deliverBy ? Date.parse(request.deliverBy) : Infinity),
@@ -40,10 +44,26 @@ export function board(db, admin, now, driverId) {
     const vehicles = (db.vehicles ?? []).filter((v) => v.driverId === driverId);
     const requests = rows.sort(priority).map((r) => ({
       ...listing(r),
+      farmerVerified: verified(db.users.find((u) => u.id === r.farmerId)),
       matches: vehicles.map((vehicle) => {
-        const { error, ready, offer } = candidate(db, r, vehicle, now);
-        const info = { vehicleId: vehicle.id, plate: vehicle.registrationPlate };
-        if (error) return { ...info, reason: error };
+        const { error, ready, offer, declined } = candidate(db, r, vehicle, now);
+        const bid = currentBids(db, r).find((b) => b.driverId === driverId && b.vehicleId === vehicle.id);
+        const proposal =
+          (r.openMatching || r.allowProposals) && r.publishPickup && !declined
+            ? offerReadiness(db, r, vehicle.id, now)
+            : null;
+        const info = {
+          vehicleId: vehicle.id,
+          plate: vehicle.registrationPlate,
+          canPropose: !!proposal && !proposal.error && !offer,
+          sent: !!bid && !!proposal && !proposal.error && bid.shift === shiftKey(proposal.declaration),
+        };
+        if (error)
+          return {
+            ...info,
+            remainingKg: info.canPropose ? proposal.remaining / 1000 : undefined,
+            reason: error,
+          };
         return { ...info, remainingKg: ready.remaining / 1000, extending: !!ready.trip, invited: !!offer };
       }),
     }));
@@ -62,6 +82,11 @@ export function board(db, admin, now, driverId) {
     const trip = stop && trips.get(stop.tripId);
     if (!trip) return null;
     return {
+      tripId: trip.id,
+      rideStatus: trip.status,
+      arrivedAt: stop.arrivedAt,
+      loadedKg: trip.loadedKg,
+      cost: trip.cost,
       driverName: names.get(trip.driverId),
       sequence: stop.sequence,
       weightKg: trip.weightKg,
@@ -128,6 +153,7 @@ export function offerView(db, offer, now) {
     needsShift,
     productName: current ? request.productName : undefined,
     pickupAt: current ? request.pickupAt : undefined,
+    farmerVerified: visible ? verified(db.users.find((u) => u.id === offer.farmerId)) : undefined,
     farmerName: visible && offer.direct ? db.users.find((u) => u.id === offer.farmerId)?.name : undefined,
     driverName: db.users.find((u) => u.id === offer.driverId)?.name,
     pickupName: visible && request.publishPickup ? request.pickupAddress : null,
@@ -157,7 +183,11 @@ export function tripsFor(db, driverId) {
             sequence: a.sequence,
             status: a.status,
             weightKg: a.weightKg,
-            estimatedAt: a.estimatedAt,
+            estimatedAt: status === 'accepted' ? undefined : a.estimatedAt,
+            arrivedAt: a.arrivedAt,
+            actualKg: a.actualKg,
+            share: a.share,
+            pickedUpAt: a.pickedUpAt,
             farmerName: status === 'completed' ? undefined : names.get(request?.farmerId),
             productName: request?.productName ?? 'Missing request',
             pickupName: request?.pickupAddress,
@@ -182,7 +212,17 @@ export function tripsFor(db, driverId) {
             : (t.startPoint ??
               db.availability?.find((a) => a.vehicleId === vehicleId && a.date === pickupDate)
                 ?.startCoordinates),
-        estimatedDelivery: t.estimatedDelivery,
+        estimatedDelivery: status === 'accepted' ? undefined : t.estimatedDelivery,
+        needsReplan: t.needsReplan,
+        startedAt: t.startedAt,
+        capacityKg: t.capacityKg ?? db.vehicles?.find((v) => v.id === vehicleId)?.maximumWeightKg,
+        drivingSeconds: t.drivingSeconds,
+        loadedKg: t.loadedKg,
+        rate: t.rate ?? db.vehicles?.find((v) => v.id === vehicleId)?.rate,
+        fullLoad: t.fullLoad ?? db.vehicles?.find((v) => v.id === vehicleId)?.fullLoad,
+        cost: t.cost,
+        loadMinutes: t.loadMinutes,
+        speedKmh: t.speedKmh,
         savedMeters: t.savedMeters,
         twoOptMeters: t.twoOptMeters,
         remainingKg: t.remainingKg,
@@ -198,7 +238,7 @@ export function tripsFor(db, driverId) {
 
 // Visibility is independent of booking permission. An old post is invitation-only.
 // Do not add an offer the driver declined back into a plan as an automatic match.
-function candidate(db, request, vehicle, now) {
+function candidate(db, request, vehicle, now, approved = false) {
   if (!request || !openPickup(request, now) || db.tripAssignments?.some((a) => a.requestId === request.id))
     return { error: 'This pickup is no longer available.' };
   const offer = db.offers?.findLast(
@@ -212,10 +252,13 @@ function candidate(db, request, vehicle, now) {
   if (direct) return direct;
   if (!request.pickupCoordinates || !request.marketCoordinates)
     return { error: 'The farmer needs to pin both the pickup and market.' };
-  if (offer?.status === 'declined') return { error: 'You declined this invitation.' };
+  if (offer?.status === 'declined') return { error: 'You declined this invitation.', declined: true };
   if (offer?.direct && offer.status === 'proposed')
     return { error: offerReadiness(db, request, vehicle.id, now).error ?? 'Review this request in Inbox.' };
-  if (request.openMatching !== true || request.publishPickup !== true)
+  if (
+    (request.openMatching !== true && !(approved && request.allowProposals)) ||
+    request.publishPickup !== true
+  )
     return { error: 'Waiting for a farmer invitation.' };
   const ready = offerReadiness(db, request, vehicle.id, now);
   return ready.error ? ready : { request, ready };
@@ -247,7 +290,7 @@ export function createPlanner(matrixProvider) {
       const vehicle = db.vehicles?.find((v) => v.id === boardSelection.vehicleId && v.driverId === driverId);
       if (!vehicle) return { status: 404, error: 'Vehicle not found.' };
       const request = db.requests?.find((r) => r.id === boardSelection.requestId);
-      first = candidate(db, request, vehicle, now);
+      first = candidate(db, request, vehicle, now, boardSelection.proposal);
       if (first.error) return { status: 409, error: first.error };
     } else {
       const target = db.offers?.find((o) => o.id === offerId && o.driverId === driverId);
@@ -258,18 +301,20 @@ export function createPlanner(matrixProvider) {
     const { vehicle, declaration, start, end, trip, committed, date, destination } = first.ready;
     const seed = first.request;
     const market = destination ?? seed;
-    const others = (db.requests ?? [])
-      .filter(
-        (r) =>
-          r.id !== seed.id &&
-          openPickup(r, now) &&
-          localDate(r.pickupAt) === date &&
-          sameDestination(r, market) &&
-          compatibleHandlingPair(r, seed),
-      )
-      .map((r) => candidate(db, r, vehicle, now))
-      .filter((item) => !item.error)
-      .sort((a, b) => priority(a.request, b.request));
+    const others = boardSelection?.proposal
+      ? []
+      : (db.requests ?? [])
+          .filter(
+            (r) =>
+              r.id !== seed.id &&
+              openPickup(r, now) &&
+              localDate(r.pickupAt) === date &&
+              sameDestination(r, market) &&
+              compatibleHandlingPair(r, seed),
+          )
+          .map((r) => candidate(db, r, vehicle, now))
+          .filter((item) => !item.error)
+          .sort((a, b) => priority(a.request, b.request));
     const group = [
       ...committed.map((request) => ({ request, booked: true })),
       first,
@@ -346,6 +391,7 @@ export function createPlanner(matrixProvider) {
       driverId,
       expires,
       plan,
+      proposal: !!boardSelection?.proposal,
       state: snapshot(first.ready),
       problem,
       order: improved.order,
@@ -373,7 +419,7 @@ export function createPlanner(matrixProvider) {
         selected.push({ request, booked: true });
         continue;
       }
-      const item = candidate(db, request, vehicle, now);
+      const item = candidate(db, request, vehicle, now, saved.proposal);
       if (item.error || item.offer?.id !== ref.offerId || snapshot(item.ready) !== saved.state)
         return conflict;
       selected.push(item);
@@ -413,6 +459,8 @@ export function createPlanner(matrixProvider) {
       acceptedAt: stamp,
     };
     Object.assign(trip, {
+      needsReplan: false,
+      capacityKg: vehicle.maximumWeightKg,
       revision: (trip.revision ?? 0) + 1,
       updatedAt: stamp,
       startPoint: selected.find((i) => !i.booked).ready.declaration.startCoordinates,
@@ -446,4 +494,33 @@ export function createPlanner(matrixProvider) {
     return { status: 200, trip: { id: trip.id, status: trip.status } };
   }
   return { review, accept };
+}
+
+// Dashboard summaries are owner-scoped and never include a driver's contact or precise location.
+export function farmerPickups(db, farmerId, now) {
+  const direct = new Map(
+    (db.offers ?? []).filter((o) => o.direct && o.farmerId === farmerId).map((o) => [o.requestId, o]),
+  );
+  const assigned = new Map((db.tripAssignments ?? []).map((a) => [a.requestId, a.tripId]));
+  const trips = new Map((db.trips ?? []).map((t) => [t.id, t]));
+  const names = new Map(db.users.map((u) => [u.id, u.name]));
+  return (db.requests ?? [])
+    .filter((r) => r.farmerId === farmerId)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .map((r) => {
+      if (['assigned', 'in_transit'].includes(r.status)) {
+        const trip = trips.get(assigned.get(r.id));
+        const name = names.get(trip?.driverId);
+        return name ? { ...r, driverUpdate: { name, status: 'accepted', rideStatus: trip.status } } : r;
+      }
+      const offer = direct.get(r.id);
+      if (r.status === 'pending' && currentBids(db, r).length)
+        r = { ...r, proposalCount: visibleBids(db, r, now).length };
+      if (r.status !== 'pending' || !offer || r.revision !== offer.requestRevision) return r;
+      const view = offerView(db, offer, now);
+      return {
+        ...r,
+        driverUpdate: { name: view.driverName, status: view.needsShift ? 'needs_shift' : view.status },
+      };
+    });
 }

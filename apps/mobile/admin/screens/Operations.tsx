@@ -1,0 +1,132 @@
+import React from 'react';
+import { View, Text } from 'react-native';
+import { useNav, useFeed, useTask } from '../../src/navigation';
+import { Note, Button, Page, Pair, s, confirmAction } from '../../src/components/ui';
+import { RouteMap } from '../../src/components/RouteMap';
+import { km, when, words } from '../../src/domain/forms';
+import type { Coordinates } from '../../src/auth/client';
+import { reviews, rides, decide } from '../api';
+
+export function AdminReviews() {
+  const { token } = useNav(),
+    feed = useFeed(() => reviews(token)),
+    task = useTask();
+  return (
+    <Page title="Account reviews" feed={feed}>
+      <Note error message={task.error} />
+      <Text style={s.tiny}>
+        {feed.data?.strict ? 'Verified bookings only' : 'Test mode · Unverified bookings allowed'}
+      </Text>
+      {!feed.data?.reviews.length ? <Text style={s.body}>No pending reviews.</Text> : null}
+      {feed.data?.reviews.map((u) => {
+        const check =
+          u.role === 'driver'
+            ? 'ID, driving licence and registration for every vehicle'
+            : 'ID and farm records';
+        return (
+          <View style={s.card} key={u.id}>
+            <Text style={s.kicker}>
+              {u.role} · {u.district}
+            </Text>
+            <Text style={s.h}>{u.name}</Text>
+            <Text style={s.body}>{u.email}</Text>
+            <Pair label="Phone" value={u.phone ?? 'Unverified'} />
+            {u.vehicles.map((v) => (
+              <Text style={s.label} key={v.plate}>
+                {v.plate} · {words(v.type)} · {v.kg} kg
+              </Text>
+            ))}
+            <Button
+              busy={task.busy}
+              label="Approve documents"
+              onPress={() =>
+                confirmAction(
+                  'Confirm original documents',
+                  'I checked the ' + check + ' in person for ' + u.name + '.',
+                  'Approve',
+                  () => task.run(() => decide(token, u.id, 'approved'), feed.refresh),
+                )
+              }
+            />
+            <Button
+              disabled={task.busy}
+              variant="danger"
+              label="Reject"
+              onPress={() =>
+                confirmAction(
+                  'Reject documents?',
+                  u.name,
+                  'Reject',
+                  () => task.run(() => decide(token, u.id, 'rejected'), feed.refresh),
+                  true,
+                )
+              }
+            />
+          </View>
+        );
+      })}
+    </Page>
+  );
+}
+export function AdminRides({ id }: { id?: string }) {
+  const { go, token } = useNav(),
+    feed = useFeed(() => rides(token));
+  const list = feed.data?.trips.filter((t) => !id || t.id === id);
+  return (
+    <Page title={id ? 'Ride details' : 'Live rides'} feed={feed}>
+      {!list?.length ? (
+        <Text style={s.body}>{id ? 'This ride is no longer active.' : 'No active rides.'}</Text>
+      ) : null}
+      {list?.map((t) => (
+        <View key={t.id} style={s.card}>
+          <Text style={s.kicker}>
+            {t.driverName} · {t.pickupDate}
+          </Text>
+          <Text style={s.h}>{t.marketName}</Text>
+          {!t.location ? <Text style={s.tiny}>Location unavailable</Text> : null}
+          <Pair label="Collected" value={(t.loadedKg ?? 0) + ' / ' + t.capacityKg + ' kg'} />
+          {t.estimatedDelivery ? <Pair label="Market ETA" value={when(t.estimatedDelivery)} /> : null}
+          {!id ? (
+            <Button label="View ride" onPress={() => go({ name: 'monitor', id: t.id })} />
+          ) : (
+            <>
+              {t.marketPoint ? (
+                <RouteMap
+                  start={!!t.startPoint}
+                  points={[t.startPoint, ...t.stops.map((a) => a.point), t.marketPoint].filter(
+                    (p): p is Coordinates => !!p,
+                  )}
+                  location={t.location}
+                  done={t.stops.filter((a) => a.status === 'picked_up').length}
+                />
+              ) : null}
+              <Pair
+                label="Route"
+                value={km(t.distanceMeters) + ' · ' + Math.ceil(t.durationSeconds / 60) + ' min'}
+              />
+              {t.cost != null ? <Pair label="Trip fare" value={'NPR ' + t.cost.toFixed(2)} /> : null}
+              {t.stops.map((a) => (
+                <View key={a.requestId} style={s.group}>
+                  <View style={s.line} />
+                  <Text style={s.label}>
+                    {a.sequence}. {a.pickupName} · {a.farmerName}
+                  </Text>
+                  <Text style={s.body}>
+                    {a.productName} · {a.actualKg ?? a.weightKg} kg ·{' '}
+                    {a.pickedUpAt
+                      ? 'Loaded'
+                      : a.arrivedAt
+                        ? 'Arrived'
+                        : a.estimatedAt
+                          ? 'ETA ' + when(a.estimatedAt)
+                          : 'Pending'}
+                  </Text>
+                </View>
+              ))}
+            </>
+          )}
+        </View>
+      ))}
+    </Page>
+  );
+}

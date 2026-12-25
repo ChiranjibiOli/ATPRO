@@ -12,7 +12,6 @@ import { matchesApp, sessionStore } from '../src/auth/session.ts';
 import * as farmer from '../farmer/api.ts';
 import * as driver from '../driver/api.ts';
 import * as admin from '../admin/api.ts';
-import { dateAhead } from '../src/domain/forms.ts';
 
 const roles = ['farmer', 'driver', 'admin'];
 
@@ -68,6 +67,7 @@ test('three app clients share requests and delivery state while keeping sessions
   const dir = await mkdtemp(join(tmpdir(), 'atpro-apps-'));
   const store = new JsonStore(join(dir, 'data.json'));
   const api = createApp({
+    now: () => Date.parse('2030-05-10T02:25:00Z'),
     store,
     matrixProvider: async (points) => {
       const create = (value) => points.map((_, i) => points.map((_, j) => (i === j ? 0 : value)));
@@ -96,7 +96,7 @@ test('three app clients share requests and delivery state while keeping sessions
   await assert.rejects(admin.requestBoard(f), { status: 403 });
   await assert.rejects(driver.requestBoard(a), { status: 403 });
   await assert.rejects(farmer.farmerRequests(d), { status: 403 });
-  const date = dateAhead(1);
+  const date = '2030-05-10';
   const point = (latitude) => ({ latitude, longitude: 85.32 });
   const { vehicle } = await driver.registerVehicle(d, {
     registrationPlate: 'TEST 101',
@@ -136,6 +136,8 @@ test('three app clients share requests and delivery state while keeping sessions
   const { trip } = await driver.acceptRoute(d, plan.planId);
   assert.equal((await farmer.farmerRequestDetail(f, request.id)).request.status, 'assigned');
   assert.equal((await admin.requestBoard(a)).summary.activeTrips, 1);
+  await driver.startRide(d, trip.id, { revision: 1, fullLoad: 1000, rate: 30, loadMinutes: 5 });
+  await driver.arriveAt(d, trip.id, request.id);
   await driver.confirmStop(d, trip.id, request.id);
   assert.equal((await admin.requestBoard(a)).requests[0].status, 'in_transit');
   await driver.confirmStop(d, trip.id);
@@ -149,6 +151,7 @@ test('board booking and later re-optimization update both farmers and admin with
   const dir = await mkdtemp(join(tmpdir(), 'atpro-pool-'));
   const store = new JsonStore(join(dir, 'data.json'));
   const api = createApp({
+    now: () => Date.parse('2030-05-10T02:25:00Z'),
     store,
     matrixProvider: async (points) => {
       const matrix = (n) => points.map((_, i) => points.map((_, j) => (i === j ? 0 : n)));
@@ -173,7 +176,7 @@ test('board booking and later re-optimization update both farmers and admin with
     rival = await session('driver', 'Driver2');
   const a = await session('admin', 'Office');
   const point = (latitude) => ({ latitude, longitude: 85.32 });
-  const date = dateAhead(1);
+  const date = '2030-05-10';
   const crop = {
     productName: 'Tomatoes',
     quantityKg: 300,
@@ -241,7 +244,16 @@ test('board booking and later re-optimization update both farmers and admin with
     assert.equal(progress.weightKg, 500);
     assert.equal(progress.sequence, trips[0].stops.find((stop) => stop.requestId === request.id).sequence);
   }
-  for (const stop of trips[0].stops) await driver.confirmStop(d, trip.id, stop.requestId);
+  await driver.startRide(d, trip.id, {
+    revision: trips[0].revision,
+    fullLoad: 1000,
+    rate: 30,
+    loadMinutes: 5,
+  });
+  for (const stop of (await driver.ownTrip(d, trip.id)).trip.stops) {
+    await driver.arriveAt(d, trip.id, stop.requestId);
+    await driver.confirmStop(d, trip.id, stop.requestId);
+  }
   await driver.confirmStop(d, trip.id);
   const after = await admin.requestBoard(a);
   assert.equal(after.summary.activeTrips, 0);

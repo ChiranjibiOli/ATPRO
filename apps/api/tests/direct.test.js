@@ -36,7 +36,7 @@ const shift = {
   startAddress: 'Banepa',
   startCoordinates: point(27.61),
 };
-async function fixture(t) {
+async function fixture(t, options = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'atpro-direct-'));
   const store = new JsonStore(join(dir, 'auth.json'));
   const messages = [];
@@ -45,6 +45,7 @@ async function fixture(t) {
   const tokens = {};
   await store.transaction((db) => {
     for (const [name, role] of Object.entries({
+      Admin: 'admin',
       Sita: 'farmer',
       Rita: 'farmer',
       Hari: 'driver',
@@ -66,6 +67,7 @@ async function fixture(t) {
     if (server) await close();
     server = createApp({
       store,
+      ...options,
       now: () => now,
       pushProvider: async (items) => messages.push(...items),
       matrixProvider: async (pins) => {
@@ -187,9 +189,23 @@ test('an offline driver receives a dated request, sets a shift and manually book
   const post = (name, point, code = 200) => api(name, path + '/location', code, { point });
   await post('Maya', point(27.63), 404);
   await post('Sita', point(27.63), 403);
+  await post('Hari', point(27.63), 409);
+  assert.equal((await api('Sita', url)).progress.estimatedAt, undefined);
+  const start = { revision: 1, rate: 30, fullLoad: 1000, loadMinutes: 5 };
+  await api('Hari', path + '/start', 409, start);
+  advance(30 * 60000);
+  await api('Maya', path + '/start', 404, start);
+  await api('Hari', path + '/start', 200, start);
+  await api('Hari', path + '/start', 409, start);
+  assert.ok((await api('Sita', url)).progress.estimatedAt);
+  assert.match((await api('Sita', 'auth/notifications')).events[0].body, /Pickup .* NPT/);
   await post('Hari', point(91), 400);
   await post('Hari', point(27.63));
   await api('Rita', url, 404);
+  await api('Maya', 'admin/rides', 403);
+  const active = (await api('Admin', 'admin/rides')).trips;
+  assert.equal(active.length, 1);
+  assert.deepEqual(active[0].location.point, point(27.63));
   const detail = await api('Sita', url);
   assert.equal(detail.offers[0].status, 'accepted');
   assert.equal(detail.progress.driverName, 'Hari');
@@ -204,9 +220,27 @@ test('an offline driver receives a dated request, sets a shift and manually book
   await post('Hari', point(27.64));
   const { stops } = (await api('Hari', path)).trip;
   assert.ok(stops.some((s) => s.requestId === other.id));
-  for (const stop of stops) await api('Hari', path + '/pickups/' + stop.requestId + '/confirm', 200, {});
+  for (const stop of stops) {
+    const base = path + '/pickups/' + stop.requestId;
+    await api('Hari', base + '/confirm', 409, {});
+    await api('Hari', base + '/arrive', 200, {});
+    await api('Hari', base + '/confirm', 409, { actualKg: stop.weightKg + 1 });
+    await api('Hari', base + '/confirm', 200, { actualKg: stop.weightKg });
+  }
+  const loaded = (await api('Hari', path)).trip;
+  assert.equal(loaded.loadedKg, 500);
+  assert.equal(loaded.cost, 1060);
+  assert.equal(
+    loaded.stops.reduce((s, a) => s + a.share, 0),
+    1060,
+  );
+  assert.equal(
+    loaded.stops[0].share,
+    loaded.stops[0].weightKg * 2 + 30 + (30 * loaded.stops[0].weightKg) / 500,
+  );
   await api('Hari', path + '/deliver', 200, {});
   assert.equal((await api('Sita', url)).progress.location, null);
+  assert.equal((await api('Admin', 'admin/rides')).trips.length, 0);
   await post('Hari', point(27.66), 409);
   await api('Hari', path + '/shape', 404);
 });
@@ -238,7 +272,7 @@ test('no shift does not bypass capacity, handling or required pins', async (t) =
 });
 test('location is restricted to the Nepal trip day', () => {
   const t = createTracking(),
-    db = { trips: [{ id: 'trip', driverId: 'driver', pickupDate: date, status: 'accepted' }] };
+    db = { trips: [{ id: 'trip', driverId: 'driver', pickupDate: date, status: 'in_transit' }] };
   const update = (now) => t.update(db, 'driver', 'trip', { point: point(27) }, now);
   assert.equal(update(morning - 7 * 3600000 - 1).status, 409);
   assert.equal(update(morning - 7 * 3600000).status, 200);
@@ -265,4 +299,197 @@ test('OSRM uses the saved order and rejects malformed geometry, Expo errors surf
     ]),
   );
   await assert.rejects(() => sendPush([{}], async () => Response.json({ data: [{ status: 'error' }] })));
+});
+
+test('switching the selected driver invalidates a pending invitation and its route preview', async (t) => {
+  const { api, url, vehicleId, rival } = await fixture(t);
+  await api('Hari', 'driver/vehicles/' + vehicleId + '/availability', 200, shift);
+  const { offer } = await api('Sita', url + '/direct', 201, { vehicleId, revision: 1 });
+  const { plan } = await api('Hari', 'driver/offers/' + offer.id + '/route', 200, {});
+  const withdraw = { revision: 2, offerId: offer.id };
+  await api('Rita', url + '/direct/withdraw', 404, withdraw);
+  await api('Sita', url + '/direct/withdraw', 200, withdraw);
+  await api('Sita', url + '/direct/withdraw', 409, withdraw);
+  await api('Hari', 'driver/plans/' + plan.planId + '/accept', 409, {});
+  const { offer: next } = await api('Sita', url + '/direct', 201, { vehicleId: rival, revision: 3 });
+  assert.equal(next.driverName, 'Maya');
+  assert.equal((await api('Hari', 'driver/offers')).offers[0].status, 'withdrawn');
+});
+
+test('only the owner can accept a driver proposal, booking exactly the chosen load', async (t) => {
+  const { api, url, vehicleId, request, advance, messages } = await fixture(t);
+  await api('Sita', 'auth/notifications', 200, { token: 'ExpoPushToken[example_farmer]' });
+  await api('Sita', url, 200, { ...load, revision: 1, openMatching: false, allowProposals: true }, 'PATCH');
+  await api('Rita', 'farmer/requests', 201, { ...load, quantityKg: 50 });
+  await api('Hari', 'driver/vehicles/' + vehicleId + '/availability', 200, shift);
+  const path = 'driver/requests/' + request.id;
+  await api('Hari', path + '/vehicles/' + vehicleId + '/route', 409, {});
+  const offer = { vehicleId, revision: 2 };
+  const { id } = await api('Hari', path + '/propose', 201, offer);
+  await api('Hari', path + '/propose', 409, offer);
+  assert.equal((await api('Sita', url)).proposals[0].id, id);
+  assert.equal((await api('Sita', 'auth/notifications')).events[0].data.id, request.id);
+  assert.equal(messages[0].to, 'ExpoPushToken[example_farmer]');
+  assert.equal((await api('Rita', 'auth/notifications')).events.length, 0);
+  const approve = 'farmer/proposals/' + id + '/accept';
+  await api('Hari', approve, 403, {});
+  await api('Rita', approve, 404, {});
+  await api('Sita', approve, 200, {});
+  await api('Sita', approve, 409, {});
+  const [trip] = (await api('Hari', 'driver/trips')).trips;
+  assert.equal(trip.stops.length, 1);
+  assert.equal(trip.stops[0].requestId, request.id);
+  assert.equal(trip.estimatedDelivery, undefined);
+  assert.equal((await api('Hari', 'auth/notifications')).events[0].title, 'Pickup approved');
+  advance(3600000);
+  const base = 'driver/trips/' + trip.id;
+  await api('Hari', base + '/start', 200, {
+    revision: trip.revision,
+    rate: 20,
+    fullLoad: 500,
+    loadMinutes: 5,
+    point: point(27.601),
+  });
+  const a = base + '/pickups/' + request.id;
+  assert.equal((await api('Sita', url)).progress.share, 320);
+  await api('Hari', a + '/arrive', 200, {});
+  await api('Hari', a + '/confirm', 200, { actualKg: 290 });
+  assert.equal((await api('Sita', url)).progress.share, 310);
+  assert.equal((await api('Hari', base)).trip.loadedKg, 290);
+});
+test('a declined proposal cannot be accepted and a changed post voids old offers', async (t) => {
+  const { api, url, vehicleId, request } = await fixture(t);
+  const body = { ...load, revision: 1, openMatching: false, allowProposals: true };
+  await api('Sita', url, 200, body, 'PATCH');
+  await api('Hari', 'driver/vehicles/' + vehicleId + '/availability', 200, shift);
+  const send = () =>
+    api('Hari', 'driver/requests/' + request.id + '/propose', 201, { vehicleId, revision: 2 });
+  const { id } = await send();
+  await api('Sita', 'farmer/proposals/' + id + '/decline', 200, {});
+  await api('Sita', 'farmer/proposals/' + id + '/accept', 409, {});
+  const another = await send();
+  await api('Sita', url, 200, { ...body, revision: 2, pickupTime: '10:00' }, 'PATCH');
+  assert.equal((await api('Sita', url)).proposals.length, 0);
+  await api('Sita', 'farmer/proposals/' + another.id + '/accept', 409, {});
+  assert.equal((await api('Hari', 'driver/trips')).trips.length, 0);
+});
+test('a missed pre-departure window releases only that farmer when rescheduled', async (t) => {
+  const { api, url, vehicleId, request, advance } = await fixture(t);
+  const later = await api('Rita', 'farmer/requests', 201, { ...load, pickupTime: '10:15', quantityKg: 100 });
+  await api('Hari', 'driver/vehicles/' + vehicleId + '/availability', 200, shift);
+  const { plan } = await api(
+    'Hari',
+    'driver/requests/' + request.id + '/vehicles/' + vehicleId + '/route',
+    200,
+    {},
+  );
+  assert.equal(plan.stops.length, 2);
+  const { trip } = await api('Hari', 'driver/plans/' + plan.planId + '/accept', 200, {});
+  const change = { ...load, revision: 2, pickupDate: '2030-05-11', deliveryTime: '13:00' };
+  await api('Sita', url, 409, change, 'PATCH');
+  advance(181 * 60000);
+  assert.equal((await api('Sita', url)).request.canReschedule, true);
+  const result = await api('Sita', url, 200, change, 'PATCH');
+  assert.equal(result.request.status, 'pending');
+  assert.equal((await api('Sita', url)).progress, null);
+  const remaining = (await api('Hari', 'driver/trips/' + trip.id)).trip;
+  assert.equal(remaining.stops.length, 1);
+  assert.equal(remaining.stops[0].requestId, later.request.id);
+  assert.equal(remaining.remainingKg, 400);
+  await api('Hari', 'driver/trips/' + trip.id + '/start', 200, {
+    revision: remaining.revision,
+    rate: 10,
+    fullLoad: 0,
+    loadMinutes: 5,
+  });
+});
+test('strict mode requires SMS and independent document review, including each new vehicle', async (t) => {
+  const options = {
+    strict: false,
+    sms: async (phone, code, sid) =>
+      code === undefined ? 'test-' + phone : code === '345678' && sid === 'test-' + phone,
+  };
+  const { api, url, vehicleId, restart } = await fixture(t, options);
+  options.strict = true;
+  await restart();
+  const review = 'admin/reviews',
+    identity = 'auth/identity';
+  await api('Sita', review, 403);
+  await api('Admin', identity, 403);
+  await api('Sita', 'farmer/requests', 403, load);
+  await api('Sita', identity + '/submit', 403, { district: 'Surkhet' });
+  async function verify(name, phone) {
+    await api(name, identity + '/send', 200, { phone });
+    await api(name, identity + '/confirm', 400, { code: '000000' });
+    await api(name, identity + '/confirm', 200, { code: '345678' });
+    await api(name, identity + '/submit', 200, { district: 'Surkhet' });
+    const {
+      reviews: [u],
+    } = await api('Admin', review);
+    assert.equal(u.name, name);
+    assert.ok(!u.phone.includes(phone));
+    if (name === 'Hari') assert.equal(u.vehicles[0].plate, 'BA 123');
+    assert.equal((await api(name, identity)).verified, false);
+    const approval = { id: u.id, decision: 'approved' };
+    await api(name, review, 403, { ...approval, checked: true });
+    await api('Admin', review, 400, approval);
+    await api('Admin', review, 200, { ...approval, checked: true });
+    assert.equal((await api(name, identity)).verified, true);
+  }
+  await verify('Sita', '9800000001');
+  await api('Sita', url + '/direct', 409, { vehicleId, revision: 1 });
+  await api('Hari', identity + '/send', 429, { phone: '9800000001' });
+  await verify('Hari', '9800000002');
+  const { vehicle } = await api('Hari', 'driver/vehicles', 201, {
+    registrationPlate: 'BA 890',
+    vehicleType: 'truck',
+    bodyType: 'covered',
+    maximumWeightKg: 900,
+    rate: 45,
+    fullLoad: 2000,
+  });
+  assert.equal((await api('Hari', identity)).newVehicle, true);
+  await api('Sita', url + '/direct', 409, { vehicleId: vehicle.id, revision: 1 });
+  const { offer } = await api('Sita', url + '/direct', 201, { vehicleId, revision: 1 });
+  assert.equal(offer.farmerVerified, true);
+});
+test('test mode allows bookings without granting a verified badge for paperwork alone', async (t) => {
+  const { api, url, vehicleId } = await fixture(t, { strict: false });
+  await api('Sita', 'auth/identity/submit', 200, { district: 'Kathmandu' });
+  const {
+    reviews: [u],
+  } = await api('Admin', 'admin/reviews');
+  await api('Admin', 'admin/reviews', 200, { id: u.id, decision: 'approved', checked: true });
+  assert.equal((await api('Sita', 'auth/identity')).verified, false);
+  assert.equal(
+    (await api('Sita', url + '/direct', 201, { vehicleId, revision: 1 })).offer.farmerVerified,
+    false,
+  );
+});
+
+test('existing vehicles publish prices once and cannot substitute another rate at departure', async (t) => {
+  const { api, url, vehicleId, request, advance } = await fixture(t);
+  const path = 'driver/vehicles/' + vehicleId;
+  const prices = { rate: 42.75, fullLoad: 975.5 };
+  await api('Maya', path + '/prices', 404, prices);
+  await api('Hari', path + '/prices', 400, { ...prices, rate: -1 });
+  await api('Hari', path + '/prices', 200, prices);
+  await api('Hari', path + '/prices', 409, { ...prices, rate: 99 });
+  assert.equal(
+    (await api('Sita', url + '/matches')).candidates.find((v) => v.vehicleId === vehicleId).rate,
+    prices.rate,
+  );
+  await api('Hari', path + '/availability', 200, shift);
+  const { plan } = await api(
+    'Hari',
+    'driver/requests/' + request.id + '/vehicles/' + vehicleId + '/route',
+    200,
+    {},
+  );
+  const { trip } = await api('Hari', 'driver/plans/' + plan.planId + '/accept', 200, {});
+  advance(3600000);
+  const start = 'driver/trips/' + trip.id + '/start';
+  await api('Hari', start, 409, { revision: 1, ...prices, rate: 99, loadMinutes: 5 });
+  await api('Hari', start, 200, { revision: 1, ...prices, loadMinutes: 5 });
+  assert.equal((await api('Sita', url)).progress.share, 628.05);
 });

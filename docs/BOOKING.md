@@ -1,6 +1,8 @@
 # Booking by date and tracking a pickup
 
-These screenshots use sample accounts and dates. The map uses OpenStreetMap tiles, an OSRM route and a simulated driver position.
+[Current ride screens, cost and verification setup](RIDES.md)
+
+These earlier screenshots use sample accounts and dates. The map uses OpenStreetMap tiles, an OSRM route and a simulated driver position.
 
 | AD calendar | BS calendar | Nepal time |
 | --- | --- | --- |
@@ -29,14 +31,14 @@ After a decline, choose another driver or edit the pickup to reopen matching. Ed
 
 ## Follow a delivery
 
-On the Nepal pickup date, open **Driver → Trips → Share live location**. Allow foreground location access. Keep Trips open. In **Farmer**, open the booked pickup. Use a second phone to test simultaneous tracking.
+On the Nepal pickup date, open **Driver → Trips**, select a booking and tap **Start ride with GPS** or start from the saved pin and tap **Share live location**. Allow foreground location access. Keep Ride now open. Admin can use **Live** to see an active trip. In **Farmer**, open the booked pickup. Use a second phone to test simultaneous tracking.
 
 - Driver sees the saved start, numbered stops, road line and destination. Gray markers indicate completed stops. Pan, zoom or fit the route. The driver confirms collections in order and then delivery.
 - Farmer sees their pickup, market, current stop status, estimates and a blue marker for the last shared driver position. Other farms' pins and the driver's start stay private. The location time is the last update time. Route estimates do not use live traffic.
-- The app requests a GPS fix about every six seconds. Farmer refreshes every 15 seconds while active and on foreground return. Stop sharing, leave Trips, or background the app to stop updates. Delivery clears the point. If a phone loses its connection, the last sample expires in 90 seconds. The API keeps only the latest point in memory.
+- The app requests a GPS fix about every six seconds. Farmer refreshes every 15 seconds while active and on foreground return. Stop sharing, leave Ride now, or background the app to stop updates. Delivery clears the point. If a phone loses its connection, the last sample expires in 90 seconds. The API keeps only the latest point in memory.
 - No GPS fix means no live marker. A road lookup failure leaves the ordered pins available. Tile and routing services need internet. Use public landmarks and test data on the local HTTP demo. Use HTTPS before transmitting real personal information.
 
-Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). The device requests visible map tiles. The API sends planned stop coordinates to OSRM. GPS reports are separate from route planning.
+Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). The device requests visible map tiles. The API sends planned stop coordinates to OSRM. The GPS departure option saves the starting pin for routing. Subsequent position reports are separate.
 
 ## Enable Android phone alerts
 
@@ -58,8 +60,10 @@ The inbox works without notification credentials. Remote alerts while Driver is 
    npm run android --workspace @atpro/driver
    ```
 
-4. In the installed Driver app, sign in and select **Inbox → Enable phone alerts**. Allow notifications. Put the app in the background and send a direct request from Farmer. Tapping the notification opens Inbox. A typical preview shows **New pickup request** with weight, date and time. Names and addresses stay out of the notification.
+4. In the installed Driver app, sign in and select **Alerts → Enable phone alerts**. Allow notifications. Put the app in the background and send a direct request from Farmer. Tapping the notification opens the request. A typical preview shows **New pickup request** with weight, date and time. Names and addresses stay out of the notification.
 5. Phone alerts are opt-in for the current eight-hour session. Sign-out or expiration stops new sends. Enable them again after signing in. If Expo push security is enabled, set `EXPO_ACCESS_TOKEN` in the **API server environment only**. See [Expo setup](https://docs.expo.dev/push-notifications/push-notifications-setup/).
+
+For Farmer push, use a separate Expo project and Firebase Android app for `com.chiranjibioli.atpro.farmer`. Use `ATPRO_FARMER_PROJECT_ID` and `ATPRO_FARMER_GOOGLE_SERVICES_FILE` for that build. Repeat the build steps with `@atpro/farmer`, then use **Alerts → Enable phone alerts** on the farmer phone. Both apps can register through `/api/auth/notifications`.
 
 The server saves the request first and attempts push delivery separately. A push ticket is not proof of delivery. No receipt processing or retry worker is included. The inbox remains authoritative. A signed-out driver can still see the request on next login.
 

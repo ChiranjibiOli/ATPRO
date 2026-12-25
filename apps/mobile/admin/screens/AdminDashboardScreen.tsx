@@ -4,9 +4,9 @@ import { km } from '../../src/domain/forms';
 import { requestBoard } from '../api';
 import { Requests } from '../../src/components/Requests';
 import { useFeed, useNav } from '../../src/navigation';
-import { c, Page, s } from '../../src/components/ui';
+import { c, Button, Page, s } from '../../src/components/ui';
 export function AdminDashboardScreen() {
-  const { token } = useNav();
+  const { token, go } = useNav();
   const feed = useFeed(() => requestBoard(token));
   const stats = feed.data?.summary;
   return (
@@ -38,8 +38,17 @@ export function AdminDashboardScreen() {
               <Text style={s.label}>
                 {item.trip.driverName} · Stop {item.trip.sequence} of {item.trip.totalStops}
               </Text>
+              {item.trip.rideStatus === 'in_transit' && item.trip.tripId ? (
+                <Button label="Track ride" onPress={() => go({ name: 'monitor', id: item.trip!.tripId! })} />
+              ) : null}
               {item.trip.weightKg !== undefined ? (
                 <Text style={s.body}>
+                  {item.trip.rideStatus === 'in_transit' && item.trip.tripId ? (
+                    <Button
+                      label="Track ride"
+                      onPress={() => go({ name: 'monitor', id: item.trip!.tripId! })}
+                    />
+                  ) : null}
                   {item.trip.weightKg} kg on route · {km(item.trip.distanceMeters ?? 0)}
                   {' · '}
                   {km(item.trip.savedMeters ?? 0)} saved
@@ -52,7 +61,9 @@ export function AdminDashboardScreen() {
                 ? 'Window closed · reschedule'
                 : item.openMatching
                   ? 'On board · Open matching'
-                  : 'On board · Invite only'}
+                  : item.allowProposals
+                    ? 'On board · Reviewing offers'
+                    : 'On board · Invite only'}
             </Text>
           ) : null
         }

@@ -1,3 +1,4 @@
+import { BottomNav } from './components/BottomNav';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, BackHandler, StatusBar, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -136,12 +137,20 @@ export function AppShell({ app, welcomeColor, entry, workspace, listener }: Prop
           >
             {ready && user ? listener : null}
             {ready && (fonts || fontError) ? (
-              <View style={s.grow} key={page.name + stack.length}>
+              <View style={s.grow} key={page.name + stack.length + ('id' in page ? page.id : '')}>
                 {!user ? entry(page) : page.name === 'profile' ? <AccountScreen /> : workspace(page)}
               </View>
             ) : (
               <ActivityIndicator style={s.grow} color={c.green} />
             )}
+            {ready && user ? (
+              <BottomNav
+                select={(target) => {
+                  setNotice('');
+                  setStack(target.name === 'dashboard' ? [target] : [{ name: 'dashboard' }, target]);
+                }}
+              />
+            ) : null}
           </Context.Provider>
         </SafeAreaView>
       </SafeAreaView>

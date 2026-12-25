@@ -33,7 +33,7 @@ test('directed savings tries the reverse merge even with single-stop routes', ()
 test('public registration, operator admin, boards, invitations, atomic shared trip and delivery', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'atpro-'));
   const store = new JsonStore(join(dir, 'auth.json'));
-  let now = Date.parse('2029-06-01T00:00:00Z');
+  let now = Date.parse('2029-06-02T01:15:00Z');
   let offline = false;
   const server = createApp({
     store,
@@ -198,11 +198,19 @@ test('public registration, operator admin, boards, invitations, atomic shared tr
   assert.equal(trip.stops.length, 2);
   assert.equal((await call(driver, board)).requests[0].id, extra.id);
   assert.equal((await call(admin, office)).summary.activeTrips, 1);
+  now=Date.parse('2029-06-02T02:16:00Z');
+  await call(driver,path+'/start',200,{revision:1,fullLoad:2000,rate:25,loadMinutes:5});
+  assert.equal((await call(admin,'admin/rides')).trips.length,1);
+  await call(farmer,'admin/rides',403);
+  await call(driver,path+'/location',200,{point:point(27.66)});
+  assert.equal((await call(admin,'admin/rides')).trips[0].location.point.latitude,27.66);
   const pickup = (i) => path + '/pickups/' + trip.stops[i].requestId + '/confirm';
   await call(other, pickup(0), 404, {});
   await call(driver, pickup(1), 409, {});
+  await call(driver,pickup(0).replace('/confirm','/arrive'),200,{});
   await call(driver, pickup(0), 200, {});
   await call(driver, path + '/deliver', 409, {});
+  await call(driver,pickup(1).replace('/confirm','/arrive'),200,{});
   await call(driver, pickup(1), 200, {});
   await call(driver, path + '/deliver', 200, {});
   assert.equal((await call(farmer, requests + '/' + first.id)).progress.status, 'delivered');

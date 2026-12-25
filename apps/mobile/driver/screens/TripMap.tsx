@@ -9,14 +9,14 @@ import { dateAhead } from '../../src/domain/forms';
 import type { Coordinates, Position, Trip } from '../../src/auth/client';
 import { routeShape, sharePosition } from '../api';
 
-export function TripMap({ trip }: { trip: Trip }) {
+export function TripMap({ trip, autoShare = false }: { trip: Trip; autoShare?: boolean }) {
   const { token } = useNav();
   const [line, setLine] = useState<[number, number][]>([]),
     [missing, setMissing] = useState(false);
-  const [sharing, setSharing] = useState(false),
+  const [sharing, setSharing] = useState(autoShare),
     [gps, setGps] = useState<Position | null>(null),
     [error, setError] = useState('');
-  const today = trip.pickupDate === dateAhead(0);
+  const today = trip.status === 'in_transit' && trip.pickupDate === dateAhead(0);
   const id = trip.id;
   useEffect(() => {
     let active = true;
@@ -125,8 +125,8 @@ export function TripMap({ trip }: { trip: Trip }) {
               setGps(null);
             } else
               confirmAction(
-                'Share with booked farmers?',
-                'Your position is shared while Trips is open. It clears on exit or after 90 seconds without updates.',
+                'Share with farmers and admin?',
+                'Your position is shared while Ride now is open. It clears on exit or after 90 seconds without updates.',
                 'Share',
                 () => {
                   setError('');

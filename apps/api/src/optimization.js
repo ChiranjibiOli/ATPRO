@@ -41,7 +41,12 @@ export function validateRoutingProblem(problem) {
       (!Number.isFinite(pickup.maxTransitSeconds) || pickup.maxTransitSeconds <= 0)
     )
       fail('Invalid perishability limit.');
-    for (const key of ['earliestArrivalSeconds', 'latestArrivalSeconds', 'deliveryDeadlineSeconds'])
+    for (const key of [
+      'earliestArrivalSeconds',
+      'latestArrivalSeconds',
+      'deliveryDeadlineSeconds',
+      'serviceSeconds',
+    ])
       if (pickup[key] !== undefined && (!Number.isFinite(pickup[key]) || pickup[key] < 0))
         fail('Invalid pickup arrival window.');
     if (
@@ -93,6 +98,7 @@ export function evaluatePickupRoute(problem, order, compatible = () => true) {
       if (p.latestArrivalSeconds !== undefined && durationSeconds > p.latestArrivalSeconds)
         return { feasible: false, reason: 'pickup_window' };
       arrivals.set(b, durationSeconds);
+      durationSeconds += p.serviceSeconds ?? 0;
     }
   }
   if (durationSeconds > maxRouteSeconds) return { feasible: false, reason: 'driver_availability' };

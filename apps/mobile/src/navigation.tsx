@@ -10,10 +10,23 @@ import {
 } from './auth/client';
 
 export type Screen =
-  | { name: 'home' | 'register' | 'dashboard' | 'vehicle' | 'offers' | 'trips' | 'profile' }
+  | {
+      name:
+        | 'home'
+        | 'register'
+        | 'dashboard'
+        | 'vehicle'
+        | 'offers'
+        | 'trips'
+        | 'profile'
+        | 'events'
+        | 'reviews'
+        | 'rides';
+    }
   | { name: 'shift'; vehicleId?: string; date?: string }
   | { name: 'login'; email?: string }
   | { name: 'form'; existing?: TransportRequest }
+  | { name: 'pickup' | 'ride' | 'monitor' | 'invitation'; id: string }
   | { name: 'detail'; id: string }
   | { name: 'plan'; plan: Plan };
 export type Navigation = {

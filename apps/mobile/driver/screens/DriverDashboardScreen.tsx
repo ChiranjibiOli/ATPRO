@@ -1,14 +1,32 @@
 import React from 'react';
 import { Text, View, Pressable } from 'react-native';
-import { CalendarDays, Inbox, Route, Truck, type LucideIcon } from 'lucide-react-native';
-import { requestBoard, reviewPickup } from '../api';
+import { CalendarDays, Route, Truck, type LucideIcon } from 'lucide-react-native';
+import { requestBoard, reviewPickup, proposePickup } from '../api';
 import type { Listing } from '../../src/auth/client';
 import { DateField } from '../../src/components/Schedule';
 import { nepal, when } from '../../src/domain/forms';
 import { Requests } from '../../src/components/Requests';
 import { useFeed, useNav, useTask } from '../../src/navigation';
-import { Button, c, Page, s, Note, Choices } from '../../src/components/ui';
-function MatchActions({ item }: { item: Listing }) {
+import { Button, c, Page, s, Note, Choices, LoadCard, confirmAction } from '../../src/components/ui';
+export function PickupScreen({ id }: { id: string }) {
+  const { token } = useNav(),
+    feed = useFeed(() => requestBoard(token));
+  const item = feed.data?.requests.find((r) => r.id === id);
+  return (
+    <Page title="Pickup details" feed={feed}>
+      {item ? (
+        <>
+          <LoadCard item={item} />
+          <Text style={s.h}>Your vehicles</Text>
+          <MatchActions item={item} reload={feed.refresh} />
+        </>
+      ) : (
+        <Note message="This pickup has closed or been booked." />
+      )}
+    </Page>
+  );
+}
+function MatchActions({ item, reload }: { item: Listing; reload: () => void }) {
   const { token, go } = useNav();
   const task = useTask();
   if (!item.matches) return <Note message="Restart the updated API to review pickups here." />;
@@ -16,27 +34,54 @@ function MatchActions({ item }: { item: Listing }) {
   return (
     <>
       {item.matches.map((m) =>
-        m.reason ? (
+        m.reason && !m.canPropose ? (
           <Text key={m.vehicleId} style={s.tiny}>
             {m.plate} · {m.reason}
           </Text>
         ) : (
-          <View key={m.vehicleId} style={s.group}>
-            <View style={[s.between, { backgroundColor: c.mint, borderRadius: 12, padding: 12 }]}>
-              <Text style={[s.label, s.grow, { color: c.pine }]}>{m.plate}</Text>
-              <Text style={[s.tiny, { color: c.pine }]}>{m.remainingKg} kg free</Text>
+          <View style={s.card} key={m.vehicleId}>
+            <View style={s.between}>
+              <Text style={s.label}>{m.plate}</Text>
+              {m.remainingKg != null ? <Text style={s.tiny}>{m.remainingKg} kg free</Text> : null}
             </View>
-            <Button
-              icon={Route}
-              busy={task.busy}
-              label={m.extending ? 'Review updated trip' : m.invited ? 'Review request' : 'Review route'}
-              onPress={() =>
-                task.run(
-                  () => reviewPickup(token, item.id, m.vehicleId),
-                  ({ plan }) => go({ name: 'plan', plan }),
-                )
-              }
-            />
+            {m.canPropose &&
+              (m.sent ? (
+                <Note message="Offer sent · Awaiting approval" />
+              ) : (
+                <Button
+                  label="Offer pickup"
+                  busy={task.busy}
+                  onPress={() =>
+                    confirmAction(
+                      'Offer pickup?',
+                      item.productName +
+                        ' · ' +
+                        item.quantityKg +
+                        ' kg. The farmer can confirm this booking.',
+                      'Send offer',
+                      () =>
+                        task.run(
+                          () => proposePickup(token, item.id, m.vehicleId, item.revision ?? 1),
+                          reload,
+                        ),
+                    )
+                  }
+                />
+              ))}
+            {!m.reason ? (
+              <Button
+                variant={m.canPropose ? 'secondary' : 'primary'}
+                icon={Route}
+                busy={task.busy}
+                label={m.extending ? 'Review updated trip' : m.invited ? 'Review request' : 'Review route'}
+                onPress={() =>
+                  task.run(
+                    () => reviewPickup(token, item.id, m.vehicleId),
+                    ({ plan }) => go({ name: 'plan', plan }),
+                  )
+                }
+              />
+            ) : null}
           </View>
         ),
       )}
@@ -52,11 +97,9 @@ export function DriverDashboardScreen() {
   const [date, setDate] = React.useState('');
   const latest = feed.data?.latestRequest;
   const rows = (feed.data?.requests ?? []).filter((r) => !date || nepal(r.pickupAt).slice(0, 10) === date);
-  const matches = rows.filter((r) => r.matches?.some((m) => !m.reason));
+  const matches = rows.filter((r) => r.matches?.some((m) => !m.reason || m.canPropose));
   const filtered = filter === 'vehicle_matches';
   const shortcuts: [string, LucideIcon, 'offers' | 'trips' | 'vehicle' | 'shift'][] = [
-    ['Inbox', Inbox, 'offers'],
-    ['Trips', Route, 'trips'],
     ['Vehicle', Truck, 'vehicle'],
     ['Schedule', CalendarDays, 'shift'],
   ];
@@ -93,7 +136,7 @@ export function DriverDashboardScreen() {
       {latest ? (
         <Pressable
           accessibilityRole="button"
-          onPress={() => go({ name: 'offers' })}
+          onPress={() => go({ name: 'invitation', id: latest.id })}
           style={[s.hero, { gap: 6 }]}
         >
           <Text style={[s.kicker, { color: c.lime }]}>Pickup request · {latest.farmerName ?? 'Farmer'}</Text>
@@ -131,7 +174,13 @@ export function DriverDashboardScreen() {
       </View>
       <Requests
         board={{ requests: filtered ? matches : rows }}
-        renderDetails={(item) => <MatchActions item={item} />}
+        renderDetails={(item) => (
+          <Button
+            variant="secondary"
+            label="View pickup"
+            onPress={() => go({ name: 'pickup', id: item.id })}
+          />
+        )}
         empty={
           filtered
             ? 'Check All loads for details, then verify your vehicle and shift.'

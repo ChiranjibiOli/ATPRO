@@ -17,14 +17,16 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
     [kg, setKg] = useState(r ? String(r.quantityKg) : '');
   const [category, setCategory] = useState<RequestInput['category']>(r?.category ?? 'vegetable');
   const [handling, setHandling] = useState<RequestInput['handling']>(r?.handling ?? 'standard');
-  const [mode, setMode] = useState<'open_matching' | 'invite_only'>(
-    !r || r.openMatching ? 'open_matching' : 'invite_only',
+  const [mode, setMode] = useState<'open_matching' | 'invite_only' | 'review_offers'>(
+    !r || r.allowProposals ? 'review_offers' : r.openMatching ? 'open_matching' : 'invite_only',
   );
   const [odor, setOdor] = useState<NonNullable<RequestInput['odor']>>(r?.odor ?? 'neutral');
   const [deadline, setDeadline] = useState(r?.deliverBy ? nepal(r.deliverBy).slice(11, 16) : '');
   const [pickup, setPickup] = useState<Place>({ name: r?.pickupAddress ?? '', point: r?.pickupCoordinates });
   const [market, setMarket] = useState<Place>({ name: r?.marketName ?? '', point: r?.marketCoordinates });
-  const [date, setDate] = useState(local.slice(0, 10) || dateAhead(1)),
+  const [date, setDate] = useState(
+      r?.canReschedule || r?.onBoard === false ? dateAhead(1) : local.slice(0, 10) || dateAhead(1),
+    ),
     [time, setTime] = useState(local.slice(11, 16) || '09:00');
   const [hours, setHours] = useState(String(r?.maxTransitHours ?? 6));
   function submit() {
@@ -41,6 +43,7 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
       publishPickup: true,
       odor,
       deliveryTime: deadline.trim(),
+      allowProposals: mode === 'review_offers',
       openMatching: mode === 'open_matching',
       pickupCoordinates: pickup.point ?? null,
       marketCoordinates: market.point ?? null,
@@ -51,7 +54,11 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
       return;
     }
     confirmAction(
-      r ? 'Update this request?' : 'Post this request?',
+      r?.canReschedule
+        ? 'Release the expired booking and repost?'
+        : r
+          ? 'Update this request?'
+          : 'Post this request?',
       product +
         ' · ' +
         kg +
@@ -64,7 +71,11 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
         ' · ' +
         time +
         ' NPT\n\nDrivers see public place names.' +
-        (mode === 'open_matching' ? ' Eligible drivers can book.' : ' Only invited drivers can book.') +
+        (mode === 'open_matching'
+          ? ' Eligible drivers can book.'
+          : mode === 'review_offers'
+            ? ' Approve a driver before booking.'
+            : ' Only invited drivers can book.') +
         (missing ? ' Both pins are required for booking.' : ' Pins go to OSRM for routing.'),
       r ? 'Update' : mode === 'invite_only' ? 'Save & continue' : 'Post',
       () => {
@@ -116,13 +127,23 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
       <View style={s.line} />
       <Choices
         label="Booking"
-        format={(value) => (value === 'invite_only' ? 'Choose driver' : 'Open matching')}
-        choices={['open_matching', 'invite_only'] as const}
+        format={(value) =>
+          value === 'invite_only'
+            ? 'Choose driver'
+            : value === 'review_offers'
+              ? 'Review offers'
+              : 'Open matching'
+        }
+        choices={['review_offers', 'open_matching', 'invite_only'] as const}
         value={mode}
         onChange={setMode}
       />
       <Text style={s.tiny}>
-        {mode === 'open_matching' ? 'Eligible drivers can book.' : 'Choose a driver after saving.'}
+        {mode === 'open_matching'
+          ? 'Eligible drivers can book.'
+          : mode === 'review_offers'
+            ? 'Drivers offer pickup. You decide.'
+            : 'Choose a driver after saving.'}
       </Text>
       <Text style={s.h}>Route</Text>
       <PlaceField

@@ -32,6 +32,8 @@ export const registerVehicle = (
     bodyType: Vehicle['bodyType'];
     maximumWeightKg: number;
     maximumVolumeM3?: number;
+    rate?: number;
+    fullLoad?: number;
   },
 ) => apiRequest<{ vehicle: Vehicle }>('/api/driver/vehicles', 'POST', body, token);
 
@@ -106,13 +108,13 @@ export const acceptRoute = (token: string, id: string) =>
 export const driverTrips = (token: string) =>
   apiRequest<{ trips: Trip[] }>('/api/driver/trips', 'GET', undefined, token);
 
-export const confirmStop = (token: string, id: string, requestId?: string) =>
+export const confirmStop = (token: string, id: string, requestId?: string, actualKg?: number) =>
   apiRequest<{ trip: { id: string; status: string } }>(
     '/api/driver/trips/' +
       encodeURIComponent(id) +
       (requestId ? '/pickups/' + encodeURIComponent(requestId) + '/confirm' : '/deliver'),
     'POST',
-    {},
+    { actualKg },
     token,
   );
 export const requestBoard = (token: string) =>
@@ -144,5 +146,40 @@ export const routeShape = (token: string, id: string) =>
     '/api/driver/trips/' + encodeURIComponent(id) + '/shape',
     'GET',
     undefined,
+    token,
+  );
+
+export const proposePickup = (token: string, id: string, vehicleId: string, revision: number) =>
+  apiRequest<{ id: string }>(
+    '/api/driver/requests/' + encodeURIComponent(id) + '/propose',
+    'POST',
+    { vehicleId, revision },
+    token,
+  );
+export const startRide = (
+  token: string,
+  id: string,
+  body: { revision: number; rate: number; fullLoad: number; loadMinutes: number; point?: Coordinates },
+) =>
+  apiRequest<{ tripId: string }>(
+    '/api/driver/trips/' + encodeURIComponent(id) + '/start',
+    'POST',
+    body,
+    token,
+  );
+export const arriveAt = (token: string, id: string, requestId: string) =>
+  apiRequest<{ arrivedAt: string }>(
+    '/api/driver/trips/' + encodeURIComponent(id) + '/pickups/' + encodeURIComponent(requestId) + '/arrive',
+    'POST',
+    {},
+    token,
+  );
+export const ownTrip = (token: string, id: string) =>
+  apiRequest<{ trip: Trip }>('/api/driver/trips/' + encodeURIComponent(id), 'GET', undefined, token);
+export const publishPrices = (token: string, id: string, fullLoad: number, rate: number) =>
+  apiRequest<{ vehicle: Vehicle }>(
+    '/api/driver/vehicles/' + encodeURIComponent(id) + '/prices',
+    'POST',
+    { fullLoad, rate },
     token,
   );

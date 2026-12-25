@@ -1,6 +1,6 @@
 import React from 'react';
 import { Text, View } from 'react-native';
-import { AlertControl } from '../alerts';
+
 import { Route, Flag, Truck } from 'lucide-react-native';
 import { driverOffers, decideDriverOffer, reviewRoute, acceptRoute, type Plan } from '../api';
 import { displayDate } from '../../src/domain/calendar';
@@ -8,17 +8,17 @@ import { km, when, words } from '../../src/domain/forms';
 import { Badge, Button, c, confirmAction, Journey, Note, Page, s } from '../../src/components/ui';
 import { useFeed, useNav, useTask } from '../../src/navigation';
 
-export function DriverOffersScreen() {
+export function DriverOffersScreen({ id }: { id?: string }) {
   const { token, go } = useNav(),
     task = useTask();
   const feed = useFeed(() => driverOffers(token));
   return (
-    <Page title="Inbox" feed={feed}>
+    <Page title={id ? 'Pickup request' : 'Inbox'} feed={feed}>
       <Note error message={task.error} />
       {!feed.data?.offers.length ? <Text style={s.body}>No requests yet.</Text> : null}
-      <AlertControl enabled={!!feed.data?.alertsEnabled} reload={feed.refresh} />
+
       {feed.data?.offers
-        .slice()
+        .filter((o) => !id || o.id === id)
         .sort((a, b) => Number(b.status === 'proposed') - Number(a.status === 'proposed'))
         .map((o) => (
           <View key={o.id} style={s.card}>
@@ -29,12 +29,23 @@ export function DriverOffersScreen() {
               </Text>
               <Badge status={o.status === 'proposed' ? 'pending' : o.status} />
             </View>
+            {o.farmerVerified != null ? (
+              <Text style={[s.tiny, { color: o.farmerVerified ? c.green : c.rust }]}>
+                {o.farmerVerified ? 'Verified farmer' : 'Unverified farmer'}
+              </Text>
+            ) : null}
             <Journey from={o.pickupName ?? 'Pickup'} to={o.marketName} />
             <Text style={s.body}>
               {o.pickupAt ? when(o.pickupAt) + ' NPT' : o.pickupDate}
               {o.distanceMeters !== undefined ? ' · ' + km(o.distanceMeters) + ' solo' : ''}
             </Text>
-            {o.status === 'proposed' ? (
+            {!id ? (
+              <Button
+                label="View request"
+                variant="secondary"
+                onPress={() => go({ name: 'invitation', id: o.id })}
+              />
+            ) : o.status === 'proposed' ? (
               <>
                 <Text style={s.tiny}>
                   {displayDate(o.pickupDate, 'BS')} · Until {when(o.expiresAt)} NPT
@@ -147,7 +158,7 @@ export function PlanScreen({ plan: p }: { plan: Plan }) {
         <Text style={[s.title, { color: c.white }]}>{km(p.distanceMeters)}</Text>
         <Text style={[s.body, { color: c.mint }]}>
           {Math.ceil(p.drivingSeconds / 60)} min driving ·{' '}
-          {Math.round((p.durationSeconds - p.drivingSeconds) / 60)} min waiting from shift start
+          {Math.round((p.durationSeconds - p.drivingSeconds) / 60)} min waiting from earliest departure
         </Text>
         {p.stops.length > 1 ? (
           <Text style={[s.label, { color: c.lime }]}>{km(p.savedMeters)} saved vs. separate trips</Text>
@@ -235,7 +246,7 @@ export function PlanScreen({ plan: p }: { plan: Plan }) {
             () =>
               task.run(
                 () => acceptRoute(token, p.planId),
-                () => replace({ name: 'trips' }),
+                ({ trip }) => replace({ name: 'ride', id: trip.id }),
               ),
           )
         }

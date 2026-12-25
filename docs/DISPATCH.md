@@ -1,5 +1,7 @@
 # How ATPRO pools produce and plans a route
 
+[Current app walkthrough, fare calculation and account verification](RIDES.md)
+
 ## Find a missing post
 
 Open **Driver → Pickup board → All loads**, clear the search field, select All dates and refresh. A post can be visible before the driver registers a truck. **Vehicle matches** narrows the list to vehicles that pass the initial checks. **Inbox** shows only invitations sent to the driver's vehicles. **Trips** shows booked work. The board refreshes on entry, on foregrounding, by pull-to-refresh and every 15 seconds while active.
@@ -16,6 +18,7 @@ npm run check-pickups
 | No matching row on the laptop | Verify that Farmer saved the request. Both phones must use the same API URL, server process and data file. Check the current laptop Wi-Fi address in the shared mobile .env and restart Expo after changing it. |
 | Visible · invite only | The listing is public but only a driver with a current invitation can book it. In Farmer, invite that vehicle or use Edit pickup → Open matching and save. Older posts retain their original permissions. |
 | Visible · add both pins | Use Find on map for the pickup and market and verify both pins. Changing either name clears that pin. |
+| Visible · review offers | Open **View pickup → Offer pickup**. The farmer approves or declines the proposal. |
 | Visible · open matching | Check the driver board for eligibility feedback under each vehicle. Set a shift and pin a starting place in Schedule. |
 | Closed | Edit the date and time in Farmer. A new time must be over ten minutes ahead. The one-hour pickup window and the optional market deadline use Nepal time. |
 | Assigned or in transit | The assigned driver sees the route in Trips. It has left the open board. |
@@ -27,9 +30,9 @@ The old board removed a request at its **ready time**. A 09:00 pickup now stays 
 
 1. In Driver, register a covered 500 kg truck. Under Schedule, save tomorrow from 08:30 to 17:00 with a pinned start in Banepa.
 2. In Farmer, post 300 kg of tomatoes from Bhaktapur to Kalimati Market, ready at 09:00 tomorrow. Choose standard handling, neutral odor and Open matching. Pin both places. Check Pickup details for board status.
-3. Open Driver → All loads → Review route. Accept the tomato pickup. The trip has 200 kg free. Wait before confirming collection.
-4. From a second Farmer account post 200 kg of carrots from Madhyapur Thimi, same handling, date, market name and market pin. The driver can now select **Review updated trip** and **Update trip**. The original stop stays booked. Both farmers see the revised stop order and arrival estimates. Admin sees one active trip.
-5. Post another 100 kg. It stays pending for another vehicle. Confirm pickups in sequence and then delivery. Check both farmers and Admin for Delivered.
+3. Open Driver → All loads → View pickup → Review route. Accept the tomato pickup. The trip has 200 kg free. Wait before starting.
+4. From a second Farmer account post 200 kg of carrots from Madhyapur Thimi, same handling, date, market name and market pin. The driver can now select **Review updated trip** and **Update trip**. The original stop stays booked. Both farmers see the revised stop order. Arrival estimates appear after departure. Admin sees one active trip.
+5. Post another 100 kg. It stays pending for another vehicle. On the trip day, select **Start ride** during the shift. Confirm arrival and loaded kg at each stop, then delivery. Check both farmers and Admin for Delivered.
 
 If both loads exist before the first review, ATPRO can combine them in one acceptance. Each farmer using **Choose driver** must invite that vehicle. [Direct requests](BOOKING.md) are exclusive until resolved or the pickup window closes. A separate short invitation under More options lasts up to 30 minutes and preserves open matching.
 
@@ -41,7 +44,7 @@ If both loads exist before the first review, ATPRO can combine them in one accep
 
 ### 1. Listing and eligibility
 
-The server derives the farmer from the session. A new mobile form defaults to Open matching and explains this before posting. Choosing a driver restricts booking to the invited vehicle. Missing permission on old records defaults to Invite only. Public listings show place names. Only the addressed driver sees the requesting farmer’s name in a direct invitation. Exact pickup pins stay off the board. After booking, the assigned driver receives the pickup details. Admin sees all statuses.
+The server derives the farmer from the session. A new mobile form defaults to **Review offers**. A driver can offer pickup and the farmer can approve or decline. **Open matching** explicitly allows a driver to confirm a reviewed route. Choosing a driver restricts booking to the invited vehicle. Missing permission on old records defaults to Invite only. Public listings show place names. Only the addressed driver sees the requesting farmer’s name in a direct invitation. Exact pickup pins stay off the board. After booking, the assigned driver receives the pickup details. Admin sees all statuses.
 
 The matching code checks vehicle ownership and registration, the Nepal date, available shift, remaining payload, body type, handling, odor and any existing trip. Chilled loads require refrigeration. Fragile produce requires a covered or refrigerated body. Loads must share the same handling class. A strong-odor load cannot travel with an odor-sensitive one. Farmers choose these properties.
 
@@ -80,7 +83,7 @@ In the two-stop example the best order was Banepa → Bhaktapur → Madhyapur Th
 
 A plan expires within five minutes, sooner if a selected invitation, pickup window or shift ends. Plans are in memory and expire on server restart. Acceptance checks the session, vehicle, selected request revisions, invitations, prior bookings, shift, elapsed time and route constraints again in one serialized store transaction. Two drivers may review one load. The first successful acceptance wins. Others must refresh.
 
-A truck with capacity left can add compatible requests to the same trip before collection. The driver explicitly approves the new order. Once the first pickup is confirmed, the trip is closed to further changes. Until then the planner assumes the driver is still at the saved start. Drivers must confirm each stop in sequence before delivery. The API updates the trip and all assigned requests together. Use a single API process with this local JSON store.
+A truck with capacity left can add compatible bookings before departure. With driver proposals the farmer confirms the individual booking. **Start ride** locks the set of stops, recomputes the route from GPS or the saved start and sends each farmer an ETA. Drivers must confirm each stop in sequence before delivery. The API updates the trip and all assigned requests together. Use a single API process with this local JSON store.
 
 ## Code and verification
 

@@ -1,4 +1,5 @@
 import React from 'react';
+import { AlertListener, EventsScreen } from '../src/components/Alerts';
 import { AppShell } from '../src/AppShell';
 import { Page, Link } from '../src/components/ui';
 import { useNav, type Screen } from '../src/navigation';
@@ -24,10 +25,19 @@ function entry(page: Screen) {
   return <HomeScreen />;
 }
 function workspace(page: Screen) {
+  if (page.name === 'events') return <EventsScreen />;
   if (page.name === 'form') return <CreateRequestScreen existing={page.existing} />;
   if (page.name === 'detail') return <RequestDetailScreen id={page.id} />;
   return <FarmerDashboardScreen />;
 }
 export default function FarmerApp() {
-  return <AppShell app="farmer" welcomeColor="#DDEEE2" entry={entry} workspace={workspace} />;
+  return (
+    <AppShell
+      listener={<AlertListener />}
+      app="farmer"
+      welcomeColor="#DDEEE2"
+      entry={entry}
+      workspace={workspace}
+    />
+  );
 }

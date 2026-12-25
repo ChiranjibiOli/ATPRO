@@ -14,7 +14,7 @@ const rows = (db.requests ?? []).map((r) => {
   if (r.status !== 'pending') board = 'Off board · ' + r.status;
   else if (!openPickup(r, now)) board = 'Closed · edit pickup time or deadline';
   else if (!r.pickupCoordinates || !r.marketCoordinates) board = 'Visible · add both pins for booking';
-  else board = r.openMatching ? 'Visible · open matching' : 'Visible · invite only';
+  else board = r.openMatching ? 'Visible · open matching' : r.allowProposals?'Visible · review offers':'Visible · invite only';
   return {
     produce: r.productName,
     kg: r.quantityKg,

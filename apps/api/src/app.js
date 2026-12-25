@@ -1,6 +1,10 @@
-import { directRequest, activeDirect, notifyDriver, sendPush, setDevice } from './direct.js';
+import {verified,createVerification,configured,smsProvider} from './verification.js';
+import {createOperations} from './operations.js';
+import {capMatrix,speedCap,expiredBooking,releaseExpired} from './ride.js';
+import {visibleBids} from './proposals.js';
+import { directRequest, withdrawDirect, activeDirect, notifyDriver, sendPush, setDevice } from './direct.js';
 import { createTracking } from './tracking.js';
-import { board, createPlanner, offerView, tripsFor } from './dispatch.js';
+import { board, farmerPickups, createPlanner, offerView, tripsFor } from './dispatch.js';
 import { transitionTrip } from './trip-lifecycle.js';
 import { createServer } from 'node:http';
 import { validateVehicle, createVehicle } from './vehicles.js';
@@ -43,15 +47,23 @@ function createLimiter({ limit = 12, windowMs = 60_000 } = {}) {
 }
 const badCredentials = { error: 'Invalid email or password.' };
 export function createApp({
-  store,
+  store: storage,
+  sms = smsProvider,
+  strict = process.env.ATPRO_VERIFICATION_MODE ? process.env.ATPRO_VERIFICATION_MODE!=='demo' : configured(),
   now = () => Date.now(),
   limiter = createLimiter(),
   matrixProvider = createRoadProvider(),
   pushProvider = sendPush,
   routeLine = createRoadProvider({ provider: roadShape }),
 }) {
+  const mark=db=>Object.defineProperty(db,'strictVerification',{value:strict,enumerable:false,configurable:true});
+  const store={read:async()=>mark(await storage.read()),transaction:fn=>storage.transaction(db=>fn(mark(db)))};
+  const identity=createVerification({store,now,sms,limiter,strict});
+  const roads=matrixProvider;
+  matrixProvider=async points=>capMatrix(await roads(points),speedCap());
   const planner = createPlanner(matrixProvider);
   const tracking = createTracking();
+  const ops=createOperations({store,now,planner,matrixProvider,tracking,pushProvider,limiter});
   const alertDriver = (id) =>
     void notifyDriver(store, id, now(), pushProvider).catch(() =>
       console.warn('Push unavailable. Request saved in driver inbox.'),
@@ -60,7 +72,18 @@ export function createApp({
     try {
       const path = new URL(req.url ?? '/', 'http://localhost').pathname;
       if (path === '/api/health' && req.method === 'GET') return respond(res, 200, { status: 'ok' });
-      const direct = /^\/api\/farmer\/requests\/([0-9a-f-]{36})\/direct$/.exec(path);
+      const identityResult=await identity(req,path,bodyJson);
+      if(identityResult){const {status,...payload}=identityResult;return respond(res,status,payload);}
+      if(strict&&req.method!=='GET'&&path.startsWith('/api/farmer/')&&!path.endsWith('/cancel')&&!path.endsWith('/withdraw')&&!path.endsWith('/decline')){
+        const data=await store.read();
+        const digest=tokenDigest((req.headers.authorization??'').replace(/^Bearer /,''));
+        const session=data.sessions.find(s=>s.tokenHash===digest&&Date.parse(s.expiresAt)>now());
+        const actor=data.users.find(u=>u.id===session?.userId);
+        if(actor?.role==='farmer'&&!verified(actor))return respond(res,403,{error:'Verify your phone and account in Profile first.'});
+      }
+      const operation=await ops.handle(req,path,bodyJson);
+      if(operation){const {status,...payload}=operation;return respond(res,status,payload);}
+      const direct = /^\/api\/farmer\/requests\/([0-9a-f-]{36})\/direct(\/withdraw)?$/.exec(path);
       const share = /^\/api\/driver\/trips\/([0-9a-f-]{36})\/location$/.exec(path);
       const shape = /^\/api\/driver\/trips\/([0-9a-f-]{36})\/shape$/.exec(path);
       const device = path === '/api/driver/notifications';
@@ -87,6 +110,10 @@ export function createApp({
             return { value: { status: 429, error: 'Try again in one minute.' } };
           if (device) {
             const value = setDevice(data, session, input?.token);
+            return { write: value.status === 200, value };
+          }
+          if (direct[2]) {
+            const value = withdrawDirect(data, user.id, direct[1], input, now());
             return { write: value.status === 200, value };
           }
           const value = directRequest(data, user.id, direct[1], input, now());
@@ -132,11 +159,13 @@ export function createApp({
         if (!user || !ok || (data.role !== undefined && data.role !== user.role)) return respond(res, 401, badCredentials);
         const token = newToken();
         const expiresAt = new Date(now() + 8 * 60 * 60 * 1000).toISOString();
-        await store.transaction(db2 => {
+        const signedIn=await store.transaction(db2 => {
+          if(!db2.users.some(u=>u.id===user.id&&u.passwordHash===user.passwordHash))return {value:false};
           db2.sessions = db2.sessions.filter(s => Date.parse(s.expiresAt) > now());
           db2.sessions.push({ tokenHash: tokenDigest(token), userId: user.id, expiresAt, createdAt: new Date(now()).toISOString() });
-          return { write: true };
+          return { write: true,value:true };
         });
+        if(!signedIn)return respond(res,401,badCredentials);
         return respond(res, 200, { token, expiresAt, user: publicUser(user) });
       }
       if ((path === '/api/auth/me' && req.method === 'GET') || (path === '/api/auth/logout' && req.method === 'POST')) {
@@ -189,8 +218,7 @@ export function createApp({
         if (!user) return respond(res, 401, { error: 'Session expired.' });
         if (user.role !== 'farmer') return respond(res, 403, { error: 'Farmer access required.' });
         if (req.method === 'GET') {
-          const requests = (db.requests ?? []).filter(r => r.farmerId === user.id)
-            .sort((a,b) => b.createdAt.localeCompare(a.createdAt));
+          const requests = farmerPickups(db, user.id, now());
           return respond(res, 200, { requests });
         }
         const data = await bodyJson(req);
@@ -313,12 +341,13 @@ export function createApp({
         if ((review || boardReview) && !limiter('route-review:'+user.id)) return respond(res,429,{error:'Try again in one minute.'});
         const outcome = (review || boardReview) ? await planner.review(db,user.id,review?.[1],now(),
           boardReview && {requestId:boardReview[1],vehicleId:boardReview[2]}) :
-          await store.transaction(data => {
+          await ops.commit(data => {
             const driver = currentUser(data);
             if (driver?.id !== user.id || driver.role !== 'driver')
-              return {value:{status:401,error:'Session expired.'}};
+              return {status:401,error:'Session expired.'};
             const result = planner.accept(data,driver.id,confirm[1],now());
-            return {write:result.status===200,value:result};
+            if(result.trip)ops.notifyTrip(data,result.trip.id,'Booking confirmed');
+            return result;
           });
         const {status,...payload} = outcome;
         return respond(res,status,payload);
@@ -328,13 +357,16 @@ export function createApp({
       if (req.method === 'POST' && (pickupParts || deliveryParts)) {
         const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? '')?.[1];
         if (!token) return respond(res,401,{error:'Authentication required.'});
-        const result = await store.transaction(data => {
-          const session=(data.sessions??[]).find(s=>s.tokenHash===tokenDigest(token)&&Date.parse(s.expiresAt)>now());
-          const user=session&&(data.users??[]).find(u=>u.id===session.userId);
-          if(!user)return {value:{status:401,error:'Session expired.'}};
-          if(user.role!=='driver')return {value:{status:403,error:'Driver access required.'}};
-          const outcome=transitionTrip(data,(pickupParts||deliveryParts)[1],user.id,pickupParts?pickupParts[2]:null,now());
-          return {write:outcome.status===200,value:outcome};
+        const input=await bodyJson(req);
+        const result=await ops.commit(data=>{
+          const session=data.sessions.find(s=>s.tokenHash===tokenDigest(token)&&Date.parse(s.expiresAt)>now());
+          const user=session&&data.users.find(u=>u.id===session.userId);
+          if(!user)return {status:401,error:'Session expired.'};
+          if(user.role!=='driver')return {status:403,error:'Driver access required.'};
+          const id=(pickupParts||deliveryParts)[1];
+          const outcome=transitionTrip(data,id,user.id,pickupParts?pickupParts[2]:null,now(),input?.actualKg);
+          if(outcome.status===200)ops.notifyTrip(data,id,pickupParts?'Loaded':'Delivered',pickupParts?.[2]);
+          return outcome;
         });
         if(deliveryParts && result.status===200)tracking.clear(deliveryParts[1]);
         const {status,...payload}=result;
@@ -370,7 +402,7 @@ export function createApp({
           const result = await store.transaction(data=>{
             const session = data.sessions.find(s=>s.tokenHash===tokenDigest(token) && Date.parse(s.expiresAt)>now());
             if (session?.userId !== user.id || !data.users.some(u=>u.id===user.id && u.role==='driver'))
-              return {value:{status:401,error:'Session expired.'}};
+              return {status:401,error:'Session expired.'};
             const result = planner.accept(data,user.id,review.plan.planId,now());
             if (result.status !== 200) return {value:result};
             const offer = data.offers.find(o=>o.id===driverDecisionParts[1]);
@@ -380,9 +412,13 @@ export function createApp({
           return respond(res,status,payload);
         }
         if(driverDecisionParts) {
-          const result=await store.transaction(data=>{
+          const result=await ops.commit(data=>{
             const outcome=transitionOffer(data,driverDecisionParts[1],user.id,driverDecisionParts[2],now());
-            return {write:outcome.status===200,value:outcome};
+            const invitation=data.offers?.find(o=>o.id===driverDecisionParts[1]);
+            const request=data.requests?.find(r=>r.id===invitation?.requestId);
+            if(outcome.status===200&&request?.revision===invitation.requestRevision)
+              ops.announce(data,request.farmerId,'Driver declined',user.name+' · '+request.productName,{screen:'detail',id:request.id});
+            return outcome;
           });
           return respond(res,result.status,result.status===200?{offer:result.offer,...(result.trip?{trip:result.trip}:{})}:{error:result.error});
         }
@@ -446,9 +482,11 @@ export function createApp({
           const progress = trip ? { location:tracking.current(trip,now()), sequence:assignment.sequence, status:assignment.status,
             driverName:db.users.find(u => u.id === trip.driverId)?.name,
             totalStops:db.tripAssignments.filter(a => a.tripId === trip.id).length,
-            estimatedAt:assignment.estimatedAt, estimatedDelivery:trip.estimatedDelivery, weightKg:trip.weightKg,
+            rideStatus:trip.status,startedAt:trip.startedAt,arrivedAt:assignment.arrivedAt,actualKg:assignment.actualKg,
+            loadedKg:trip.loadedKg,capacityKg:trip.capacityKg,share:assignment.share,cost:trip.cost,rate:trip.rate,fullLoad:trip.fullLoad,loadCost:assignment.loadCost,distanceCost:assignment.distanceCost,carriedMeters:assignment.carriedMeters,
+            estimatedAt:trip.status==='accepted'?undefined:assignment.estimatedAt, estimatedDelivery:trip.status==='accepted'?undefined:trip.estimatedDelivery, weightKg:trip.weightKg,
             distanceMeters:trip.distanceMeters, savedMeters:trip.savedMeters } : null;
-          return respond(res, 200, { request: { ...own, revision: own.revision ?? 1, onBoard:openPickup(own,now()) },offers,progress });
+          return respond(res, 200, { request: { ...own, canReschedule:!!expiredBooking(db,own,now()),revision: own.revision ?? 1, onBoard:openPickup(own,now()) },offers,progress,proposals:visibleBids(db,own,now()) });
         }
         const input = await bodyJson(req);
         if (!Number.isSafeInteger(input?.revision) || input.revision < 1)
@@ -463,6 +501,8 @@ export function createApp({
         const outcome = await store.transaction(data => {
           const current = (data.requests ?? []).find(r => r.id === detailMatch[1] && r.farmerId === user.id);
           if (!current) return { value: { status: 404, error: 'Request not found.' } };
+          const expired=req.method==='PATCH'&&expiredBooking(data,current,now());
+          if(expired&&current.revision===input.revision)releaseExpired(data,current,expired);
           if (current.status !== 'pending' || (current.revision ?? 1) !== input.revision)
             return { value: { status: 409, error: 'Request changed or is no longer pending. Reload details.' } };
           if (req.method === 'PATCH') Object.assign(current, clean);

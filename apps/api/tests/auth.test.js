@@ -40,6 +40,13 @@ test('register, reject duplicate/admin, login, session restore and logout', asyn
   assert.ok(login.body.token.length>=43);
   assert.equal(login.body.user.role,'farmer');
   assert.equal((await call('/api/auth/me','GET',undefined,login.body.token)).status,200);
+  const second=await call('/api/auth/login','POST',{email:payload.email,password:payload.password});
+  const next='long replacement password';
+  assert.equal((await call('/api/auth/password','POST',{current:'wrong',next},login.body.token)).status,400);
+  assert.equal((await call('/api/auth/password','POST',{current:payload.password,next},login.body.token)).status,200);
+  assert.equal((await call('/api/auth/me','GET',undefined,second.body.token)).status,401);
+  assert.equal((await call('/api/auth/login','POST',{email:payload.email,password:payload.password})).status,401);
+  assert.equal((await call('/api/auth/login','POST',{email:payload.email,password:next})).status,200);
   assert.equal((await call('/api/auth/logout','POST',undefined,login.body.token)).status,200);
   assert.equal((await call('/api/auth/me','GET',undefined,login.body.token)).status,401);
   const driver=await call('/api/auth/register','POST',{...payload,email:'driver@example.com',role:'driver'});

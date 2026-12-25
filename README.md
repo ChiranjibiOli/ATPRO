@@ -4,11 +4,15 @@ ATPRO has **three separate mobile apps** in one repository on `main`. Each Expo 
 
 ## Book a driver
 
+[Ride walkthrough, screenshots, cost example and verification setup](docs/RIDES.md)
+
+**Review offers** lets the farmer approve a driver's proposal. **Accept** reserves payload. **Start ride** recalculates the order, sends ETAs and opens the driver’s next stop. Use **Admin → Live** to follow active rides and **Admin → Reviews** for document checks.
+
 Choose a pickup date in AD or BS and select a driver, even if they have no shift yet. The driver can set a shift, decline, or review and accept a pooled route. On the delivery day, booked farmers can follow the driver when location sharing is on.
 
 [Booking walkthrough and phone alert setup](docs/BOOKING.md) · [Calendar](docs/screens/bs.png) · [Driver list](docs/screens/detail.png) · [Inbox](docs/screens/inbox.png) · [Route map](docs/screens/trip.png)
 
-## Screens
+## Earlier screens
 
 | [ATPRO Farmer](apps/mobile/farmer) | [ATPRO Driver](apps/mobile/driver) | [ATPRO Admin](apps/mobile/admin) |
 | --- | --- | --- |
@@ -28,6 +32,11 @@ Use Node 22.13+ and npm. Stop the old API and Expo terminals with Ctrl+C before 
 
 ```bash
 cd ~/ATPRO
+# Back up an untracked lockfile from the previous mobile install, if present.
+lock=apps/mobile/package-lock.json
+if [ -f "$lock" ] && ! git ls-files --error-unmatch "$lock" >/dev/null 2>&1; then
+  mv "$lock" "$HOME/atpro-lock-$(date +%s).json"
+fi
 git pull --ff-only origin main
 cd apps/api
 HOST=0.0.0.0 npm start
@@ -39,7 +48,7 @@ For the first admin account, run `npm run create-admin` in the API folder while 
 
 ```bash
 cd ~/ATPRO/apps/mobile
-npm install
+npm ci
 test -f .env || cp .env.example .env
 hostname -I
 nano .env
@@ -81,8 +90,8 @@ See the [step-by-step pooling demo and algorithm walkthrough](docs/DISPATCH.md) 
 
 1. In Driver, add a covered 500 kg mini truck. Set tomorrow’s shift from 08:30 to 17:00 and pin its starting place.
 2. In Farmer, post 300 kg of tomatoes with **Open matching**, a public pickup place and a market. Pin both. Open **Driver → Pickup board → All loads** and refresh. **Inbox** contains requests sent to a specific driver.
-3. Review and accept the route. Before confirming the first pickup, post 200 kg of compatible carrots from a second account. Use the same date, destination name and pin.
-4. Select **Review updated trip → Update trip**. Confirm both pickups in order and deliver. Check the new status in Farmer and Admin.
+3. Review and accept the route. Before starting the ride, post 200 kg of compatible carrots from a second account. Use the same date, destination name and pin.
+4. Select **Review updated trip → Update trip**. On the trip day, open **Trips**, start during your shift and confirm arrival and weight at both pickups before delivery. Check the new status in Farmer and Admin.
 
 If a post is missing, run `npm run check-pickups` from the API folder. The read-only report shows whether each pickup is visible, closed or booked. Older posts remain invitation-only until edited. Choose **Edit pickup → Open matching** to allow eligible drivers to book directly.
 
@@ -100,6 +109,6 @@ The test suite runs the three client modules against a temporary API. The Androi
 
 ## Development limits
 
-Use test accounts and public landmarks on the local HTTP demo. Keep the JSON data file and .env out of Git. Production deployment still needs HTTPS, a multi-user database, email verification and recovery, and a routing service sized for its traffic.
+Use test accounts and public landmarks on the local HTTP demo. The default local setup permits unverified test bookings. For verified-only operation, configure SMS and strict mode as described in the [ride guide](docs/RIDES.md). Keep the JSON data file and .env out of Git. Production deployment still needs HTTPS, a multi-user database, email verification and recovery, and a routing service sized for its traffic.
 
 Interactive maps and links use [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Farmer and Driver use Expo Location for place lookup. Road previews send pins to [OSRM](https://project-osrm.org/) for distance and duration estimates. Use the public service only for light testing. Set `ATPRO_OSRM_URL` on the server to a trusted public HTTPS OSRM origin to change providers.

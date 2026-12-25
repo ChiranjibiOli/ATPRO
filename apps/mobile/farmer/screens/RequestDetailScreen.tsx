@@ -7,6 +7,8 @@ import {
   farmerRequestMatches,
   cancelFarmerRequest,
   requestDriver,
+  withdrawDirect,
+  answerProposal,
   createFarmerOffer,
   farmerOptimizedPreview,
   farmerRoadPreview,
@@ -30,6 +32,20 @@ import {
 import { useFeed, useNav, useTask } from '../../src/navigation';
 import { MapLink } from '../../src/components/PlaceField';
 
+function DriverTerms({ driver: v }: { driver: { verified?: boolean; rate?: number; fullLoad?: number } }) {
+  return (
+    <View style={s.group}>
+      <Text style={[s.tiny, { color: v.verified ? c.green : c.rust }]}>
+        {v.verified ? 'Verified driver and vehicle' : 'Unverified driver or vehicle'}
+      </Text>
+      <Text style={s.label}>
+        {v.rate != null
+          ? 'NPR ' + v.fullLoad + ' full load · NPR ' + v.rate + '/km'
+          : 'Rates set at departure'}
+      </Text>
+    </View>
+  );
+}
 export function RequestDetailScreen({ id }: { id: string }) {
   const { go, back, token } = useNav(),
     task = useTask();
@@ -75,9 +91,47 @@ export function RequestDetailScreen({ id }: { id: string }) {
             <View style={s.card}>
               <View style={s.between}>
                 <Text style={[s.h, s.grow]}>{progress.driverName ?? 'Your driver'}</Text>
-                <Badge status={progress.status} />
+                <Badge
+                  status={
+                    progress.rideStatus === 'accepted'
+                      ? 'accepted'
+                      : progress.arrivedAt && progress.status === 'pending_pickup'
+                        ? 'arrived'
+                        : progress.status
+                  }
+                />
               </View>
-              {r.pickupCoordinates && r.marketCoordinates && progress.status !== 'delivered' ? (
+              {r.canReschedule ? (
+                <>
+                  <Note message="Pickup expired. Choose a new date and book again." />
+                  <Button label="Reschedule pickup" onPress={() => go({ name: 'form', existing: r })} />
+                </>
+              ) : progress.rideStatus === 'accepted' ? (
+                <Text style={s.body}>Waiting for departure. Your ETA appears when the driver starts.</Text>
+              ) : null}
+              {progress.arrivedAt ? <Pair label="Driver arrived" value={when(progress.arrivedAt)} /> : null}
+              {progress.actualKg != null ? (
+                <Pair label="Your weight" value={progress.actualKg + ' kg'} />
+              ) : null}
+              {progress.share != null ? (
+                <>
+                  <View style={s.line} />
+                  <Pair
+                    label={progress.rideStatus === 'completed' ? 'Your fare' : 'Estimated fare'}
+                    value={'NPR ' + progress.share.toFixed(2)}
+                  />
+                  <Pair label="Load charge" value={'NPR ' + progress.loadCost?.toFixed(2)} />
+                  <Pair
+                    label={'Distance · ' + km(progress.carriedMeters ?? 0)}
+                    value={'NPR ' + progress.distanceCost?.toFixed(2)}
+                  />
+                  <Text style={s.tiny}>
+                    NPR {progress.fullLoad} full load · NPR {progress.rate}/km · {progress.capacityKg} kg
+                    capacity
+                  </Text>
+                </>
+              ) : null}
+              {r.pickupCoordinates && r.marketCoordinates && progress.rideStatus === 'in_transit' ? (
                 <>
                   <RouteMap
                     points={[r.pickupCoordinates, r.marketCoordinates]}
@@ -87,10 +141,10 @@ export function RequestDetailScreen({ id }: { id: string }) {
                 </>
               ) : null}
               <Pair label="Pickup order" value={progress.sequence + ' of ' + progress.totalStops} />
-              {progress.estimatedAt ? (
+              {progress.estimatedAt && !progress.arrivedAt ? (
                 <Pair label="Expected pickup" value={when(progress.estimatedAt)} />
               ) : null}
-              {progress.estimatedDelivery ? (
+              {progress.estimatedDelivery && progress.rideStatus !== 'completed' ? (
                 <Pair label="At market" value={when(progress.estimatedDelivery)} />
               ) : null}
               {progress.weightKg !== undefined ? (
@@ -104,6 +158,42 @@ export function RequestDetailScreen({ id }: { id: string }) {
           <Note error message={task.error} />
           {r.status === 'pending' ? (
             <>
+              {feed.data?.proposals?.map((p) => (
+                <View key={p.id} style={s.card}>
+                  <Text style={s.kicker}>Pickup offer</Text>
+                  <Text style={s.h}>{p.driverName}</Text>
+                  <Text style={s.body}>
+                    {words(p.vehicleType)} · {words(p.bodyType)} · {p.capacityKg} kg
+                  </Text>
+                  <DriverTerms driver={p} />
+                  <Button
+                    label="Accept offer"
+                    busy={task.busy}
+                    onPress={() =>
+                      confirmAction(
+                        'Book ' + p.driverName + '?',
+                        r.productName + ' · ' + r.quantityKg + ' kg',
+                        'Book',
+                        () => task.run(() => answerProposal(token, p.id, 'accept'), feed.refresh),
+                      )
+                    }
+                  />
+                  <Button
+                    label="Decline"
+                    variant="secondary"
+                    disabled={task.busy}
+                    onPress={() =>
+                      confirmAction(
+                        'Decline offer?',
+                        p.driverName,
+                        'Decline',
+                        () => task.run(() => answerProposal(token, p.id, 'decline'), feed.refresh),
+                        true,
+                      )
+                    }
+                  />
+                </View>
+              ))}
               {r.onBoard === false ? (
                 <Note message="Pickup window closed. Edit the date to list again." />
               ) : !pins ? (
@@ -116,14 +206,41 @@ export function RequestDetailScreen({ id }: { id: string }) {
                     {pending.needsShift ? 'Waiting for a shift' : 'Waiting for acceptance'} · Until{' '}
                     {when(pending.expiresAt)} NPT
                   </Text>
-                  <Text style={s.tiny}>Editing the pickup withdraws this request.</Text>
+                  <Button
+                    label="Change driver"
+                    variant="secondary"
+                    busy={task.busy}
+                    onPress={() =>
+                      confirmAction(
+                        'Withdraw invitation?',
+                        'This keeps your pickup and lets you choose another driver.',
+                        'Withdraw',
+                        () =>
+                          task.run(
+                            () => withdrawDirect(token, id, pending.id, r.revision),
+                            () => {
+                              setQuery('');
+                              setExpanded('');
+                              void feed.refresh();
+                            },
+                          ),
+                        true,
+                      )
+                    }
+                  />
                 </View>
               ) : matches ? (
                 <>
                   <View style={s.group}>
                     <View style={s.between}>
                       <Text style={s.h}>Choose a driver</Text>
-                      <Text style={s.tiny}>{r.openMatching ? 'Open matching' : 'Direct booking'}</Text>
+                      <Text style={s.tiny}>
+                        {r.openMatching
+                          ? 'Open matching'
+                          : r.allowProposals
+                            ? 'Review offers'
+                            : 'Direct booking'}
+                      </Text>
                     </View>
                     <Text style={s.body}>
                       {displayDate(matches.group.pickupDate, 'BS')} · {when(r.pickupAt).slice(-5)} NPT
@@ -181,6 +298,7 @@ export function RequestDetailScreen({ id }: { id: string }) {
                           </Text>
                           <Text style={s.tiny}>#{v.vehicleId.slice(0, 6).toUpperCase()}</Text>
                         </View>
+                        <DriverTerms driver={v} />
                         {v.joiningTrip ? (
                           <Text style={s.body}>Shared trip · {v.remainingWeightKg} kg free</Text>
                         ) : null}

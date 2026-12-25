@@ -142,7 +142,15 @@ test('first acceptance fixes the market, keeps bookings, and reoptimizes until t
   db.requests.push(load('f', 50));
   const beforePickup = await review(p, db, 'f');
   assert.equal(beforePickup.plan.weightKg, 500);
-  assert.equal(transitionTrip(db, booked.id, 'driver', db.tripAssignments[0].requestId, now).status, 200);
+  assert.equal(transitionTrip(db, booked.id, 'driver', db.tripAssignments[0].requestId, now).status,409);
+  const {rideContext,launch,arrive}=await import('../src/ride.js');
+  const options={revision:2,rate:25,fullLoad:1500,loadMinutes:3};
+  const ctx=rideContext(db,'driver',booked.id,options,now);
+  assert.equal(launch(ctx,options,await matrix(ctx.points),now).status,200);
+  assert.equal(p.accept(db,'driver',beforePickup.plan.planId,now).status,409);
+  const firstId=db.tripAssignments.find(a=>a.sequence===1).requestId;
+  assert.equal(arrive(db,booked.id,'driver',firstId,now).status,200);
+  assert.equal(transitionTrip(db,booked.id,'driver',firstId,now).status,200);
   assert.equal(p.accept(db, 'driver', beforePickup.plan.planId, now).status, 409);
   assert.equal((await review(p, db, 'f')).status, 409);
   assert.equal(db.tripAssignments.length, 2);

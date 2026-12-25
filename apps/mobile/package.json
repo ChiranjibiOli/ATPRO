@@ -21,5 +21,13 @@
   "devDependencies": {
     "@types/react": "^19.2.0",
     "typescript": "~5.9.3"
+  },
+  "overrides": {
+    "@expo/fingerprint": {
+      "minimatch": "11.0.23"
+    },
+    "react-native-svg": {
+      "css-select": "7.0.0"
+    }
   }
 }
