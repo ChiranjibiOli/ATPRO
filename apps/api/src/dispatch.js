@@ -1,4 +1,5 @@
-import { farePreview } from './fare-preview.js';
+import {approvedVehicle,proximity} from './discovery.js';
+import { farePreview, vehiclePrice } from './fare-preview.js';
 import { verified } from './verification.js';
 import { currentBids, visibleBids } from './proposals.js';
 import { activeDirect } from './direct.js';
@@ -35,7 +36,7 @@ function listing(request) {
   };
 }
 
-export function board(db, admin, now, driverId) {
+export function board(db, admin, now, driverId, origin) {
   const rows = (db.requests ?? []).filter((r) => admin || openPickup(r, now));
   if (!admin) {
     const inbox = (db.offers ?? [])
@@ -43,7 +44,11 @@ export function board(db, admin, now, driverId) {
       .map((o) => offerView(db, o, now))
       .filter((o) => o.status === 'proposed');
     const vehicles = (db.vehicles ?? []).filter((v) => v.driverId === driverId);
-    const requests = rows.sort(priority).map((r) => ({
+    const driver=db.users.find(u=>u.id===driverId);
+    const readyForAlerts=vehicles.some(v=>approvedVehicle(db,driver,v));
+    const visible=db.strictVerification&&!readyForAlerts?[]:rows;
+    const requests = visible.sort(priority).map((r) => ({
+      ...proximity(db,driver,vehicles,r,origin),
       ...listing(r),
       farmerVerified: verified(db.users.find((u) => u.id === r.farmerId)),
       matches: vehicles.map((vehicle) => {
@@ -72,6 +77,7 @@ export function board(db, admin, now, driverId) {
     }));
     return {
       requests,
+      readyForAlerts,
       vehicleCount: vehicles.length,
       invitationCount: inbox.length,
       latestRequest: inbox.at(-1) ?? null,
@@ -191,6 +197,7 @@ export function tripsFor(db, driverId) {
             arrivedAt: a.arrivedAt,
             actualKg: a.actualKg,
             share: a.share,
+            loadCost:a.loadCost, distanceCost:a.distanceCost,
             plannedShare:a.plannedShare,
             pickedUpAt: a.pickedUpAt,
             farmerName: status === 'completed' ? undefined : names.get(request?.farmerId),
@@ -225,8 +232,8 @@ export function tripsFor(db, driverId) {
         capacityKg: t.capacityKg ?? db.vehicles?.find((v) => v.id === vehicleId)?.maximumWeightKg,
         drivingSeconds: t.drivingSeconds,
         loadedKg: t.loadedKg,
-        rate: t.rate ?? db.vehicles?.find((v) => v.id === vehicleId)?.rate,
-        fullLoad: t.fullLoad ?? db.vehicles?.find((v) => v.id === vehicleId)?.fullLoad,
+        perKg:t.perKg,
+        fullLoad:t.fullLoad,
         cost: t.cost,
         historyEdited: t.historyEdited,
         loadMinutes: t.loadMinutes,
@@ -282,7 +289,6 @@ function snapshot(ready) {
     shiftKey(ready.declaration),
     ready.vehicle.maximumWeightKg,
     ready.vehicle.bodyType,
-    ready.vehicle.rate, ready.vehicle.fullLoad,
     ready.trip?.id,
     ready.trip?.revision,
     ready.committed.map((r) => [r.id, r.revision]),
@@ -315,7 +321,7 @@ export function createPlanner(matrixProvider) {
       : (db.requests ?? [])
           .filter(
             (r) =>
-              r.id !== seed.id &&
+              r.id !== seed.id && (!boardSelection?.include || boardSelection.include.has(r.id)) &&
               openPickup(r, now) &&
               localDate(r.pickupAt) === date &&
               sameDestination(r, market) &&
@@ -359,6 +365,8 @@ export function createPlanner(matrixProvider) {
       };
     const { improved, ownRoute, separateMeters, problem } = route;
     const selected = improved.order.map((i) => group[i - 1]);
+    if(boardSelection?.include && new Set(selected.map(i=>i.request.farmerId)).size<2)
+      return {status:409,error:'No shared route fits these loads and time windows. Review a different pickup.'};
     const expires = Math.min(
       now + 300000,
       end,
@@ -369,12 +377,12 @@ export function createPlanner(matrixProvider) {
     for (const [id, p] of plans) if (p.expires <= now) plans.delete(id);
     if (plans.size >= 100) plans.delete(plans.keys().next().value);
     const planId = randomUUID();
-    const quote = farePreview(vehicle, group.map(i=>i.request), improved.order, problem.distancesMeters);
+    const quote = farePreview(vehicle, group.map(i=>i.request), improved.order);
     const plan = {
       planId,
       farmerCount: new Set(selected.map(i=>i.request.farmerId)).size,
       plannedLoadMinutes: 5,
-      fare: quote && {total:quote.total,solo:quote.solo,savings:quote.savings,rate:quote.rate,fullLoad:quote.fullLoad},
+      fare: {total:quote.total,...vehiclePrice(vehicle)},
       expiresAt: new Date(expires).toISOString(),
       marketName: market.marketName,
       startName: declaration.startAddress,
@@ -486,6 +494,7 @@ export function createPlanner(matrixProvider) {
       remainingKg: plan.remainingKg,
       stopCount: selected.length,
       plannedFare: plan.fare,
+      ...vehiclePrice(vehicle),
       plannedLoadMinutes:plan.plannedLoadMinutes,
       drivingSeconds:result.drivingSeconds,
       savedMeters: plan.savedMeters,

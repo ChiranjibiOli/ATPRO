@@ -15,6 +15,7 @@ export type Screen =
         | 'home'
         | 'register'
         | 'dashboard'
+        | 'addVehicle'
         | 'vehicle'
         | 'offers'
         | 'trips'
@@ -43,7 +44,7 @@ export type Navigation = {
   app: UserRole;
   user: AuthUser | null;
   token: string;
-  login: (data: LoginResult) => Promise<void>;
+  login: (data: LoginResult, onboarding?:boolean) => Promise<void>;
   signOut: () => Promise<void>;
   expired: () => void;
   notice: string;

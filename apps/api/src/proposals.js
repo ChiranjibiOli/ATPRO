@@ -1,3 +1,4 @@
+import { vehiclePrice, weightShare } from './fare-preview.js';
 import { verified } from './verification.js';
 import { randomUUID } from 'node:crypto';
 import { openPickup } from './requests.js';
@@ -29,12 +30,11 @@ export function visibleBids(db, r, now) {
           v.id,
         ),
         driverName: db.users.find((u) => u.id === v.driverId)?.name,
-        rate: v.rate,
-        fullLoad: v.fullLoad,
+        ...vehiclePrice(v),
         vehicleType: v.vehicleType,
         bodyType: v.bodyType,
         capacityKg: v.maximumWeightKg,
-        quote:b.quote,
+        quote: weightShare(r.quantityKg),
       },
     ];
   });

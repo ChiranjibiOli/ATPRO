@@ -1,3 +1,6 @@
+import { pendingPrices } from './fare-preview.js';
+import { publishPickup } from './discovery.js';
+import { validateCoordinates } from './geo.js';
 import { createManagement } from './management.js';
 import {verified,createVerification,configured,smsProvider} from './verification.js';
 import {createOperations} from './operations.js';
@@ -23,12 +26,12 @@ const respond = (res, status, data) => {
   res.end(JSON.stringify(data));
 };
 const maxBody = 8192;
-async function bodyJson(req) {
+async function bodyJson(req,limit=maxBody) {
   let bytes = 0;
   const chunks = [];
   for await (const chunk of req) {
     bytes += chunk.length;
-    if (bytes > maxBody) { const err = new Error('Request too large'); err.status = 413; throw err; }
+    if (bytes > limit) { const err = new Error('Request too large'); err.status = 413; throw err; }
     chunks.push(chunk);
   }
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
@@ -58,7 +61,7 @@ export function createApp({
   routeLine = createRoadProvider({ provider: roadShape }),
 }) {
   const mark=db=>Object.defineProperty(db,'strictVerification',{value:strict,enumerable:false,configurable:true});
-  const store={read:async()=>mark(await storage.read()),transaction:fn=>storage.transaction(db=>fn(mark(db)))};
+  const store={read:async()=>mark(pendingPrices(await storage.read())),transaction:fn=>storage.transaction(db=>fn(mark(pendingPrices(db))))};
   const identity=createVerification({store,now,sms,limiter,strict});
   const roads=matrixProvider;
   matrixProvider=async points=>capMatrix(await roads(points),speedCap());
@@ -229,13 +232,16 @@ export function createApp({
         const { fields, clean } = validateTransportRequest(data, now());
         if (Object.keys(fields).length) return respond(res, 400, { error: 'Check the request fields.', fields });
         const request = createRequest(clean, user.id, now());
-        const saved=await store.transaction(db2 => {
-          if(!db2.users.some(u=>u.id===user.id&&u.role==='farmer')||!db2.sessions.some(s=>s.userId===user.id&&s.tokenHash===tokenDigest(token)&&Date.parse(s.expiresAt)>now()))return {value:false};
-          db2.requests ??= [];
-          db2.requests.push(request);
-          return { write: true,value:true };
+        const result=await ops.commit(data=>{
+          const farmer=data.users.find(u=>u.id===user.id&&u.role==='farmer');
+          if(!farmer||!data.sessions.some(s=>s.userId===user.id&&s.tokenHash===tokenDigest(token)&&Date.parse(s.expiresAt)>now()))
+            return {status:401,error:'Session expired.'};
+          if(strict&&!verified(farmer))return {status:403,error:'Verify your account first.'};
+          (data.requests??=[]).push(request);
+          publishPickup(data,request,now(),ops.announce);
+          return {status:201,request};
         });
-        return saved?respond(res,201,{request}):respond(res,401,{error:'Session expired.'});
+        return respond(res,result.status,result.error?{error:result.error}:{request});
       }
       const matchParts = path.split('/');
       const matchRoute = matchParts.length === 6 &&
@@ -320,12 +326,13 @@ export function createApp({
         }
       }
       const review = /^\/api\/driver\/offers\/([0-9a-f-]{36})\/route$/.exec(path);
+      const nearby=path==='/api/driver/requests/nearby';
       const boardReview = /^\/api\/driver\/requests\/([0-9a-f-]{36})\/vehicles\/([0-9a-f-]{36})\/route$/.exec(path);
       const confirm = /^\/api\/driver\/plans\/([0-9a-f-]{36})\/accept$/.exec(path);
       const trips = /^\/api\/driver\/trips(?:\/([0-9a-f-]{36}))?$/.exec(path);
       const admin = path === '/api/admin/requests';
       if ((req.method === 'GET' && (admin || path === '/api/driver/requests' || trips)) ||
-          (req.method === 'POST' && (review || boardReview || confirm))) {
+          (req.method === 'POST' && (review || boardReview || confirm || nearby))) {
         const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? '')?.[1];
         if (!token) return respond(res,401,{error:'Authentication required.'});
         const currentUser = data => {
@@ -342,10 +349,18 @@ export function createApp({
           const trip = list.find(t => t.id === trips[1]);
           return trip ? respond(res,200,{trip}) : respond(res,404,{error:'Trip not found.'});
         }
+        if(nearby){
+          const origin=validateCoordinates((await bodyJson(req))?.origin);
+          if(!origin.valid)return respond(res,400,{error:'Select a valid location.'});
+          return respond(res,200,board(db,false,now(),user.id,origin.point));
+        }
         if (!review && !boardReview && !confirm) return respond(res,200,board(db,admin,now(),user.id));
         if ((review || boardReview) && !limiter('route-review:'+user.id)) return respond(res,429,{error:'Try again in one minute.'});
+        const selection = boardReview ? (await bodyJson(req))?.include : undefined;
+        if(selection!==undefined&&(!Array.isArray(selection)||selection.length>100||!selection.includes(boardReview[1])||
+          selection.some(id=>typeof id!=='string'||id.length!==36)))return respond(res,400,{error:'Check the selected pickups.'});
         const outcome = (review || boardReview) ? await planner.review(db,user.id,review?.[1],now(),
-          boardReview && {requestId:boardReview[1],vehicleId:boardReview[2]}) :
+          boardReview && {requestId:boardReview[1],vehicleId:boardReview[2],include:selection&&new Set(selection)}) :
           await ops.commit(data => {
             const driver = currentUser(data);
             if (driver?.id !== user.id || driver.role !== 'driver')
@@ -488,7 +503,7 @@ export function createApp({
             driverName:db.users.find(u => u.id === trip.driverId)?.name,
             totalStops:db.tripAssignments.filter(a => a.tripId === trip.id).length,
             rideStatus:trip.status,plannedShare:trip.status==='accepted'?assignment.plannedShare:undefined,needsReplan:trip.needsReplan,startedAt:trip.startedAt,arrivedAt:assignment.arrivedAt,actualKg:assignment.actualKg,
-            loadedKg:trip.loadedKg,capacityKg:trip.capacityKg,share:assignment.share,cost:trip.cost,rate:trip.rate,fullLoad:trip.fullLoad,loadCost:assignment.loadCost,distanceCost:assignment.distanceCost,carriedMeters:assignment.carriedMeters,
+            loadedKg:trip.loadedKg,capacityKg:trip.capacityKg,share:assignment.share,cost:trip.cost,perKg:trip.perKg,fullLoad:trip.fullLoad,loadCost:assignment.loadCost,distanceCost:assignment.distanceCost,carriedMeters:assignment.carriedMeters,
             estimatedAt:trip.status==='accepted'?undefined:assignment.estimatedAt, estimatedDelivery:trip.status==='accepted'?undefined:trip.estimatedDelivery, weightKg:trip.weightKg,
             distanceMeters:trip.distanceMeters, savedMeters:trip.savedMeters } : (own.historyReceipt??null);
           return respond(res, 200, { request: { ...own, canReschedule:!!expiredBooking(db,own,now()),canCancel:own.status==='pending'||!!unstartedBooking(db,own),revision: own.revision ?? 1, onBoard:openPickup(own,now()) },offers,progress,proposals:visibleBids(db,own,now()) });
@@ -546,6 +561,7 @@ export function createApp({
           }
           current.revision = (current.revision ?? 1) + 1;
           current.updatedAt = stamp;
+          if(req.method==='PATCH'||current.status==='cancelled')publishPickup(data,current,now(),ops.announce);
           return { status:200,request:current };
         });
         return outcome.status === 200 ? respond(res, 200, { request: outcome.request })

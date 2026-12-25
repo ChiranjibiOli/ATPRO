@@ -32,8 +32,6 @@ export const registerVehicle = (
     bodyType: Vehicle['bodyType'];
     maximumWeightKg: number;
     maximumVolumeM3?: number;
-    rate?: number;
-    fullLoad?: number;
   },
 ) => apiRequest<{ vehicle: Vehicle }>('/api/driver/vehicles', 'POST', body, token);
 
@@ -117,10 +115,10 @@ export const confirmStop = (token: string, id: string, requestId?: string, actua
     { actualKg },
     token,
   );
-export const requestBoard = (token: string) =>
-  apiRequest<Board>('/api/driver/requests', 'GET', undefined, token);
+export const requestBoard = (token: string,origin?:Coordinates) =>
+  origin?apiRequest<Board>('/api/driver/requests/nearby','POST',{origin},token):apiRequest<Board>('/api/driver/requests', 'GET', undefined, token);
 
-export const reviewPickup = (token: string, requestId: string, vehicleId: string) =>
+export const reviewPickup = (token: string, requestId: string, vehicleId: string,include?:string[]) =>
   apiRequest<{ plan: Plan }>(
     '/api/driver/requests/' +
       encodeURIComponent(requestId) +
@@ -128,7 +126,7 @@ export const reviewPickup = (token: string, requestId: string, vehicleId: string
       encodeURIComponent(vehicleId) +
       '/route',
     'POST',
-    {},
+    {include},
     token,
   );
 
@@ -159,7 +157,7 @@ export const proposePickup = (token: string, id: string, vehicleId: string, revi
 export const startRide = (
   token: string,
   id: string,
-  body: { revision: number; rate: number; fullLoad: number; loadMinutes: number; point?: Coordinates },
+  body: { revision: number; loadMinutes: number; point?: Coordinates },
 ) =>
   apiRequest<{ tripId: string }>(
     '/api/driver/trips/' + encodeURIComponent(id) + '/start',
@@ -176,10 +174,3 @@ export const arriveAt = (token: string, id: string, requestId: string) =>
   );
 export const ownTrip = (token: string, id: string) =>
   apiRequest<{ trip: Trip }>('/api/driver/trips/' + encodeURIComponent(id), 'GET', undefined, token);
-export const publishPrices = (token: string, id: string, fullLoad: number, rate: number) =>
-  apiRequest<{ vehicle: Vehicle }>(
-    '/api/driver/vehicles/' + encodeURIComponent(id) + '/prices',
-    'POST',
-    { fullLoad, rate },
-    token,
-  );

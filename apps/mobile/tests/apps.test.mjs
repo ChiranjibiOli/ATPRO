@@ -136,7 +136,7 @@ test('three app clients share requests and delivery state while keeping sessions
   const { trip } = await driver.acceptRoute(d, plan.planId);
   assert.equal((await farmer.farmerRequestDetail(f, request.id)).request.status, 'assigned');
   assert.equal((await admin.requestBoard(a)).summary.activeTrips, 1);
-  await driver.startRide(d, trip.id, { revision: 1, fullLoad: 1000, rate: 30, loadMinutes: 5 });
+  await driver.startRide(d, trip.id, { revision: 1, loadMinutes: 5 });
   await driver.arriveAt(d, trip.id, request.id);
   await driver.confirmStop(d, trip.id, request.id);
   assert.equal((await admin.requestBoard(a)).requests[0].status, 'in_transit');
@@ -246,8 +246,6 @@ test('board booking and later re-optimization update both farmers and admin with
   }
   await driver.startRide(d, trip.id, {
     revision: trips[0].revision,
-    fullLoad: 1000,
-    rate: 30,
     loadMinutes: 5,
   });
   for (const stop of (await driver.ownTrip(d, trip.id)).trip.stops) {

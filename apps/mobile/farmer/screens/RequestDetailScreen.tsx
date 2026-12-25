@@ -1,6 +1,7 @@
+import {Truck} from 'lucide-react-native';
 import React, { useState } from 'react';
 import { Text, View } from 'react-native';
-import {FareShareDetails} from '../../src/components/Fare';
+import {FareShareDetails,WeightPrice,npr} from '../../src/components/Fare';
 import { RouteMap } from '../../src/components/RouteMap';
 import { displayDate } from '../../src/domain/calendar';
 import {
@@ -33,16 +34,14 @@ import {
 import { useFeed, useNav, useTask } from '../../src/navigation';
 import { MapLink } from '../../src/components/PlaceField';
 
-function DriverTerms({ driver: v }: { driver: { verified?: boolean; rate?: number; fullLoad?: number } }) {
+function DriverTerms({ driver: v }: { driver: { verified?: boolean; perKg?: number; fullLoad?: number } }) {
   return (
     <View style={s.group}>
-      <Text style={[s.tiny, { color: v.verified ? c.green : c.rust }]}>
+      <View style={s.row}>{v.verified?<Truck size={17} color={c.green}/>:null}<Text style={[s.tiny, { color: v.verified ? c.green : c.rust }]}>
         {v.verified ? 'Verified driver and vehicle' : 'Unverified driver or vehicle'}
-      </Text>
+      </Text></View>
       <Text style={s.label}>
-        {v.rate != null
-          ? 'NPR ' + v.fullLoad + ' full load · NPR ' + v.rate + '/km'
-          : 'Rates set at departure'}
+        NPR {v.perKg??10}/kg
       </Text>
     </View>
   );
@@ -87,6 +86,7 @@ export function RequestDetailScreen({ id }: { id: string }) {
       {r ? (
         <>
           <LoadCard displayStatus={r.status==='assigned'&&progress?.rideStatus==='in_transit'?'on the way':r.status} item={{ ...r, pickupName: r.pickupAddress }} />
+          {r.status==='pending'?<WeightPrice kg={r.quantityKg}/>:null}
           {r.archivedAt?<Note message="Removed from your history."/>:null}
 
           {progress ? (
@@ -116,22 +116,15 @@ export function RequestDetailScreen({ id }: { id: string }) {
                 <Pair label="Your weight" value={progress.actualKg + ' kg'} />
               ) : null}
               {progress.plannedShare?<FareShareDetails fare={progress.plannedShare} label="Estimated fare before departure"/>:null}
-              {progress.needsReplan?<Note message="The driver will recalculate the route and fare before starting."/>:null}
+              {progress.needsReplan?<Note message="The driver will recalculate the route before starting."/>:null}
               {progress.share != null ? (
                 <>
                   <View style={s.line} />
                   <Pair
                     label={progress.rideStatus === 'completed' ? 'Your fare' : 'Estimated fare'}
-                    value={'NPR ' + progress.share.toFixed(2)}
+                    value={npr(progress.share)}
                   />
-                  <Pair label="Load charge" value={'NPR ' + progress.loadCost?.toFixed(2)} />
-                  <Pair
-                    label={'Distance · ' + km(progress.carriedMeters ?? 0)}
-                    value={'NPR ' + progress.distanceCost?.toFixed(2)}
-                  />
-                  {progress.fullLoad!=null&&progress.rate!=null&&progress.capacityKg!=null?<Text style={s.tiny}>
-                    NPR {progress.fullLoad} full load · NPR {progress.rate}/km · {progress.capacityKg} kg capacity
-                  </Text>:null}
+                  {progress.perKg!=null?<Pair label="Rate" value={'NPR '+progress.perKg+'/kg'}/>:<Text style={s.tiny}>Earlier fare agreement</Text>}
                 </>
               ) : null}
               {r.pickupCoordinates && r.marketCoordinates && progress.rideStatus === 'in_transit' ? (

@@ -1,3 +1,4 @@
+import { vehiclePrice, weightShare } from './fare-preview.js';
 import { tokenDigest, publicUser } from './auth.js';
 import { releaseExpired } from './ride.js';
 import { verified } from './verification.js';
@@ -99,10 +100,7 @@ function accountDetails(db, u, now) {
           'Driver arrived': dateTime(a?.arrivedAt),
           Loaded: dateTime(a?.pickedUpAt),
           Delivered: dateTime(a?.deliveredAt),
-          'Load charge': money(a?.loadCost ?? a?.plannedShare?.loadCost ?? r.historyReceipt?.loadCost),
-          'Road charge': money(
-            a?.distanceCost ?? a?.plannedShare?.distanceCost ?? r.historyReceipt?.distanceCost,
-          ),
+          'Rate per kg': money(t?.perKg ?? a?.plannedShare?.perKg ?? r.historyReceipt?.perKg),
           Fare: money(a?.share ?? a?.plannedShare?.share ?? r.historyReceipt?.share),
           'Actual loaded weight': kg(a?.actualKg ?? r.historyReceipt?.actualKg),
           Created: dateTime(r.createdAt),
@@ -169,8 +167,8 @@ function accountDetails(db, u, now) {
           Body: pretty(v.bodyType),
           Payload: kg(v.maximumWeightKg),
           Volume: v.maximumVolumeM3 == null ? undefined : v.maximumVolumeM3 + ' m³',
-          'Rate per km': money(v.rate),
-          'Full load price': money(v.fullLoad),
+          'Rate per kg': money(vehiclePrice(v).perKg),
+          'Full load price': money(vehiclePrice(v).fullLoad),
           Registered: dateTime(v.createdAt),
         },
         !ownTrips(db, u.id).some((t) => t.vehicleId === v.id && active(t)),
@@ -228,7 +226,9 @@ function accountDetails(db, u, now) {
             Farmer: name(db, r?.farmerId),
             Driver: name(db, o.driverId),
             Vehicle: plate(db, o.vehicleId),
-            'Estimated fare': money(o.quote?.share),
+            'Estimated fare': money(
+              o.status === 'pending' && r ? weightShare(r.quantityKg).share : o.quote?.share,
+            ),
             Created: dateTime(o.createdAt),
           },
           true,
@@ -265,7 +265,7 @@ function retainReceipt(r, a, t) {
     loadCost: a.loadCost,
     distanceCost: a.distanceCost,
     carriedMeters: a.carriedMeters,
-    rate: t.rate,
+    perKg: t.perKg,
     fullLoad: t.fullLoad,
     capacityKg: t.capacityKg,
     weightKg: t.weightKg,
@@ -467,6 +467,7 @@ export function createManagement({ store, now, strict, ops, tracking }) {
           purgeOffers(data, (o) => o.vehicleId === id);
           remove(data, 'availability', (a) => a.vehicleId === id);
           remove(data, 'vehicles', (x) => x.id === id);
+          if (u.review?.photos) delete u.review.photos[id];
           if (u.review?.vehicleIds) u.review.vehicleIds = u.review.vehicleIds.filter((x) => x !== id);
         } else if (kind === 'schedules') {
           const a = rows(data, 'availability').find((x) => scheduleId(x) === id && x.driverId === u.id);

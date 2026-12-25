@@ -10,6 +10,7 @@ const registerAlerts = (token: string, device: string | null) =>
   apiRequest<{ enabled: boolean }>('/api/auth/notifications', 'POST', { token: device }, token);
 type Event = { id: string; title: string; body: string; at: string; data: Record<string, unknown> };
 function destination(data: Record<string, unknown>, app: string): Screen {
+  if(app==='driver'&&data.screen==='pickup'&&typeof data.id==='string')return {name:'pickup',id:data.id};
   if (app === 'driver' && data.screen === 'invitation' && typeof data.id === 'string')
     return { name: 'invitation', id: data.id };
   if (app === 'farmer' && data.screen === 'detail' && typeof data.id === 'string')

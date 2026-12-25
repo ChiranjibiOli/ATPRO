@@ -1,3 +1,4 @@
+import { vehiclePrice } from './fare-preview.js';
 import { verified } from './verification.js';
 import { randomUUID } from 'node:crypto';
 import { validateCoordinates } from './geo.js';
@@ -25,8 +26,7 @@ export function directoryEntry(db, request, vehicle, now) {
     reasons,
     shift: canRequest && declaration ? { from: declaration.startTime, until: declaration.endTime } : null,
     vehicleId: vehicle.id,
-    fullLoad: vehicle.fullLoad,
-    rate: vehicle.rate,
+    ...vehiclePrice(vehicle),
     vehicleType: vehicle.vehicleType,
     bodyType: vehicle.bodyType,
     maximumWeightKg: vehicle.maximumWeightKg,

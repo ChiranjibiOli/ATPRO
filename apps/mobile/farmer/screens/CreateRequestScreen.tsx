@@ -5,6 +5,7 @@ import { createFarmerRequest, updateFarmerRequest, type RequestInput, type Trans
 import { dateAhead, nepal, type Place } from '../../src/domain/forms';
 import { Button, Choices, confirmAction, Field, Note, Page, s } from '../../src/components/ui';
 import { DateField, TimeField } from '../../src/components/Schedule';
+import {WeightPrice} from '../../src/components/Fare';
 import { PlaceField } from '../../src/components/PlaceField';
 import { useNav, useTask } from '../../src/navigation';
 
@@ -111,6 +112,7 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
         placeholder="e.g. 150"
         error={errors.quantityKg}
       />
+      <WeightPrice kg={Number(kg)}/>
       <Choices
         label="Handling"
         choices={['standard', 'fragile', 'chilled'] as const}
@@ -140,9 +142,9 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
       />
       <Text style={s.tiny}>
         {mode === 'open_matching'
-          ? 'Eligible drivers can book.'
+          ? 'Drivers can combine your pickup with others going to this market.'
           : mode === 'review_offers'
-            ? 'Drivers offer pickup. You decide.'
+            ? 'Approve a driver’s offer before they can add your pickup to a trip.'
             : 'Choose a driver after saving.'}
       </Text>
       <Text style={s.h}>Route</Text>

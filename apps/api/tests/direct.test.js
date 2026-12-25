@@ -229,14 +229,14 @@ test('an offline driver receives a dated request, sets a shift and manually book
   }
   const loaded = (await api('Hari', path)).trip;
   assert.equal(loaded.loadedKg, 500);
-  assert.equal(loaded.cost, 1060);
+  assert.equal(loaded.cost, 5000);
   assert.equal(
     loaded.stops.reduce((s, a) => s + a.share, 0),
-    1060,
+    5000,
   );
   assert.equal(
     loaded.stops[0].share,
-    loaded.stops[0].weightKg * 2 + 30 + (30 * loaded.stops[0].weightKg) / 500,
+    loaded.stops[0].weightKg * 10,
   );
   await api('Hari', path + '/deliver', 200, {});
   assert.equal((await api('Sita', url)).progress.location, null);
@@ -351,10 +351,10 @@ test('only the owner can accept a driver proposal, booking exactly the chosen lo
     point: point(27.601),
   });
   const a = base + '/pickups/' + request.id;
-  assert.equal((await api('Sita', url)).progress.share, 320);
+  assert.equal((await api('Sita', url)).progress.share, 3000);
   await api('Hari', a + '/arrive', 200, {});
   await api('Hari', a + '/confirm', 200, { actualKg: 290 });
-  assert.equal((await api('Sita', url)).progress.share, 310);
+  assert.equal((await api('Sita', url)).progress.share, 2900);
   assert.equal((await api('Hari', base)).trip.loadedKg, 290);
 });
 test('a declined proposal cannot be accepted and a changed post voids old offers', async (t) => {
@@ -467,18 +467,15 @@ test('test mode allows bookings without granting a verified badge for paperwork 
   );
 });
 
-test('existing vehicles publish prices once and cannot substitute another rate at departure', async (t) => {
+test('the server prices each kg and ignores old and substituted driver prices', async (t) => {
   const { api, url, vehicleId, request, advance } = await fixture(t);
   const path = 'driver/vehicles/' + vehicleId;
   const prices = { rate: 42.75, fullLoad: 975.5 };
-  await api('Maya', path + '/prices', 404, prices);
-  await api('Hari', path + '/prices', 400, { ...prices, rate: -1 });
-  await api('Hari', path + '/prices', 200, prices);
-  await api('Hari', path + '/prices', 409, { ...prices, rate: 99 });
-  assert.equal(
-    (await api('Sita', url + '/matches')).candidates.find((v) => v.vehicleId === vehicleId).rate,
-    prices.rate,
-  );
+  await api('Hari', path + '/prices', 404, prices);
+  const entry=(await api('Sita',url+'/matches')).candidates.find(v=>v.vehicleId===vehicleId);
+  assert.equal(entry.perKg,10);
+  assert.equal(entry.fullLoad,5000);
+  assert.equal(entry.rate,undefined);
   await api('Hari', path + '/availability', 200, shift);
   const { plan } = await api(
     'Hari',
@@ -489,20 +486,18 @@ test('existing vehicles publish prices once and cannot substitute another rate a
   const { trip } = await api('Hari', 'driver/plans/' + plan.planId + '/accept', 200, {});
   advance(3600000);
   const start = 'driver/trips/' + trip.id + '/start';
-  await api('Hari', start, 409, { revision: 1, ...prices, rate: 99, loadMinutes: 5 });
-  await api('Hari', start, 200, { revision: 1, ...prices, loadMinutes: 5 });
-  assert.equal((await api('Sita', url)).progress.share, 628.05);
+  await api('Hari', start, 200, {revision:1,...prices,perKg:42,loadMinutes:5});
+  assert.equal((await api('Sita',url)).progress.share,3000);
 });
 
 test('pooling quotes, cancellation and history stay consistent across accounts and restarts', async (t) => {
   const {api,store,url,vehicleId,request,advance,restart}=await fixture(t);
   const vehicle='driver/vehicles/'+vehicleId;
-  await api('Hari',vehicle+'/prices',200,{rate:30,fullLoad:1000});
   await api('Hari',vehicle+'/availability',200,shift);
   const route=id=>'driver/requests/'+id+'/vehicles/'+vehicleId+'/route';
   const accept=p=>api('Hari','driver/plans/'+p.planId+'/accept',200,{});
   const first=(await api('Hari',route(request.id),200,{})).plan;
-  assert.equal(first.fare.total,630);
+  assert.equal(first.fare.total,3000);
   const trip=(await accept(first)).trip;
   const path='driver/trips/'+trip.id;
   const other=(await api('Rita','farmer/requests',201,{...load,quantityKg:200,pickupAddress:'Thimi',pickupCoordinates:point(27.67)})).request;
@@ -511,9 +506,9 @@ test('pooling quotes, cancellation and history stay consistent across accounts a
   assert.equal(m.extendingTripId,trip.id);
   const plan=(await api('Hari',route(other.id),200,{})).plan;
   assert.equal(plan.farmerCount,2);
-  assert.equal(plan.fare.total,1060);
+  assert.equal(plan.fare.total,5000);
   assert.equal(plan.plannedLoadMinutes,5);
-  assert.equal(plan.stops.reduce((sum,a)=>sum+a.quote.share,0),1060);
+  assert.equal(plan.stops.reduce((sum,a)=>sum+a.quote.share,0),5000);
   assert.equal((await accept(plan)).trip.id,trip.id);
   const details=await api('Sita',url);
   assert.equal(details.progress.plannedShare.share,plan.stops.find(s=>s.id===request.id).quote.share);
@@ -836,4 +831,116 @@ test('strict mode rejects bulk reset and a failed backup aborts the demo reset',
   t.mock.method(console, 'error', () => {});
   await reset('activity', 503);
   assert.equal((await store.read()).requests.length, 1);
+});
+test('approved vehicle receives one public pickup alert per post, even before setting a shift', async (t) => {
+  const { api, vehicleId, store, messages } = await fixture(t, { strict: false });
+  await api('Hari', 'driver/vehicles', 201, {
+    registrationPlate: 'BA 999',
+    vehicleType: 'truck',
+    bodyType: 'covered',
+    maximumWeightKg: 700,
+  });
+  await api('Hari', 'auth/identity/submit', 200, { district: 'Bhaktapur' });
+  const {
+    reviews: [review],
+  } = await api('Admin', 'admin/reviews');
+  await api('Admin', 'admin/reviews', 200, { id: review.id, decision: 'approved', checked: true });
+  await api('Hari', 'auth/notifications', 200, { token: 'ExpoPushToken[test_device]' });
+  const post = async (change) => (await api('Rita', 'farmer/requests', 201, { ...load, ...change })).request;
+  const events = async (who) =>
+    (await api(who, 'auth/notifications')).events.filter((e) => e.data.screen === 'pickup');
+  await post({ openMatching: false });
+  await post({ handling: 'chilled' });
+  await post({ quantityKg: 701 });
+  assert.equal((await events('Hari')).length, 0);
+  const r = await post({ openMatching: false, allowProposals: true });
+  assert.equal((await events('Maya')).length, 0);
+  const alerts = await events('Hari');
+  assert.equal(alerts.length, 1);
+  assert.equal(alerts[0].data.id, r.id);
+  assert.match(alerts[0].body, /Tomatoes/);
+  assert.equal(messages.filter((m) => m.data.id === r.id).length, 1);
+  assert.ok(!messages[0].body.includes(r.pickupAddress));
+  const path = 'driver/requests/nearby';
+  const origin = point(27.689123);
+  await api('Sita', path, 403, { origin });
+  await api('Hari', path, 400, { origin: { latitude: 99, longitude: 80 } });
+  const nearby = await api('Hari', path, 200, { origin });
+  const seen = nearby.requests.find((x) => x.id === r.id);
+  assert.equal(seen.distanceSource, 'gps');
+  assert.equal(seen.distanceToPickup, 4400);
+  assert.ok(!JSON.stringify(nearby).includes('latitude'));
+  assert.ok(!JSON.stringify(await store.read()).includes('27.689123'));
+  assert.equal(
+    (await api('Maya', path, 200, { origin })).requests.find((x) => x.id === r.id).distanceToPickup,
+    undefined,
+  );
+  await api('Hari', 'driver/vehicles/' + vehicleId + '/availability', 200, shift);
+  const scheduled = (await api('Hari', 'driver/requests')).requests.find((x) => x.id === r.id);
+  assert.equal(scheduled.distanceSource, 'shift');
+  assert.equal(scheduled.matches[0].canPropose, true);
+  const bid = await api('Hari', 'driver/requests/' + r.id + '/propose', 201, { revision: 1, vehicleId });
+  assert.ok((await api('Rita', 'auth/notifications')).events.some((e) => e.data.offerId === bid.id));
+  await api('Rita', 'farmer/proposals/' + bid.id + '/accept', 200, {});
+  assert.equal((await events('Hari')).length, 0);
+});
+
+test('shared route honors the visible selection and requires two consenting farmers', async (t) => {
+  const { api, vehicleId, request } = await fixture(t);
+  await api('Hari', 'driver/vehicles/' + vehicleId + '/availability', 200, shift);
+  const route = 'driver/requests/' + request.id + '/vehicles/' + vehicleId + '/route';
+  const post = async (more) =>
+    (
+      await api('Rita', 'farmer/requests', 201, {
+        ...load,
+        quantityKg: 90,
+        pickupCoordinates: point(27.66),
+        ...more,
+      })
+    ).request.id;
+  const pending = await post({ openMatching: false, allowProposals: true });
+  const hidden = await post({ productName: 'Apples' });
+  const second = await post({ quantityKg: 100, pickupCoordinates: point(27.67) });
+  await api('Hari', route, 400, { include: [hidden] });
+  await api('Hari', route, 409, { include: [request.id, pending] });
+  const { plan } = await api('Hari', route, 200, { include: [request.id, pending, second] });
+  assert.equal(plan.farmerCount, 2);
+  assert.deepEqual(new Set(plan.stops.map((a) => a.id)), new Set([request.id, second]));
+  await api('Hari', 'driver/plans/' + plan.planId + '/accept', 200, {});
+  for (const id of [pending, hidden])
+    assert.equal((await api('Rita', 'farmer/requests/' + id)).request.status, 'pending');
+});
+
+test('role-specific review images are admin only, never listed and removed after a decision', async (t) => {
+  const { api, store, vehicleId } = await fixture(t, { strict: false });
+  const photo =
+    '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAACAAIDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAf/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AL+AD//Z';
+  const path = 'auth/identity/submit',
+    district = 'Kathmandu';
+  await api('Hari', path, 400, { district, photos: { identity: photo, licence: photo } });
+  await api('Sita', path, 400, { district, photos: { identity: 'not an image', farm: photo } });
+  for (const [name, photos] of [
+    ['Sita', { identity: photo, farm: photo }],
+    ['Hari', { identity: photo, licence: photo, [vehicleId]: photo }],
+  ]) {
+    await api(name, path, 200, { district, photos });
+    const {
+      reviews: [review],
+    } = await api('Admin', 'admin/reviews');
+    const preview = 'admin/reviews/' + review.id + '/documents';
+    assert.ok(review.hasPhotos);
+    assert.ok(!JSON.stringify(review).includes(photo));
+    await api(name, preview, 403);
+    await api('none', preview, 401);
+    const { documents } = await api('Admin', preview);
+    assert.equal(documents.length, Object.keys(photos).length);
+    assert.equal(documents[0].photo, photo);
+    await api('Admin', 'admin/reviews', 200, {
+      id: review.id,
+      decision: name === 'Hari' ? 'approved' : 'rejected',
+      checked: true,
+    });
+    await api('Admin', preview, 404);
+    assert.ok(!JSON.stringify(await store.read()).includes(photo));
+  }
 });

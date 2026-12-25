@@ -1,3 +1,4 @@
+import { DocumentPhotos } from '../src/components/DocumentPhotos';
 import React from 'react';
 import { AlertListener, EventsScreen } from '../src/components/Alerts';
 import { AppShell } from '../src/AppShell';
@@ -33,6 +34,7 @@ function workspace(page: Screen) {
 export default function FarmerApp() {
   return (
     <AppShell
+      documents={DocumentPhotos}
       listener={<AlertListener />}
       app="farmer"
       welcomeColor="#DDEEE2"

@@ -79,7 +79,7 @@ export async function optimizedFarmerPreview(
   const { improved, ownRoute } = route;
   const ownIndex = committed.length + 1;
   const ownPosition = improved.order.indexOf(ownIndex) + 1;
-  const fare = farePreview(vehicle, selectedRequests, improved.order, matrix.distancesMeters);
+  const fare = farePreview(vehicle, selectedRequests, improved.order);
   return {
     ready: true,
     vehicleId: vehicle.id,

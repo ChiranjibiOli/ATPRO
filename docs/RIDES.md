@@ -1,30 +1,14 @@
-# Booking, departure and fares
+# Pickup alerts, shared routes and fares
 
-Farmer, Driver and Admin run as three separate apps on one API. The screenshots below use sample data in a phone-width web test. GPS and SMS need a configured device and provider.
+The Farmer, Driver and Admin apps share one API. **Every new trip uses NPR 10 per kg**. Road distance determines pickup order and travel time. A farmer's price depends on the weight collected.
 
-| Farmer chooses | Driver starts | Next stop | Admin reviews |
-| --- | --- | --- | --- |
-| ![Pickup offer](screens/offer.png) | ![Start ride](screens/departure.png) | ![Ride now](screens/ride.png) | ![Review](screens/review.png) |
+## Try one 700 kg trip
 
-## Updated screens
-
-| Farmer active pickups | Alerts and history | Assigned fare |
-| --- | --- | --- |
-| ![Active pickups](screens/active-pickups.png) | ![Delivery history](screens/delivery-history.png) | ![Shared fare](screens/shared-fare.png) |
-
-| Driver adds a pickup | Feasibility and route review | Fare per farmer |
-| --- | --- | --- |
-| ![Add pickups](screens/add-pickups.png) | ![Route review](screens/route-review.png) | ![Farmer fare breakdown](screens/fare-breakdown.png) |
-
-[Delivered receipt and remove-from-history action](screens/delivery-receipt.png). These screenshots render the app screens in a phone-sized browser with sample accounts and no native GPS or push service. The active pickups and history previews use a temporary local API. Other previews use mocked responses. Backend integration tests independently exercise the real API state changes.
-
-## Try it with two farms
-
-1. In Driver, open **Vehicle** and register a covered vehicle with 500 kg payload, NPR 1,000 for a full load and NPR 30 per km. An older vehicle without prices has **Publish prices**. Published prices are fixed. If an older vehicle still has no prices, the farmer sees “Rates set at departure” and the driver must enter both before starting.
-2. In **Schedule**, choose today in Nepal, hours covering the journey and a starting pin. For a quick test, choose public pickup points and a market near the start. Use the same market name and pin on both requests. Leave enough time for driving and loading.
-3. In Farmer, post 300 kg of tomatoes with **Review offers** and a ready time more than ten minutes ahead. From **Driver → Home → View pickup**, select **Offer pickup**. In Farmer, open the alert or the matching request and accept. Declining leaves the pickup open. The offer alone holds no capacity.
-4. A second farmer can send a 200 kg compatible load with **Choose driver**. The driver opens **Inbox → View request**, then declines or reviews the updated trip and confirms it. The two farms now fill one vehicle. For **Open matching**, the farmer pre-authorizes eligible drivers to confirm a reviewed route. The driver may also offer pickup for the farmer to approve.
-5. Check **Trips → View booking → Find more pickups**. Acceptance reserves payload, not departure. The list only shows eligible loads that can join that specific trip. Review the updated route for open matching, or send an offer for farmer approval. The driver sees planned distance, driving/waiting/loading time, capacity, feasibility checks and fare per pickup. Each farmer sees only their own estimated fare and pickup position. Actual arrival estimates and live location appear after departure.
+1. Open **Driver → Vehicle** and register a covered truck with 700 kg payload. After registration, open **Profile** to submit documents. Approve the test driver in **Admin → Reviews**. See [verification](#verify-people-and-vehicles) below.
+2. In Driver, open **Schedule** and save a start pin and shift for the pickup day. Give the driver enough time to reach the farms and market. Use a public meeting place at each farm.
+3. In two Farmer accounts, post 100 kg of tomatoes and 600 kg of cauliflower. Choose **Open matching** on both posts, standard handling, compatible times, the same date and the same market name **and pin**. Pin both pickups. Check the price estimate under Weight.
+4. In Driver, open **Alerts** to inspect a post, or use **Home → Build shared route** to preview a combined trip. The card shows possible loads for that vehicle, date and market. Clear filters to include every eligible post. The route preview shows the stops the algorithm could combine. Check each fare and the route order before tapping **Accept route**.
+5. Acceptance reserves space. To add a load later, choose **Trips → View booking → Find more pickups** while there is space, then **Review updated trip → Update trip**. The driver can only add loads before departure. Farmer approval is required for posts using **Review offers**. An offer holds no space.
 6. During the shift, open the trip, enter minutes per pickup, and choose **Start ride with GPS** or **Start ride from saved pin**. Starting locks the stops and sends pickup and market estimates. A failed route check keeps the booking unchanged.
 7. Open **Driver → Trips → Ride now**, **Farmer → My harvest → pickup**, and **Admin → Live → View ride**. The driver can share or stop sharing location. A farmer sees their own pins. Admin sees the active itinerary. The driver map includes the road line when available.
 8. At the next stop, tap **Arrived** and enter the actual kg. Tap **Load produce**. ATPRO checks remaining commitments, updates the fare and timetable, then displays the next stop. **Confirm delivery** appears after the final pickup. The driver reports these events manually.
@@ -42,25 +26,46 @@ The booking preview budgets five minutes of loading per stop. Departure recalcul
 
 ## How much each farmer pays
 
-- **Load charge** equals the driver's full-load amount × farmer kg / vehicle capacity in kg. Unused payload is unbilled.
-- **Road charge** for each leg equals the driver's NPR/km × leg km. The farmers onboard split this by weight. The empty drive to the first pickup is free.
-- The first estimate appears during route review when the vehicle has published prices. It uses booked weights and the planned pickup order; the separate-service comparison uses each farm’s direct road-to-market distance and its own load charge. A shared route is not guaranteed to save money; negative savings are displayed as additional shared cost. Departure recalculates the estimate. Each collection replaces that farmer's booked weight with actual weight. The server reconciles shares in paisa. The final amounts are available after all loads are weighed. This is a fare calculation, with no payment processing.
+ATPRO estimates each share from booked kg and replaces that estimate with the weight the driver confirms at pickup. Each gram costs one paisa. The trip total is the sum of the individual fares. Unused space costs nothing. Changing the order, distance, or another farmer’s weight cannot change your price.
 
-For the truck above, suppose A loads 300 kg, the truck drives 4 km to B, then carries both loads 10 km to the market.
+| Pickup | Loaded | Charge |
+| --- | ---: | ---: |
+| Tomatoes | 100 kg | NPR 1,000 |
+| Cauliflower | 600 kg | NPR 6,000 |
+| Full truck | 700 kg | **NPR 7,000** |
 
-| Farmer | Load charge | 4 km leg | 10 km leg | Total NPR |
-| --- | ---: | ---: | ---: | ---: |
-| A, 300 kg | 600 | 120 | 180 | 900 |
-| B, 200 kg | 400 | 0 | 120 | 520 |
-| Total | 1,000 | 120 | 300 | 1,420 |
+If the second farmer brings only 550 kg, that farmer pays NPR 5,500, the first still pays NPR 1,000 and the driver’s total becomes NPR 6,500. The route optimizer still looks for a shorter feasible journey. The driver benefits from consolidating work, while the farmer knows the unit price in advance.
 
-If A would travel 14 km directly and B 10 km directly, separate-service estimates are NPR 1,020 and NPR 700 (NPR 1,720 total). The shared route saves NPR 300: A saves NPR 120, B saves NPR 180. These are illustrative distances, not real road measurements. The API uses the actual road matrix for each booking. Fare savings exclude the empty approach, whereas distance savings include it.
+The API controls the price. Driver-supplied rates are ignored. Existing unstarted bookings are quoted at the new rate. Completed receipts and rides already underway keep their earlier terms. ATPRO calculates amounts due without taking payments.
+
+| Farmer enters weight | Driver reviews both shares | Farmer sees own fare |
+| --- | --- | --- |
+| ![Estimated charge](screens/pickup-price.png) | ![Charge per pickup](screens/fare-breakdown.png) | ![Booked farmer fare](screens/shared-fare.png) |
+
+## Find pickups
+
+**Open matching** lets a driver review and book compatible pickups in one trip. **Review offers** lets a driver tap **Offer pickup**. The farmer taps the alert and accepts or declines. Each acceptance rechecks the proposed load against the current trip. **Choose driver** sends a direct invitation. Direct invitations do not broadcast a new public pickup alert.
+
+Drivers with an approved, compatible vehicle receive an in-app alert for new public pickups, including dates without a scheduled shift. Alerts go to a driver once per post, even with multiple matching vehicles. Drivers still need a suitable shift and pins for the booking. They can search by crop, category, pickup or market, filter by date, radius and vehicle matches, and sort by distance, time or product.
+
+Distance on the board is approximate, rounded to 0.1 km from a saved shift start for that day or a GPS point the driver chooses. **Use GPS** sends a foreground location sample to the API for sorting. The API does not store this sample. **Use shift** switches back. Unknown distances sort last and are excluded when filtering by radius. Driver discovery does not start live ride tracking.
+
+| Pickup board | Filter by distance | Alert | Send an offer |
+| --- | --- | --- | --- |
+| ![Build shared route](screens/driver-board.png) | ![Filters](screens/driver-filters.png) | ![New pickup](screens/new-alert.png) | ![Offer pickup](screens/pickup-screen.png) |
 
 ## Verify people and vehicles
 
-- **Profile** lets a driver or farmer verify a Nepal mobile number and submit a district for an in-person document check. Register vehicles before driver review. Enter only test data over local HTTP.
-- **Admin → Reviews** lists pending checks. Compare the account to original ID and farm records, or the driver's licence and vehicle registrations. Approve only after checking the originals. The API records the reviewer, time and vehicle IDs. It stores no document images. Rejected applicants can resubmit. A new vehicle needs review.
-- A verified badge requires both an SMS-confirmed number and an approved review. A driver listing also requires approval of that vehicle. The app relies on human review for authenticity. The API stores the confirmed phone number and exposes only its last four digits to the review screen.
+After signup the app opens **Profile**. Existing users can open it from the bottom bar. Enter the district and choose **Photos** or **In person**. Farmers supply ID and farm or cooperative records. Drivers register the vehicle and supply ID, licence and registration for each vehicle.
+
+- **Use sample documents only on the local HTTP demo.** The app reduces each selected photo to a JPEG. The prototype holds pending photos inside its local data file. Only an authenticated admin can request previews from the API. Decisions remove the photos from the live store. Bulk-reset backups omit them. The server stores no original-document authenticity check beyond the admin’s decision.
+- In **Admin → Reviews**, open the photos when supplied, compare the original documents and then approve or reject. A rejection allows resubmission. Newly added vehicles need review. Document approval displays a sprout for a farmer or a truck for a driver with an approved vehicle.
+- In demo mode approved vehicle documents enable public pickup alerts. The **Verified** label additionally requires SMS confirmation. Strict mode requires verification for booking and alerts.
+
+| Driver uploads | Approved farmer | Approved driver |
+| --- | --- | --- |
+| ![Driver documents](screens/driver-documents.png) | ![Farmer icon](screens/verified-farmer.png) | ![Driver icon](screens/verified-driver.png) |
+
 - With no SMS provider and no explicit setting, the local API runs in demo mode. Unverified test bookings are allowed and labelled. Set `ATPRO_VERIFICATION_MODE=strict` explicitly outside a demo. Strict mode blocks unverified posting, matching, booking and departure. Configure SMS before switching over so existing accounts can be verified.
 - Configure `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_VERIFY_SERVICE_SID` in the **API process environment only**. Restart the API. With all three present, the default becomes strict. Explicit `ATPRO_VERIFICATION_MODE=demo` allows unverified bookings. Never place provider secrets in mobile configuration or Git. Provider fees may apply.
 - All roles can change a password in **Profile**. Other sessions end. Admin creation stays restricted to the server operator.
@@ -70,3 +75,7 @@ If A would travel 14 km directly and B 10 km directly, separate-service estimate
 **Alerts** keeps recent updates for signed-in farmers and drivers, and durable delivered/cancelled records for each farmer. Requests survive app closure. For Android push, follow [the setup guide](BOOKING.md). SMS verification and Expo notifications are independent.
 
 A GPS departure uses that location as a saved route origin and sends the route points to the configured routing provider. Later live samples are kept in memory only. Sharing runs with consent while the driver keeps Ride now in the foreground. Samples expire in 90 seconds and delivery clears sharing. The apps refresh every 15 seconds. A driver returning to the screen needs to re-enable sharing. Saved-pin departure works without live GPS.
+
+## Preview and tests
+
+[Shared route feasibility](screens/route-review.png) · [Admin cleanup](ADMIN.md). The images show the app screens in a phone-width browser test with temporary accounts, a test road matrix and simulated GPS. The API tests exercise document review, alerts, route acceptance, vehicle constraints, changes to actual weight and final receipts. Native image selection, SMS and push delivery require a configured phone.

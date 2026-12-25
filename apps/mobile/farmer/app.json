@@ -17,6 +17,7 @@
       "accountType": "farmer"
     },
     "plugins": [
+      ["expo-image-picker", {"photosPermission":"Choose photos for your ATPRO document review.","cameraPermission":false,"microphonePermission":false}],
       [
         "expo-location",
         {

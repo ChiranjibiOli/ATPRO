@@ -1,43 +1,16 @@
 import React, { useState } from 'react';
 import { Text, View } from 'react-native';
-import { driverOverview, publishPrices, registerVehicle, type Vehicle } from '../api';
+import { WeightPrice, npr } from '../../src/components/Fare';
+import { driverOverview, registerVehicle, type Vehicle } from '../api';
 import { words } from '../../src/domain/forms';
-import { Button, confirmAction, Choices, Field, Link, Note, Page, s } from '../../src/components/ui';
+import { Button, Choices, Field, Link, Note, Page, s } from '../../src/components/ui';
 import { useNav, useFeed, useTask } from '../../src/navigation';
-function SetPrices({ vehicle, reload }: { vehicle: Vehicle; reload: () => void }) {
-  const [full, setFull] = useState(''),
-    [rate, setRate] = useState('');
-  const { token } = useNav(),
-    task = useTask();
-  return (
-    <>
-      <Field label="Full load (NPR)" keyboardType="decimal-pad" value={full} onChangeText={setFull} />
-      <Field label="Price per km (NPR)" keyboardType="decimal-pad" value={rate} onChangeText={setRate} />
-      <Note error message={task.error} />
-      <Button
-        label="Publish prices"
-        busy={task.busy}
-        disabled={!full.trim() || !rate.trim()}
-        onPress={() =>
-          confirmAction(
-            'Publish vehicle prices?',
-            'NPR ' + full + ' full load · NPR ' + rate + '/km. These prices are fixed for this vehicle.',
-            'Publish',
-            () => task.run(() => publishPrices(token, vehicle.id, Number(full), Number(rate)), reload),
-          )
-        }
-      />
-    </>
-  );
-}
-export function RegisterVehicleScreen() {
-  const { token, replace } = useNav();
+export function RegisterVehicleScreen({ fromProfile = false }: { fromProfile?: boolean }) {
+  const { token, replace, back } = useNav();
   const feed = useFeed(() => driverOverview(token), false),
     task = useTask();
   const [plate, setPlate] = useState(''),
     [kg, setKg] = useState(''),
-    [full, setFull] = useState(''),
-    [rate, setRate] = useState(''),
     [volume, setVolume] = useState('');
   const [type, setType] = useState<Vehicle['vehicleType']>('mini_truck');
   const [body, setBody] = useState<Vehicle['bodyType']>('covered');
@@ -49,11 +22,9 @@ export function RegisterVehicleScreen() {
           vehicleType: type,
           bodyType: body,
           maximumWeightKg: Number(kg),
-          rate: Number(rate),
-          fullLoad: full.trim() ? Number(full) : -1,
           maximumVolumeM3: volume.trim() ? Number(volume) : undefined,
         }),
-      () => replace({ name: 'shift' }),
+      () => (fromProfile ? back() : replace({ name: 'shift' })),
     );
   return (
     <Page title="My vehicles" feed={feed}>
@@ -63,13 +34,9 @@ export function RegisterVehicleScreen() {
           <Text style={s.body}>
             {words(v.vehicleType)} · {words(v.bodyType)} · {v.maximumWeightKg} kg
           </Text>
-          {v.rate != null ? (
-            <Text style={s.label}>
-              NPR {v.fullLoad} full load · {v.rate}/km
-            </Text>
-          ) : (
-            <SetPrices vehicle={v} reload={feed.refresh} />
-          )}
+          <Text style={s.label}>
+            NPR {v.perKg ?? 10}/kg · {npr(v.fullLoad ?? v.maximumWeightKg * 10)} at capacity
+          </Text>
         </View>
       ))}
       {feed.data?.vehicles.length ? (
@@ -111,22 +78,13 @@ export function RegisterVehicleScreen() {
         onChangeText={setVolume}
         error={task.fields.maximumVolumeM3}
       />
-      <Field
-        label="Full load (NPR)"
-        value={full}
-        onChangeText={setFull}
-        keyboardType="decimal-pad"
-        error={task.fields.fullLoad}
-      />
-      <Field
-        label="Price per km (NPR)"
-        value={rate}
-        onChangeText={setRate}
-        keyboardType="decimal-pad"
-        error={task.fields.rate}
-      />
+      <WeightPrice kg={Number(kg)} capacity />
       <Note error message={task.error} />
-      <Button busy={task.busy} label="Save and set schedule" onPress={save} />
+      <Button
+        busy={task.busy}
+        label={fromProfile ? 'Save and return to documents' : 'Save and set schedule'}
+        onPress={save}
+      />
     </Page>
   );
 }

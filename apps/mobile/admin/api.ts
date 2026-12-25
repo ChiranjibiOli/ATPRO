@@ -5,7 +5,9 @@ export const requestBoard = (token: string) =>
 
 export const rides = (token: string) =>
   apiRequest<{ trips: import('../src/auth/client.ts').Trip[] }>('/api/admin/rides', 'GET', undefined, token);
+export const reviewDocuments=(token:string,id:string)=>apiRequest<{documents:{label:string;photo:string}[]}>('/api/admin/reviews/'+encodeURIComponent(id)+'/documents','GET',undefined,token);
 export type Review = {
+  hasPhotos?: boolean;
   id: string;
   name: string;
   email: string;

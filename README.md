@@ -10,11 +10,15 @@ Open **Settings → Users → Farmers or Drivers**. Select a person to inspect a
 
 ## Book a driver
 
+**NPR 10/kg** applies to every new pickup. A 100 kg pickup costs NPR 1,000. With **Open matching**, post two loads for the same date and market pin, then choose **Driver → Build shared route**. **Review offers** lets the farmer decide on each driver first.
+
+[Driver board](docs/screens/driver-board.png) · [Pickup filters](docs/screens/driver-filters.png) · [Verification](docs/screens/driver-documents.png) · [Fare breakdown](docs/screens/fare-breakdown.png)
+
 [Ride walkthrough, screenshots, cost example and verification setup](docs/RIDES.md)
 
-[Active pickups](docs/screens/active-pickups.png) · [Delivery history](docs/screens/delivery-history.png) · [Add pickups](docs/screens/add-pickups.png) · [Route review](docs/screens/route-review.png) · [Farmer fare](docs/screens/shared-fare.png)
+[Active pickups](docs/screens/active-pickups.png) · [Delivery history](docs/screens/delivery-history.png) · [Offer pickup](docs/screens/pickup-screen.png) · [Route review](docs/screens/route-review.png) · [Farmer fare](docs/screens/shared-fare.png)
 
-**Review offers** lets the farmer approve a driver's proposal. **Accept** reserves payload. **Find more pickups** adds compatible farmers to an unstarted trip. **Review route** shows feasibility, savings and estimated fares. **Start ride** recalculates the order, sends ETAs and opens the driver’s next stop. Farmer Home shows active pickups by status; Alerts contains clickable delivery history. Farmers can cancel before departure or remove a closed record from their history. Admins can still view or delete that record. Use **Admin → Live** to follow active rides and **Admin → Reviews** for document checks.
+**Review offers** lets the farmer approve a driver's proposal. **Accept** reserves payload. **Find more pickups** adds compatible farmers to an unstarted trip. **Review route** shows feasibility, distance saved and estimated fares. **Start ride** recalculates the order, sends ETAs and opens the driver’s next stop. Farmer Home shows active pickups by status; Alerts contains clickable delivery history. Farmers can cancel before departure or remove a closed record from their history. Admins can still view or delete that record. Use **Admin → Live** to follow active rides and **Admin → Reviews** for document checks.
 
 Choose a pickup date in AD or BS and select a driver, even if they have no shift yet. The driver can set a shift, decline, or review and accept a pooled route. On the delivery day, booked farmers can follow the driver when location sharing is on.
 

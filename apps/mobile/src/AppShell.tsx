@@ -17,10 +17,11 @@ type Props = {
   app: UserRole;
   welcomeColor: string;
   listener?: React.ReactNode;
+  documents?: React.ComponentType<import('./components/DocumentPhotos').DocumentProps>;
   entry: (page: Screen) => React.ReactNode;
   workspace: (page: Screen) => React.ReactNode;
 };
-export function AppShell({ app, welcomeColor, entry, workspace, listener }: Props) {
+export function AppShell({ app, welcomeColor, entry, workspace, listener,documents }: Props) {
   const store = React.useMemo(() => sessionStore(SecureStore, app), [app]);
   const [fonts, fontError] = useFonts({ Manrope_500Medium, Manrope_700Bold, Manrope_800ExtraBold });
   const [stack, setStack] = useState<Screen[]>([{ name: 'home' }]);
@@ -77,7 +78,7 @@ export function AppShell({ app, welcomeColor, entry, workspace, listener }: Prop
       active = false;
     };
   }, [app, store]);
-  async function login(result: LoginResult) {
+  async function login(result: LoginResult, onboarding=false) {
     if (!matchesApp(result.user, app)) {
       await logout(result.token).catch(() => {});
       throw new Error('This account belongs to another ATPRO app.');
@@ -90,7 +91,7 @@ export function AppShell({ app, welcomeColor, entry, workspace, listener }: Prop
     }
     setNotice('');
     setSession(result);
-    setStack([{ name: 'dashboard' }]);
+    setStack(onboarding?[{ name:'dashboard' },{name:'profile'}]:[{ name: 'dashboard' }]);
   }
   function expired() {
     void store.clear().catch(() => {});
@@ -138,7 +139,7 @@ export function AppShell({ app, welcomeColor, entry, workspace, listener }: Prop
             {ready && user ? listener : null}
             {ready && (fonts || fontError) ? (
               <View style={s.grow} key={page.name + stack.length + ('id' in page ? page.id : '')}>
-                {!user ? entry(page) : page.name === 'profile' ? <AccountScreen /> : workspace(page)}
+                {!user ? entry(page) : page.name === 'profile' ? <AccountScreen documents={documents}/> : workspace(page)}
               </View>
             ) : (
               <ActivityIndicator style={s.grow} color={c.green} />

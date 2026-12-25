@@ -61,11 +61,11 @@ test('a new origin at departure reverses the pickup order and includes loading a
   assert.equal(trip.drivingSeconds, 400);
   assert.equal(trip.durationSeconds, 1000);
   assert.equal(Date.parse(assignments[0].estimatedAt) - now, 600000);
-  assert.equal(trip.cost, 490);
-  assert.equal(assignments[1].share, 275);
-  assert.equal(assignments[0].share, 215);
+  assert.equal(trip.cost, 2000);
+  assert.equal(assignments[1].share, 1000);
+  assert.equal(assignments[0].share, 1000);
 });
-test('rounded shares reconcile to the paisa and actual weights change who pays each leg', () => {
+test('actual kg change only that farmer’s fare and totals reconcile in paisa', () => {
   const trip = { capacityKg: 800, rate: 31.22, fullLoad: 1200.23 };
   const stops = [1, 2, 3].map((n) => ({
     weightKg: 90.33 * n,
@@ -83,22 +83,55 @@ test('rounded shares reconcile to the paisa and actual weights change who pays e
     stops.reduce((n, a) => n + Math.round(a.share * 100), 0),
     Math.round(trip.cost * 100),
   );
-  assert.ok(stops[0].carriedMeters > stops[1].carriedMeters);
+  assert.equal(stops[0].share, 705.5);
+  assert.equal(stops[1].share, 1806.6);
 });
 
-test('shared estimates use the same paid legs, weight split, and exact rounding as an active ride', async () => {
+test('a 700 kg truck earns NPR 7000 at capacity regardless of mileage or stop order', async () => {
   const { farePreview } = await import('../src/fare-preview.js');
-  const v = { maximumWeightKg: 500, rate: 30, fullLoad: 1000 };
-  const requests = [{id:'a', quantityKg:300},{id:'b', quantityKg:200}];
-  // Empty approach 7 km, A to B 4 km, B to market 10 km. A direct 14 km.
-  const distances = [[0,7000,11000,21000],[7000,0,4000,14000],[11000,4000,0,10000],[21000,14000,10000,0]];
-  const p = farePreview(v, requests, [1,2], distances);
-  assert.equal(p.total,1420);
-  assert.equal(p.solo,1720);
-  assert.equal(p.savings,300);
-  assert.deepEqual(p.shares, [
-    {share:900, loadCost:600, distanceCost:300, carriedMeters:14000, solo:1020, savings:120},
-    {share:520, loadCost:400, distanceCost:120, carriedMeters:10000, solo:700, savings:180},
-  ]);
-  assert.equal(farePreview({...v,rate:undefined},requests,[1,2],distances),undefined);
+  const v = { maximumWeightKg: 700, rate: 99, fullLoad: 500 };
+  const requests = [{ quantityKg: 100 }, { quantityKg: 200 }, { quantityKg: 400 }];
+  for (const order of [
+    [1, 2, 3],
+    [3, 2, 1],
+    [2, 1, 3],
+  ]) {
+    const quote = farePreview(v, requests, order);
+    assert.equal(quote.total, 7000);
+    assert.equal(quote.perKg, 10);
+    assert.equal(quote.fullLoad, 7000);
+    for (const [i, n] of order.entries()) {
+      assert.equal(quote.shares[i].share, requests[n - 1].quantityKg * 10);
+      assert.equal(quote.shares[i].distanceCost, 0);
+    }
+  }
+  assert.equal(farePreview(v, requests, [1]).total, 1000);
+  const trip = { capacityKg: 700, perKg: 10 };
+  const stops = [
+    { weightKg: 100, outMeters: 90000 },
+    { weightKg: 100, outMeters: 1000 },
+  ];
+  allocate(trip, stops);
+  assert.deepEqual(
+    stops.map((a) => a.share),
+    [1000, 1000],
+  );
+  stops[1].actualKg = 99.999;
+  allocate(trip, stops);
+  assert.equal(trip.cost, 1999.99);
+  assert.equal(stops[0].share, 1000);
+});
+
+test('a ride already on the road before the pricing change can finish on its original terms', () => {
+  const trip = { status: 'in_transit', capacityKg: 500, rate: 30, fullLoad: 1000 };
+  const stops = [
+    { weightKg: 300, outMeters: 4000 },
+    { weightKg: 200, outMeters: 10000 },
+  ];
+  allocate(trip, stops);
+  assert.equal(trip.cost, 1420);
+  assert.deepEqual(
+    stops.map((s) => s.share),
+    [900, 520],
+  );
 });

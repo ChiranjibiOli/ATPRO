@@ -1,30 +1,51 @@
-import { allocate } from './ride.js';
-import { validRates } from './vehicles.js';
+import { grams } from './pooling.js';
 
-// Use the same fare calculation as departure and loading. Route nodes are
-// driver (0), pickups (1..n), and market (last). No client-supplied prices.
-export function farePreview(vehicle, requests, order, distances) {
-  if (!validRates(vehicle)) return undefined;
-  const market = distances.length - 1;
-  const trip = { rate: vehicle.rate, fullLoad: vehicle.fullLoad, capacityKg: vehicle.maximumWeightKg };
-  const stops = order.map((index, i) => ({
-    requestId: requests[index - 1].id,
-    weightKg: requests[index - 1].quantityKg,
-    outMeters: distances[index][order[i + 1] ?? market],
-  }));
-  allocate(trip, stops);
-  const shares = stops.map((stop, i) => {
-    const { share, loadCost, distanceCost, carriedMeters } = stop;
-    const solo = Math.round(loadCost * 100 + distances[order[i]][market] * vehicle.rate / 10) / 100;
-    return { share, loadCost, distanceCost, carriedMeters, solo, savings: Math.round((solo - share) * 100) / 100 };
-  });
-  const solo = shares.reduce((sum, s) => sum + Math.round(s.solo * 100), 0) / 100;
-  return {
-    total: trip.cost,
-    solo,
-    savings: Math.round((solo - trip.cost) * 100) / 100,
-    rate: vehicle.rate,
-    fullLoad: vehicle.fullLoad,
-    shares,
-  };
+// The shared truck has one tariff. At NPR 10/kg one gram costs one paisa.
+// Dates, detours and pickup order are inputs to the route only.
+export const PER_KG = 10;
+const paisaFor = (kg) => Math.round((grams(kg) * PER_KG) / 10);
+export const weightShare = (kg) => ({
+  weightKg: grams(kg) / 1000,
+  perKg: PER_KG,
+  share: paisaFor(kg) / 100,
+  loadCost: paisaFor(kg) / 100,
+  distanceCost: 0,
+});
+export const vehiclePrice = (v) => ({
+  perKg: PER_KG,
+  fullLoad: Math.floor(v.maximumWeightKg * 1000 + 1e-7) / 100,
+});
+
+export function farePreview(vehicle, requests, order) {
+  const shares = order.map((index) => weightShare(requests[index - 1].quantityKg));
+  const total = shares.reduce((sum, share) => sum + paisaFor(share.weightKg), 0) / 100;
+  return { total, ...vehiclePrice(vehicle), shares };
+}
+
+// Project the new tariff over pre-upgrade, unstarted bookings without editing
+// the saved file on read. Started rides and historical receipts keep their terms.
+export function pendingPrices(db) {
+  for (const v of db.vehicles ?? []) {
+    delete v.rate;
+    Object.assign(v, vehiclePrice(v));
+  }
+  const vehicles = new Map((db.vehicles ?? []).map((v) => [v.id, v]));
+  const pending = new Map();
+  for (const t of db.trips ?? []) {
+    const v = vehicles.get(t.vehicleId);
+    if (t.status !== 'accepted' || !v) continue;
+    t.perKg = PER_KG;
+    t.fullLoad = v.fullLoad;
+    if (!t.needsReplan && t.plannedFare?.perKg !== PER_KG) {
+      t.plannedFare = { total: 0, ...vehiclePrice(v) };
+      pending.set(t.id, t.plannedFare);
+    }
+  }
+  for (const a of db.tripAssignments ?? []) {
+    const fare = pending.get(a.tripId);
+    if (!fare) continue;
+    a.plannedShare = weightShare(a.weightKg);
+    fare.total = (Math.round(fare.total * 100) + paisaFor(a.weightKg)) / 100;
+  }
+  return db;
 }

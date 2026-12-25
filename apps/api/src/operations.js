@@ -1,6 +1,6 @@
+import {openPickup} from './requests.js';
 import { randomUUID } from 'node:crypto';
 import { tokenDigest, passwordMatches, passwordHash } from './auth.js';
-import { validRates } from './vehicles.js';
 import { setDevice } from './direct.js';
 import { tripsFor } from './dispatch.js';
 import { proposalTarget, currentBids, storeBid } from './proposals.js';
@@ -70,7 +70,6 @@ export function createOperations({ store, now, planner, matrixProvider, tracking
     return result.value;
   }
   async function handle(req, path, bodyJson) {
-    const pricing = /^\/api\/driver\/vehicles\/([\da-f-]{36})\/prices$/.exec(path);
     const start = /^\/api\/driver\/trips\/([\da-f-]{36})\/start$/.exec(path);
     const arrival = /^\/api\/driver\/trips\/([\da-f-]{36})\/pickups\/([\da-f-]{36})\/arrive$/.exec(path);
     const propose = /^\/api\/driver\/requests\/([\da-f-]{36})\/propose$/.exec(path);
@@ -78,7 +77,7 @@ export function createOperations({ store, now, planner, matrixProvider, tracking
     const admin = path === '/api/admin/rides';
     const notices = path === '/api/auth/notifications';
     const password = path === '/api/auth/password';
-    if (!pricing && !start && !arrival && !propose && !decision && !admin && !notices && !password) return;
+    if (!start && !arrival && !propose && !decision && !admin && !notices && !password) return;
     if (req.method !== (admin ? 'GET' : 'POST') && !(notices && req.method === 'GET'))
       return { status: 405, error: 'Method not allowed.' };
     const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? '')?.[1];
@@ -115,7 +114,8 @@ export function createOperations({ store, now, planner, matrixProvider, tracking
         return {id:r.id,status:r.status,productName:r.productName,quantityKg:a?.actualKg??r.quantityKg,
           marketName:r.marketName,at:r.updatedAt??r.createdAt,fare:r.status==='delivered'?a?.share:undefined};
       }).sort((a,b)=>b.at.localeCompare(a.at)):undefined;
-      const events = (db.notifications ?? []).filter((e) => e.userId === id && !(e.data?.screen==='detail'&&archived.has(e.data.id))).map(({ userId, ...e }) => e);
+      const events = (db.notifications ?? []).filter((e) => e.userId === id &&
+        (e.data?.screen!=='pickup'||db.requests?.some(r=>r.id===e.data.id&&r.revision===e.data.revision&&openPickup(r,now()))) && !(e.data?.screen==='detail'&&archived.has(e.data.id))).map(({ userId, ...e }) => e);
       if (user.role === 'driver')
         for (const o of db.offers ?? [])
           if (o.driverId === id)
@@ -137,17 +137,6 @@ export function createOperations({ store, now, planner, matrixProvider, tracking
     if (!arrival && !limiter((password ? 'password:' : notices ? 'alerts:' : 'operations:') + id))
       return { status: 429, error: 'Try again in a minute.' };
     if (notices) return save((data) => setDevice(data, session(data), input.token));
-    if (pricing)
-      return save((data) => {
-        const vehicle = data.vehicles?.find((v) => v.id === pricing[1] && v.driverId === id);
-        if (!vehicle) return { status: 404, error: 'Vehicle not found.' };
-        if (!validRates(input))
-          return { status: 400, error: 'Enter a full-load amount and a positive price per km.' };
-        if (vehicle.rate != null) return { status: 409, error: 'Prices have already been published.' };
-        vehicle.fullLoad = input.fullLoad;
-        vehicle.rate = input.rate;
-        return { status: 200, vehicle };
-      });
     if (password) {
       if (
         typeof input.current !== 'string' ||

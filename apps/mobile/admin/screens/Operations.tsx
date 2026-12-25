@@ -1,12 +1,46 @@
 import React from 'react';
-import { View, Text } from 'react-native';
+import { View, Text, Image } from 'react-native';
 import { useNav, useFeed, useTask } from '../../src/navigation';
 import { Note, Button, Page, Pair, s, confirmAction } from '../../src/components/ui';
 import { RouteMap } from '../../src/components/RouteMap';
 import { km, when, words } from '../../src/domain/forms';
 import type { Coordinates } from '../../src/auth/client';
-import { reviews, rides, decide } from '../api';
+import { reviews, rides, decide, reviewDocuments } from '../api';
 
+function SubmittedPhotos({ id }: { id: string }) {
+  const { token } = useNav(),
+    task = useTask();
+  const [docs, setDocs] = React.useState<{ label: string; photo: string }[]>([]);
+  return (
+    <View style={s.group}>
+      <Button
+        label={docs.length ? 'Close photos' : 'View documents'}
+        variant="secondary"
+        busy={task.busy}
+        onPress={() =>
+          docs.length
+            ? setDocs([])
+            : task.run(
+                () => reviewDocuments(token, id),
+                (res) => setDocs(res.documents),
+              )
+        }
+      />
+      <Note error message={task.error} />
+      {docs.map((d) => (
+        <View key={d.label} style={s.group}>
+          <Text style={s.label}>{d.label}</Text>
+          <Image
+            accessibilityLabel={d.label}
+            resizeMode="contain"
+            style={{ width: '100%', height: 300, backgroundColor: '#F1F3F2' }}
+            source={{ uri: 'data:image/jpeg;base64,' + d.photo }}
+          />
+        </View>
+      ))}
+    </View>
+  );
+}
 export function AdminReviews() {
   const { token } = useNav(),
     feed = useFeed(() => reviews(token)),
@@ -36,6 +70,7 @@ export function AdminReviews() {
                 {v.plate} · {words(v.type)} · {v.kg} kg
               </Text>
             ))}
+            {u.hasPhotos ? <SubmittedPhotos id={u.id} /> : <Text style={s.tiny}>In-person review</Text>}
             <Button
               busy={task.busy}
               label="Approve documents"

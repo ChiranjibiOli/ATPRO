@@ -53,9 +53,7 @@ export function TripsScreen() {
 function Departure({ trip: t, started }: { trip: Trip; started: (share: boolean) => void }) {
   const { token } = useNav(),
     task = useTask();
-  const [full, setFull] = useState(String(t.fullLoad ?? '')),
-    [rate, setRate] = useState(String(t.rate ?? '')),
-    [minutes, setMinutes] = useState(String(t.plannedLoadMinutes??5));
+  const [minutes, setMinutes] = useState(String(t.plannedLoadMinutes??5));
   const today = dateAhead(0);
   function begin(gps: boolean) {
     confirmAction(
@@ -68,8 +66,7 @@ function Departure({ trip: t, started }: { trip: Trip; started: (share: boolean)
       () =>
         task.run(
           async () => {
-            if (!full.trim() || !rate.trim() || !minutes.trim())
-              throw new Error('Enter prices and loading time.');
+            if (!minutes.trim()) throw new Error('Enter loading time.');
             let point;
             if (gps) {
               if (!(await Location.requestForegroundPermissionsAsync()).granted)
@@ -81,8 +78,6 @@ function Departure({ trip: t, started }: { trip: Trip; started: (share: boolean)
             }
             return startRide(token, t.id, {
               revision: t.revision,
-              rate: Number(rate),
-              fullLoad: Number(full),
               loadMinutes: Number(minutes),
               point,
             });
@@ -95,16 +90,7 @@ function Departure({ trip: t, started }: { trip: Trip; started: (share: boolean)
     <View style={s.card}>
       <Text style={s.h}>Departure</Text>
       <Pair label="Saved start" value={t.startName ?? 'Shift pin'} />
-      {t.rate != null ? (
-        <Text style={s.label}>
-          NPR {t.fullLoad} full load · NPR {t.rate}/km
-        </Text>
-      ) : (
-        <>
-          <Field label="Full load (NPR)" onChangeText={setFull} keyboardType="decimal-pad" value={full} />
-          <Field label="Price per km (NPR)" onChangeText={setRate} keyboardType="decimal-pad" value={rate} />
-        </>
-      )}
+      <Pair label="Rate" value={'NPR '+(t.perKg??10)+'/kg'}/>
       <Field
         label="Loading minutes per stop"
         onChangeText={setMinutes}
@@ -247,8 +233,7 @@ export function RideScreen({ id }: { id: string }) {
             <View style={s.card}>
               <Text style={s.kicker}>{next ? 'Estimated fare' : 'Trip total'}</Text>
               <Text style={s.title}>NPR {t.cost.toFixed(2)}</Text>
-              <Pair label="Full load" value={'NPR ' + t.fullLoad} />
-              <Pair label="Distance rate" value={'NPR ' + t.rate + '/km'} />
+              {t.perKg!=null?<Pair label="Rate" value={'NPR '+t.perKg+'/kg'}/>:<Text style={s.tiny}>Earlier fare agreement</Text>}
               <Pair label="Driving" value={Math.ceil((t.drivingSeconds ?? 0) / 60) + ' min'} />
               <Pair label="Planning speed cap" value={t.speedKmh + ' km/h'} />
               <Pair label="Loading" value={t.loadMinutes + ' min per stop'} />

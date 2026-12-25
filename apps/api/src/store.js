@@ -37,7 +37,13 @@ export class JsonStore {
           if (result.backup) {
             const before = await this.read();
             before.sessions = [];
-            for (const u of before.users) delete u.challenge;
+            for (const u of before.users) {
+            delete u.challenge;
+            if (u.review?.photos) {
+              delete u.review.photos;
+              u.review.method='in_person';
+            }
+          }
             await saveFile(this.path + '.before-reset.bak', before);
           }
           await saveFile(this.path, data);

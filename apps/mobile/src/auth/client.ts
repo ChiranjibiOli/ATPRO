@@ -84,8 +84,8 @@ export type RequestInput = {
   pickupTime: string;
   maxTransitHours: number;
 };
-export type FareShare = {share:number;loadCost:number;distanceCost:number;carriedMeters:number;solo:number;savings:number};
-export type FareTotal = {total:number;solo:number;savings:number;rate:number;fullLoad:number};
+export type FareShare = {weightKg:number;perKg:number;share:number;loadCost:number;distanceCost:number};
+export type FareTotal = {total:number;perKg:number;fullLoad:number};
 export type HistoryEntry = {id:string;status:'delivered'|'cancelled';productName:string;quantityKg:number;marketName:string;at:string;fare?:number};
 export type TransportRequest = Omit<RequestInput, 'pickupDate' | 'pickupTime' | 'deliveryTime'> & {
   proposalCount?: number;
@@ -109,7 +109,7 @@ export type TransportRequest = Omit<RequestInput, 'pickupDate' | 'pickupTime' | 
 };
 
 export type Vehicle = {
-  rate?: number;
+  perKg?: number;
   fullLoad?: number;
   id: string;
   driverId: string;
@@ -152,7 +152,7 @@ export type RequestMatchPreview = {
     driverName?: string;
     canRequest?: boolean;
     verified?: boolean;
-    rate?: number;
+    perKg?: number;
     fullLoad?: number;
     shift?: { from: string; until: string } | null;
     startPinned?: boolean;
@@ -242,7 +242,7 @@ export type TripProgress = {
   actualKg?: number;
   cost?: number;
   share?: number;
-  rate?: number;
+  perKg?: number;
   fullLoad?: number;
   distanceCost?: number;
   loadCost?: number;
@@ -265,7 +265,7 @@ export type RequestDetail = {
     vehicleType: string;
     bodyType: string;
     capacityKg: number;
-    rate?: number;
+    perKg?: number;
     fullLoad?: number;
     verified?: boolean;
     quote?:FareShare;
@@ -289,6 +289,8 @@ export type Listing = Pick<
   revision?: number;
   allowProposals?: boolean;
   farmerVerified?: boolean;
+  distanceToPickup?:number;
+  distanceSource?:'gps'|'shift';
   farmerName?: string;
   farmerId?: string;
   windowEndsAt?: string;
@@ -310,6 +312,7 @@ export type Listing = Pick<
   }>;
 };
 export type Board = {
+  readyForAlerts?:boolean;
   requests: Listing[];
   invitationCount?: number;
   latestRequest?: TransportOffer | null;
@@ -354,7 +357,7 @@ export type Trip = {
   loadedKg?: number;
   drivingSeconds?: number;
   cost?: number;
-  rate?: number;
+  perKg?: number;
   fullLoad?: number;
   loadMinutes?: number;
   speedKmh?: number;

@@ -1,11 +1,15 @@
 import React, { useState } from 'react';
 import { View, Text } from 'react-native';
-import { LogOut } from 'lucide-react-native';
+import { LogOut, Sprout, Truck } from 'lucide-react-native';
 import { Button, Note, Page, Pair, s, Field, Link, c } from '../components/ui';
 import { useNav, useTask, useFeed } from '../navigation';
 import { apiRequest } from '../auth/client';
 import { words } from '../domain/forms';
+type Upload = { documents?: React.ComponentType<import('../components/DocumentPhotos').DocumentProps> };
 type Identity = {
+  documents: { key: string; label: string }[];
+  vehicleCount: number;
+  hasApprovedVehicle: boolean;
   strict: boolean;
   smsEnabled: boolean;
   sent: boolean;
@@ -15,14 +19,16 @@ type Identity = {
   verified: boolean;
   newVehicle: boolean;
 };
-function IdentityCheck() {
-  const { token, app } = useNav(),
+function IdentityCheck({ documents: Documents }: Upload) {
+  const { token, app, go } = useNav(),
     task = useTask();
   const feed = useFeed(() => apiRequest<Identity>('/api/auth/identity', 'GET', undefined, token));
   const [phone, setPhone] = useState(''),
     [code, setCode] = useState(''),
     [district, setDistrict] = useState('');
   const info = feed.data;
+  const Icon = app === 'driver' ? Truck : Sprout;
+  const driverMissing = app === 'driver' && info?.vehicleCount === 0;
   function post(action: string, body: object) {
     task.run(
       () => apiRequest('/api/auth/identity/' + action, 'POST', body, token),
@@ -38,10 +44,15 @@ function IdentityCheck() {
       <Note error message={task.error || feed.error} />
       {info ? (
         <>
-          <Text style={[s.label, { color: info.verified ? c.green : c.rust }]}>
-            {info.verified ? 'Verified' : 'Unverified'}
-            {info.strict ? '' : ' · Test mode'}
-          </Text>
+          <View style={s.row}>
+            {info.review === 'approved' && (app === 'farmer' || info.hasApprovedVehicle) ? (
+              <Icon size={23} color={c.green} />
+            ) : null}
+            <Text style={[s.label, { color: info.verified ? c.green : c.rust }]}>
+              {info.verified ? 'Verified' : info.review === 'approved' ? 'Documents approved' : 'Unverified'}
+              {info.strict ? '' : ' · Test mode'}
+            </Text>
+          </View>
           {info.phone ? (
             <Pair label="Phone verified" value={info.phone} />
           ) : info.smsEnabled ? (
@@ -72,9 +83,9 @@ function IdentityCheck() {
                 </>
               ) : null}
             </View>
-          ) : (
+          ) : info.strict ? (
             <Text style={s.body}>SMS verification is unavailable on this server.</Text>
-          )}
+          ) : null}
           <Pair label="Document check" value={info.review ? words(info.review) : 'Not submitted'} />
           {info.newVehicle && info.review === 'approved' ? (
             <Note message="New vehicles need a document check." />
@@ -86,7 +97,11 @@ function IdentityCheck() {
                 : 'Show the admin your original ID and farm records.'}
             </Text>
           ) : null}
-          {info.review !== 'pending' &&
+          {driverMissing ? (
+            <Button label="Add vehicle for review" icon={Truck} onPress={() => go({ name: 'addVehicle' })} />
+          ) : null}
+          {!driverMissing &&
+          info.review !== 'pending' &&
           (info.review !== 'approved' || info.newVehicle) &&
           (!info.strict || info.phone) ? (
             <>
@@ -96,11 +111,19 @@ function IdentityCheck() {
                 placeholder={info.district ?? 'Your district'}
                 onChangeText={setDistrict}
               />
-              <Button
-                label="Request in-person review"
-                busy={task.busy}
-                onPress={() => post('submit', { district: district || info.district })}
-              />
+              {Documents && info.documents ? (
+                <Documents
+                  fields={info.documents}
+                  busy={task.busy}
+                  submit={(photos) => post('submit', { district: district || info.district, photos })}
+                />
+              ) : (
+                <Button
+                  label="Request in-person review"
+                  busy={task.busy}
+                  onPress={() => post('submit', { district: district || info.district })}
+                />
+              )}
             </>
           ) : null}
         </>
@@ -164,7 +187,7 @@ function Password() {
     </View>
   );
 }
-export function AccountScreen() {
+export function AccountScreen({ documents }: Upload) {
   const { user, signOut } = useNav(),
     task = useTask();
   if (!user) return null;
@@ -175,7 +198,7 @@ export function AccountScreen() {
         <Pair label="Email" value={user.email} />
         <Pair label="Role" value={words(user.role)} />
       </View>
-      {user.role !== 'admin' ? <IdentityCheck /> : null}
+      {user.role !== 'admin' ? <IdentityCheck documents={documents} /> : null}
       <Password />
       <Note error message={task.error} />
       <Button

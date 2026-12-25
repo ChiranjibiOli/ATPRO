@@ -1,4 +1,4 @@
-import { validRates } from './vehicles.js';
+import { PER_KG, weightShare, vehiclePrice } from './fare-preview.js';
 import { verified } from './verification.js';
 import { validateCoordinates } from './geo.js';
 import { routeStop, localDate, sameDestination, grams } from './pooling.js';
@@ -67,9 +67,6 @@ export function rideContext(db, userId, id, input, now) {
     !compatibleHandlingLoad(loads)
   )
     return conflict('Check the booked cargo, pickup windows and market deadlines.');
-  if (vehicle.rate != null && (input.rate !== vehicle.rate || input.fullLoad !== vehicle.fullLoad))
-    return conflict('Use the published vehicle rates.');
-  if (!validRates(input)) return { status: 400, error: 'Check the full-load price and rate per km in NPR.' };
   if (
     db.strictVerification &&
     (!verified(
@@ -99,7 +96,20 @@ export function allocate(trip, stops) {
     ) / 1000;
   trip.weightKg = total / 1000;
   trip.remainingKg = (Math.round(trip.capacityKg * 1000) - total) / 1000;
-  if (!trip.rate) return;
+  // Retain the agreed charge only for rides already underway before the tariff changed.
+  if (!(trip.status === 'in_transit' && trip.rate && !trip.perKg)) {
+    trip.perKg = PER_KG;
+    trip.cost = 0;
+    let paisa = 0;
+    for (const [index, stop] of stops.entries()) {
+      const quote = weightShare(weights[index] / 1000);
+      stop.share = stop.loadCost = quote.share;
+      stop.distanceCost = 0;
+      paisa += Math.round(quote.share * 100);
+    }
+    trip.cost = paisa / 100;
+    return;
+  }
   // Each paid segment is divided only among the cargo already onboard.
   // The empty approach is excluded. Unused capacity is not billed.
   let basePaid = 0,
@@ -184,8 +194,7 @@ export function launch(context, input, matrix, now) {
     startPoint: points[0],
     marketPoint: points.at(-1),
     speedKmh: speedCap(),
-    rate: input.rate,
-    fullLoad: input.fullLoad,
+    ...vehiclePrice(vehicle),
     loadMinutes: input.loadMinutes,
     capacityKg: vehicle.maximumWeightKg,
     drivingSeconds: route.drivingSeconds,
@@ -227,7 +236,7 @@ export function arrive(db, id, userId, requestId, now) {
 }
 
 export function unstartedBooking(db, r) {
-  if (r.status!=='assigned') return;
+  if (r.status !== 'assigned') return;
   const a = db.tripAssignments?.find((a) => a.requestId === r.id && a.status === 'pending_pickup');
   return a && db.trips.find((t) => t.id === a.tripId && t.status === 'accepted');
 }
@@ -237,9 +246,9 @@ export function expiredBooking(db, r, now) {
     (pickupWindowEnd(r) > now && (!r.deliverBy || Date.parse(r.deliverBy) > now))
   )
     return;
-  return unstartedBooking(db,r);
+  return unstartedBooking(db, r);
 }
-export function releaseExpired(db, r, trip, reason='expired') {
+export function releaseExpired(db, r, trip, reason = 'expired') {
   db.tripAssignments = db.tripAssignments.filter((a) => a.requestId !== r.id);
   const rest = ordered(db, trip.id);
   if (rest.length) {
@@ -251,8 +260,8 @@ export function releaseExpired(db, r, trip, reason='expired') {
     trip.stopCount = rest.length;
     delete trip.plannedFare;
     delete trip.cost;
-    trip.drivingSeconds=0;
-    trip.twoOptMeters=0;
+    trip.drivingSeconds = 0;
+    trip.twoOptMeters = 0;
     trip.capacityKg ??= db.vehicles.find((v) => v.id === trip.vehicleId).maximumWeightKg;
     trip.weightKg = rest.reduce((sum, a) => sum + grams(a.weightKg), 0) / 1000;
     trip.remainingKg = (Math.round(trip.capacityKg * 1000) - grams(trip.weightKg)) / 1000;

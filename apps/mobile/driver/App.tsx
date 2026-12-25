@@ -1,3 +1,4 @@
+import { DocumentPhotos } from '../src/components/DocumentPhotos';
 import React from 'react';
 import { AlertListener, EventsScreen } from './alerts';
 import { AppShell } from '../src/AppShell';
@@ -6,7 +7,7 @@ import { useNav, type Screen } from '../src/navigation';
 import { LoginForm } from '../src/screens/AuthScreen';
 import { RegisterScreen } from '../src/screens/RegisterScreen';
 import { DriverWelcome } from './screens/DriverWelcome';
-import { DriverDashboardScreen, PickupScreen,PoolScreen } from './screens/DriverDashboardScreen';
+import { DriverDashboardScreen, PickupScreen, PoolScreen } from './screens/DriverDashboardScreen';
 import { DriverAvailabilityScreen } from './screens/DriverAvailabilityScreen';
 import { RegisterVehicleScreen } from './screens/RegisterVehicleScreen';
 import { DriverOffersScreen, PlanScreen } from './screens/DriverOffersScreen';
@@ -30,13 +31,16 @@ function workspace(page: Screen) {
   switch (page.name) {
     case 'events':
       return <EventsScreen />;
-    case 'pool':return <PoolScreen id={page.id}/>;
+    case 'pool':
+      return <PoolScreen id={page.id} />;
     case 'ride':
       return <RideScreen id={page.id} />;
     case 'pickup':
       return <PickupScreen id={page.id} />;
     case 'invitation':
       return <DriverOffersScreen id={page.id} />;
+    case 'addVehicle':
+      return <RegisterVehicleScreen fromProfile />;
     case 'vehicle':
       return <RegisterVehicleScreen />;
     case 'shift':
@@ -54,6 +58,7 @@ function workspace(page: Screen) {
 export default function DriverApp() {
   return (
     <AppShell
+      documents={DocumentPhotos}
       listener={<AlertListener />}
       app="driver"
       welcomeColor="#FFE6BF"

@@ -32,7 +32,8 @@ import {
   type LucideIcon,
 } from 'lucide-react-native';
 import { c, font } from '../theme/palette';
-import { useNav } from '../navigation';
+import {apiRequest} from '../auth/client';
+import { useFeed, useNav } from '../navigation';
 import { when, words } from '../domain/forms';
 import type { Listing } from '../auth/client';
 export { c, font };
@@ -148,6 +149,12 @@ export function Brand({ dark = false }: { dark?: boolean }) {
   );
 }
 type Feed = { data?: unknown; busy: boolean; error: string; refresh: () => void };
+function AccountButton(){
+  const {app,go,token}=useNav();
+  const feed=useFeed(async()=>app==='admin'?null:apiRequest<{review?:string;verified:boolean;hasApprovedVehicle:boolean}>('/api/auth/identity','GET',undefined,token));
+  const approved=feed.data?.review==='approved'&&(app!=='driver'||!!feed.data?.hasApprovedVehicle);
+  return <Round label={approved?(feed.data?.verified?'Verified ':'Documents approved · ')+app:'My account'} icon={approved?(app==='farmer'?Sprout:Truck):UserRound} onPress={()=>go({name:'profile'})}/>;
+}
 export function Page({
   title,
   subtitle,
@@ -163,13 +170,13 @@ export function Page({
   root?: boolean;
   footer?: ReactNode;
 }) {
-  const { back, go, user, notice } = useNav();
+  const { back, user, notice } = useNav();
   return (
     <KeyboardAvoidingView style={s.grow} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={[s.between, { paddingHorizontal: 20, paddingVertical: 10 }]}>
         {root ? (
           <View style={s.row}>
-            <Round label="My account" icon={UserRound} onPress={() => go({ name: 'profile' })} />
+            <AccountButton/>
             <View>
               <Text style={s.kicker}>{user?.role}</Text>
               <Text numberOfLines={1} style={[s.label, { maxWidth: 185 }]}>
@@ -408,9 +415,10 @@ export function LoadCard({
         {item.deliverBy ? ' · Market by ' + when(item.deliverBy).slice(-5) : ''}
       </Text>:null}
       {item.farmerVerified != null ? (
+        <View style={s.row}>{item.farmerVerified?<Sprout color={c.green} size={18}/>:null}
         <Text style={[s.tiny, { color: item.farmerVerified ? c.green : c.rust }]}>
           {item.farmerVerified ? 'Verified farmer' : 'Unverified farmer'}
-        </Text>
+        </Text></View>
       ) : null}
       <Journey from={item.pickupName || 'Private pickup'} to={item.marketName} />
       <View style={s.line} />

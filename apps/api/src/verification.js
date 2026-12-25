@@ -1,3 +1,4 @@
+import { documentsFor, documentSubmission } from './documents.js';
 import { randomUUID } from 'node:crypto';
 import { tokenDigest } from './auth.js';
 
@@ -32,7 +33,7 @@ export function verified(user, vehicleId) {
   return (
     !!user?.phoneVerifiedAt &&
     user.review?.status === 'approved' &&
-    (!vehicleId || user.review.vehicleIds.includes(vehicleId))
+    (!vehicleId || user.review.vehicleIds?.includes(vehicleId))
   );
 }
 const vehicles = (db, id) => (db.vehicles ?? []).filter((v) => v.driverId === id);
@@ -45,7 +46,8 @@ const offline = {
 const contact = (user) => (user.phoneVerifiedAt ? '•••• ' + user.phone.slice(-4) : undefined);
 export function createVerification({ store, now, limiter, sms, strict }) {
   return async (req, path, bodyJson) => {
-    const admin = path === '/api/admin/reviews';
+    const preview = /^\/api\/admin\/reviews\/([a-f0-9-]{36})\/documents$/.exec(path);
+    const admin = path === '/api/admin/reviews' || !!preview;
     const match = /^\/api\/auth\/identity(?:\/(send|confirm|submit))?$/.exec(path);
     if (!admin && !match) return;
     const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? '')?.[1];
@@ -59,6 +61,19 @@ export function createVerification({ store, now, limiter, sms, strict }) {
       user = account(db);
     if (!user) return { status: 401, error: 'Sign in again.' };
     if (admin !== (user.role === 'admin')) return denied;
+    if (preview) {
+      if (req.method !== 'GET') return { status: 405, error: 'Method not allowed.' };
+      const target = db.users.find((u) => u.review?.id === preview[1] && u.review.status === 'pending');
+      if (!target?.review.photos) return { status: 404, error: 'Documents are no longer available.' };
+      const fields = documentsFor(
+        target,
+        vehicles(db, target.id).filter((v) => target.review.vehicleIds.includes(v.id)),
+      );
+      return {
+        status: 200,
+        documents: fields.map((d) => ({ label: d.label, photo: target.review.photos[d.key] })),
+      };
+    }
     if (req.method === 'GET' && !match?.[1]) {
       if (admin)
         return {
@@ -73,6 +88,7 @@ export function createVerification({ store, now, limiter, sms, strict }) {
               email: u.email,
               phone: contact(u),
               district: u.review.district,
+              hasPhotos: !!u.review.photos,
               vehicles: vehicles(db, u.id)
                 .filter((v) => u.review.vehicleIds.includes(v.id))
                 .map((v) => ({ plate: v.registrationPlate, kg: v.maximumWeightKg, type: v.vehicleType })),
@@ -87,11 +103,16 @@ export function createVerification({ store, now, limiter, sms, strict }) {
         review: user.review?.status,
         verified: verified(user),
         district: user.review?.district,
+        documents: documentsFor(user, vehicles(db, user.id)),
+        vehicleCount: vehicles(db, user.id).length,
+        hasApprovedVehicle:
+          user.review?.status === 'approved' &&
+          vehicles(db, user.id).some((v) => user.review.vehicleIds?.includes(v.id)),
         newVehicle: vehicles(db, user.id).some((v) => !user.review?.vehicleIds.includes(v.id)),
       };
     }
     if (req.method !== 'POST') return { status: 405, error: 'Method not allowed.' };
-    const input = (await bodyJson(req)) ?? {};
+    const input = (await bodyJson(req, match?.[1] === 'submit' ? 2500000 : undefined)) ?? {};
     const save = (fn) =>
       store.transaction((data) => {
         const fresh = account(data);
@@ -105,6 +126,7 @@ export function createVerification({ store, now, limiter, sms, strict }) {
         if (!candidate || !['approved', 'rejected'].includes(input.decision)) return invalid;
         if (input.decision === 'approved' && input.checked !== true)
           return { status: 400, error: 'Confirm the original documents first.' };
+        delete candidate.review.photos;
         Object.assign(candidate.review, { status: input.decision, by: user.id, at: stamp() });
         return { status: 200, review: input.decision };
       });
@@ -123,7 +145,16 @@ export function createVerification({ store, now, limiter, sms, strict }) {
           return { status: 400, error: 'Enter your district.' };
         if (u.role === 'driver' && !vehicleIds.length)
           return { status: 400, error: 'Add your vehicle first.' };
-        u.review = { id: randomUUID(), district, vehicleIds, status: 'pending', submittedAt: stamp() };
+        const submission = documentSubmission(u, vehicles(data, u.id), input.photos);
+        if (submission.error) return { status: 400, error: submission.error };
+        u.review = {
+          id: randomUUID(),
+          district,
+          vehicleIds,
+          status: 'pending',
+          submittedAt: stamp(),
+          ...submission,
+        };
         return { status: 200, review: 'pending' };
       });
     if (user.phoneVerifiedAt) return invalid;

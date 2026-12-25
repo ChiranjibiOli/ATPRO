@@ -174,7 +174,7 @@ export function PlanScreen({ plan: p }: { plan: Plan }) {
         {['Same market and date','Payload capacity and vehicle type','Compatible produce and handling','Pickup windows, market deadline and transit limits','Driver shift and '+(p.plannedLoadMinutes??5)+' min loading per stop'].map(label=><View key={label} style={s.row}><CircleCheck size={18} color={c.green}/><Text style={[s.label,s.grow]}>{label}</Text></View>)}
         <Text style={s.tiny}>Checked using the road matrix and scheduled departure.</Text>
       </View>
-      {p.fare?<FareSummary fare={p.fare}/>:<Note message="Vehicle rates must be published to show estimated farmer fares."/>}
+      {p.fare?<FareSummary fare={p.fare}/>:null}
       <View style={s.card}>
         <Text style={s.h}>Optimized pickup order</Text>
         <View
