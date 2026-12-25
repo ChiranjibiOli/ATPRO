@@ -344,7 +344,7 @@ export function Badge({ status }: { status: string }) {
         backgroundColor: tone.bg,
         paddingVertical: 5,
         paddingHorizontal: 10,
-        borderRadius: 14,
+        borderRadius: 8,
       }}
     >
       <Text style={[s.tiny, { color: tone.ink }]}>{tone.label}</Text>
@@ -387,12 +387,12 @@ export function LoadCard({
   children?: ReactNode;
 }) {
   const Icon = { fruit: Apple, vegetable: Carrot, grain: Wheat, other: Package }[item.category] ?? Package;
-  const status=displayStatus??item.status,tone=statusTone(status);
+  const status=displayStatus??item.status;
   const content = (
-    <View style={[s.card,{backgroundColor:tone.bg,borderColor:tone.line,borderLeftWidth:4,borderLeftColor:tone.ink}]}>
+    <View style={[s.card,{borderRadius:15,padding:16,gap:compact?10:13}]}>
       <View style={s.between}>
-        <View style={[s.icon, { backgroundColor: c.white, borderWidth: 0, borderRadius: 15 }]}>
-          <Icon size={24} color={tone.ink} />
+        <View style={[s.icon, { backgroundColor: c.sand, borderWidth: 0, borderRadius: 12 }]}>
+          <Icon size={23} color={c.rust} />
         </View>
         <View style={s.grow}>
           <Text style={s.h}>{item.productName}</Text>
@@ -400,7 +400,7 @@ export function LoadCard({
             {item.quantityKg} kg · {words(item.handling)}
           </Text>
         </View>
-        <View style={{backgroundColor:c.white,borderRadius:10,paddingHorizontal:9,paddingVertical:5}}><Text style={[s.tiny,{color:tone.ink}]}>{tone.label}</Text></View>
+        <Badge status={status} />
       </View>
       {!compact?<Text style={s.tiny}>
         {words(item.category)} · {item.maxTransitHours} h max transit
@@ -415,8 +415,8 @@ export function LoadCard({
       <Journey from={item.pickupName || 'Private pickup'} to={item.marketName} />
       <View style={s.line} />
       <View style={s.between}>
-        <Text style={[s.body, s.grow]}>
-          Ready {when(item.pickupAt)}
+        <Text style={[s.body, s.grow,{fontSize:14}]}>
+          {when(item.pickupAt)}
           {item.windowEndsAt ? ' – ' + when(item.windowEndsAt).slice(-5) : ''} NPT
           {item.farmerName ? ' · ' + item.farmerName : ''}
         </Text>

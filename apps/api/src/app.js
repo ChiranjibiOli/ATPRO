@@ -1,3 +1,4 @@
+import { createManagement } from './management.js';
 import {verified,createVerification,configured,smsProvider} from './verification.js';
 import {createOperations} from './operations.js';
 import {capMatrix,speedCap,expiredBooking,releaseExpired,unstartedBooking} from './ride.js';
@@ -64,6 +65,7 @@ export function createApp({
   const planner = createPlanner(matrixProvider);
   const tracking = createTracking();
   const ops=createOperations({store,now,planner,matrixProvider,tracking,pushProvider,limiter});
+  const manage=createManagement({store,now,strict,ops,tracking});
   const alertDriver = (id) =>
     void notifyDriver(store, id, now(), pushProvider).catch(() =>
       console.warn('Push unavailable. Request saved in driver inbox.'),
@@ -72,6 +74,8 @@ export function createApp({
     try {
       const path = new URL(req.url ?? '/', 'http://localhost').pathname;
       if (path === '/api/health' && req.method === 'GET') return respond(res, 200, { status: 'ok' });
+      const management=await manage(req,path,bodyJson);
+      if(management){const {status,...payload}=management;return respond(res,status,payload);}
       const identityResult=await identity(req,path,bodyJson);
       if(identityResult){const {status,...payload}=identityResult;return respond(res,status,payload);}
       if(strict&&req.method!=='GET'&&path.startsWith('/api/farmer/')&&!path.endsWith('/cancel')&&!path.endsWith('/withdraw')&&!path.endsWith('/decline')&&!path.endsWith('/archive')){
@@ -225,12 +229,13 @@ export function createApp({
         const { fields, clean } = validateTransportRequest(data, now());
         if (Object.keys(fields).length) return respond(res, 400, { error: 'Check the request fields.', fields });
         const request = createRequest(clean, user.id, now());
-        await store.transaction(db2 => {
+        const saved=await store.transaction(db2 => {
+          if(!db2.users.some(u=>u.id===user.id&&u.role==='farmer')||!db2.sessions.some(s=>s.userId===user.id&&s.tokenHash===tokenDigest(token)&&Date.parse(s.expiresAt)>now()))return {value:false};
           db2.requests ??= [];
           db2.requests.push(request);
-          return { write: true };
+          return { write: true,value:true };
         });
-        return respond(res, 201, { request });
+        return saved?respond(res,201,{request}):respond(res,401,{error:'Session expired.'});
       }
       const matchParts = path.split('/');
       const matchRoute = matchParts.length === 6 &&
@@ -417,7 +422,7 @@ export function createApp({
             const invitation=data.offers?.find(o=>o.id===driverDecisionParts[1]);
             const request=data.requests?.find(r=>r.id===invitation?.requestId);
             if(outcome.status===200&&request?.revision===invitation.requestRevision)
-              ops.announce(data,request.farmerId,'Driver declined',user.name+' · '+request.productName,{screen:'detail',id:request.id});
+              ops.announce(data,request.farmerId,'Driver declined',user.name+' · '+request.productName,{screen:'detail',id:request.id,offerId:invitation.id});
             return outcome;
           });
           return respond(res,result.status,result.status===200?{offer:result.offer,...(result.trip?{trip:result.trip}:{})}:{error:result.error});
@@ -485,7 +490,7 @@ export function createApp({
             rideStatus:trip.status,plannedShare:trip.status==='accepted'?assignment.plannedShare:undefined,needsReplan:trip.needsReplan,startedAt:trip.startedAt,arrivedAt:assignment.arrivedAt,actualKg:assignment.actualKg,
             loadedKg:trip.loadedKg,capacityKg:trip.capacityKg,share:assignment.share,cost:trip.cost,rate:trip.rate,fullLoad:trip.fullLoad,loadCost:assignment.loadCost,distanceCost:assignment.distanceCost,carriedMeters:assignment.carriedMeters,
             estimatedAt:trip.status==='accepted'?undefined:assignment.estimatedAt, estimatedDelivery:trip.status==='accepted'?undefined:trip.estimatedDelivery, weightKg:trip.weightKg,
-            distanceMeters:trip.distanceMeters, savedMeters:trip.savedMeters } : null;
+            distanceMeters:trip.distanceMeters, savedMeters:trip.savedMeters } : (own.historyReceipt??null);
           return respond(res, 200, { request: { ...own, canReschedule:!!expiredBooking(db,own,now()),canCancel:own.status==='pending'||!!unstartedBooking(db,own),revision: own.revision ?? 1, onBoard:openPickup(own,now()) },offers,progress,proposals:visibleBids(db,own,now()) });
         }
         const input = await bodyJson(req);
@@ -514,7 +519,7 @@ export function createApp({
             const expired=expiredBooking(data,current,now());
             if(expired){
               releaseExpired(data,current,expired);
-              ops.announce(data,expired.driverId,'Pickup rescheduled',current.productName+' · '+current.quantityKg+' kg',{screen:'trips'});
+              ops.announce(data,expired.driverId,'Pickup rescheduled',current.productName+' · '+current.quantityKg+' kg',{screen:'trips',requestId:current.id});
             }
             if(current.status!=='pending')
               return {status:409,error:'Only pending or expired unstarted bookings can be edited.'};
@@ -536,7 +541,7 @@ export function createApp({
               b.status='withdrawn';
             }
             current.status='cancelled';
-            for(const driverId of notify)ops.announce(data,driverId,'Pickup cancelled',current.productName+' · '+current.quantityKg+' kg',{screen:'trips'});
+            for(const driverId of notify)ops.announce(data,driverId,'Pickup cancelled',current.productName+' · '+current.quantityKg+' kg',{screen:'trips',requestId:current.id});
             if(trip&&data.trips.some(t=>t.id===trip.id))ops.notifyTrip(data,trip.id,'Route changed');
           }
           current.revision = (current.revision ?? 1) + 1;
@@ -564,12 +569,14 @@ export function createApp({
         const {fields,clean}=validateVehicle(data);
         if (Object.keys(fields).length) return respond(res,400,{error:'Check the vehicle fields.',fields});
         const result=await store.transaction(db2=>{
+          if(!db2.users.some(u=>u.id===user.id&&u.role==='driver')||!db2.sessions.some(s=>s.userId===user.id&&s.tokenHash===tokenDigest(token)&&Date.parse(s.expiresAt)>now()))return {value: false};
           db2.vehicles??=[];
           if(db2.vehicles.some(v=>v.registrationPlate===clean.registrationPlate)) return {value:null};
           const vehicle=createVehicle(clean,user.id,now());
           db2.vehicles.push(vehicle);
           return {write:true,value:vehicle};
         });
+        if(result===false)return respond(res,401,{error:'Session expired.'});
         return result ? respond(res,201,{vehicle:result}) : respond(res,409,{error:'Vehicle registration plate already exists.'});
       }
 
@@ -599,6 +606,7 @@ export function createApp({
         const {fields,clean}=validateAvailability(input,now());
         if (Object.keys(fields).length) return respond(res,400,{error:'Check availability fields.',fields});
         const saved=await store.transaction(data=>{
+          if(!data.sessions.some(s=>s.userId===user.id&&s.tokenHash===tokenDigest(token)&&Date.parse(s.expiresAt)>now()))return {value:'expired'};
           const owned=(data.vehicles??[]).some(v=>v.id===vehicle.id&&v.driverId===user.id);
           if (!owned) return {value:null};
           if (occupied(data, vehicle, clean.date)) return {value:'booked'};
@@ -609,6 +617,7 @@ export function createApp({
           else data.availability.push(declaration);
           return {write:true,value:declaration};
         });
+        if(saved==='expired')return respond(res,401,{error:'Session expired.'});
         if (saved === 'booked') return respond(res,409,{error:'Finish the booked trip before changing this shift.'});
         return saved ? respond(res,200,{availability:saved}) : respond(res,404,{error:'Vehicle not found.'});
       }

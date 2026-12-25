@@ -2,13 +2,19 @@
 
 ATPRO has **three separate mobile apps** in one repository on `main`. Each Expo project has its own executable entry point, launcher icon, application ID, login and session storage. All three use one Node.js API and one data store.
 
+## Manage users in Admin
+
+Open **Settings → Users → Farmers or Drivers**. Select a person to inspect and delete individual records, clear their activity or delete their account. **Settings → Reset test data** is for a whole demo server. Review the counts and choose whether to keep all accounts or only admins.
+
+[Admin guide and screenshots](docs/ADMIN.md) · [Users](docs/screens/admin-users.png) · [Request details](docs/screens/admin-request.png) · [Demo reset](docs/screens/admin-reset.png)
+
 ## Book a driver
 
 [Ride walkthrough, screenshots, cost example and verification setup](docs/RIDES.md)
 
 [Active pickups](docs/screens/active-pickups.png) · [Delivery history](docs/screens/delivery-history.png) · [Add pickups](docs/screens/add-pickups.png) · [Route review](docs/screens/route-review.png) · [Farmer fare](docs/screens/shared-fare.png)
 
-**Review offers** lets the farmer approve a driver's proposal. **Accept** reserves payload. **Find more pickups** adds compatible farmers to an unstarted trip. **Review route** shows feasibility, savings and estimated fares. **Start ride** recalculates the order, sends ETAs and opens the driver’s next stop. Farmer Home shows active pickups by status; Alerts contains clickable delivery history. Farmers can cancel before departure or remove a closed record from their history. Admin retains the record. Use **Admin → Live** to follow active rides and **Admin → Reviews** for document checks.
+**Review offers** lets the farmer approve a driver's proposal. **Accept** reserves payload. **Find more pickups** adds compatible farmers to an unstarted trip. **Review route** shows feasibility, savings and estimated fares. **Start ride** recalculates the order, sends ETAs and opens the driver’s next stop. Farmer Home shows active pickups by status; Alerts contains clickable delivery history. Farmers can cancel before departure or remove a closed record from their history. Admins can still view or delete that record. Use **Admin → Live** to follow active rides and **Admin → Reviews** for document checks.
 
 Choose a pickup date in AD or BS and select a driver, even if they have no shift yet. The driver can set a shift, decline, or review and accept a pooled route. On the delivery day, booked farmers can follow the driver when location sharing is on.
 

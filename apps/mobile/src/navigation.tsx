@@ -20,9 +20,15 @@ export type Screen =
         | 'trips'
         | 'profile'
         | 'events'
+        | 'settings'
+        | 'resetDemo'
         | 'reviews'
         | 'rides';
     }
+  | { name:'users'; role:'farmer'|'driver' }
+  | { name:'member'; id:string }
+  | { name:'activity'; id:string; kind:import('../admin/api').WorkKind }
+  | { name:'record'; id:string; kind:import('../admin/api').WorkKind; recordId:string }
   | { name: 'shift'; vehicleId?: string; date?: string }
   | { name: 'login'; email?: string }
   | { name: 'form'; existing?: TransportRequest }

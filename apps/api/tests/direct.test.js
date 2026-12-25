@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createApp } from '../src/app.js';
 import { JsonStore } from '../src/store.js';
-import { newToken, tokenDigest } from '../src/auth.js';
+import { newToken, tokenDigest, passwordHash } from '../src/auth.js';
 import { roadShape } from '../src/osrm.js';
 import { createTracking } from '../src/tracking.js';
 import { sendPush } from '../src/direct.js';
@@ -572,4 +572,268 @@ test('pooling quotes, cancellation and history stay consistent across accounts a
   await api('Rita',otherUrl+'/archive',200,{revision:delivered.revision});
   assert.equal((await api('Rita','auth/notifications')).history.length,0);
   assert.equal((await api('Admin','admin/requests')).requests.find(r=>r.id===other.id).status,'delivered');
+});
+
+const usersPath = 'admin/users';
+const resetPath = 'admin/test-data/reset';
+async function managed(t, options = { strict: false }) {
+  const env = await fixture(t, options);
+  const { api, store } = env;
+  const ids = Object.fromEntries((await store.read()).users.map((u) => [u.name, u.id]));
+  const urlFor = (n) => usersPath + '/' + ids[n];
+  const detail = (n) => api('Admin', urlFor(n));
+  async function act(n, action, expected = 200, body = {}) {
+    const { version } = await detail(n);
+    return api('Admin', urlFor(n) + '/' + action, expected, { version, confirm: ids[n], ...body });
+  }
+  const erase = (n, kind, id, expected = 200) => act(n, 'records/remove', expected, { kind, id });
+  async function reset(mode, expected = 200, confirm = 'RESET', version) {
+    return api('Admin', resetPath, expected, {
+      mode,
+      confirm,
+      version: version ?? (await api('Admin', resetPath)).version,
+    });
+  }
+  async function book() {
+    await api('Hari', 'driver/vehicles/' + env.vehicleId + '/availability', 200, shift);
+    const other = (
+      await api('Rita', 'farmer/requests', 201, {
+        ...load,
+        quantityKg: 200,
+        pickupAddress: 'Thimi',
+        pickupCoordinates: point(27.67),
+      })
+    ).request;
+    const { plan } = await api(
+      'Hari',
+      'driver/requests/' + env.request.id + '/vehicles/' + env.vehicleId + '/route',
+      200,
+      {},
+    );
+    const { trip } = await api('Hari', 'driver/plans/' + plan.planId + '/accept', 200, {});
+    assert.equal(plan.stops.length, 2);
+    return { other, trip, path: 'driver/trips/' + trip.id };
+  }
+  async function start(path) {
+    env.advance(3600000);
+    await api('Hari', path + '/start', 200, { revision: 1, rate: 30, fullLoad: 1000, loadMinutes: 5 });
+  }
+  async function complete(path) {
+    for (const a of (await api('Hari', path)).trip.stops) {
+      const pickup = path + '/pickups/' + a.requestId;
+      await api('Hari', pickup + '/arrive', 200, {});
+      await api('Hari', pickup + '/confirm', 200, { actualKg: a.weightKg });
+    }
+    await api('Hari', path + '/deliver', 200, {});
+  }
+  return { ...env, ids, urlFor, detail, act, erase, reset, book, start, complete };
+}
+
+test('admin directory shows separate farmer and driver activity, with masked identity and no secrets', async (t) => {
+  const { api, store, detail, ids, urlFor, request, vehicleId } = await managed(t);
+  await store.transaction((db) => {
+    Object.assign(
+      db.users.find((u) => u.id === ids.Sita),
+      {
+        phoneVerifiedAt: '2030-01-01',
+        phone: '9800000001',
+        passwordHash: 'private',
+        passwordSalt: 'secret',
+        review: { status: 'approved', district: 'Surkhet', vehicleIds: [] },
+      },
+    );
+    return { write: true };
+  });
+  await api('none', usersPath, 401);
+  for (const role of ['Sita', 'Hari']) {
+    await api(role, usersPath, 403);
+    await api(role, urlFor('Sita'), 403);
+    await api(role, urlFor('Sita') + '/remove', 403, { confirm: ids.Sita });
+    await api(role, resetPath, 403, { confirm: 'RESET', mode: 'accounts' });
+  }
+  await api('Admin', urlFor('Admin'), 404);
+  await api('Admin', urlFor('Admin') + '/remove', 404, { confirm: ids.Admin });
+  const directory = await api('Admin', usersPath);
+  assert.equal(directory.users.length, 4);
+  assert.ok(directory.users.every((u) => u.role !== 'admin'));
+  assert.equal(directory.users.find((u) => u.id === ids.Sita).verified, true);
+  const sita = await detail('Sita');
+  assert.doesNotMatch(
+    JSON.stringify([sita, directory]),
+    /9800000001|password|tokenHash|pushToken|latitude|longitude|challenge|private|secret/,
+  );
+  assert.equal(sita.groups.requests[0].id, request.id);
+  assert.equal(sita.groups.vehicles.length, 0);
+  assert.equal((await detail('Hari')).groups.vehicles[0].id, vehicleId);
+  await api('Admin', urlFor('Sita') + '/remove', 400, {});
+  await api('Admin', urlFor('Sita') + '/remove', 409, { confirm: ids.Sita, version: 'stale' });
+  await api('Admin', urlFor('Sita') + '/clear', 400, { confirm: ids.Rita, version: sita.version });
+  await api('Admin', urlFor('Hari') + '/remove', 405);
+  await api('Admin', urlFor('Hari') + '/records/remove', 400, {
+    confirm: ids.Hari,
+    version: (await detail('Hari')).version,
+    kind: 'sessions',
+    id: ids.Sita,
+  });
+});
+
+test('deleting individual work respects owner boundaries, linked offers, shifts and notices', async (t) => {
+  const { api, store, erase, detail, vehicleId, rival, url, request } = await managed(t);
+  await erase('Rita', 'requests', request.id, 404);
+  await erase('Hari', 'vehicles', rival, 404);
+  await api('Hari', 'driver/vehicles/' + vehicleId + '/availability', 200, shift);
+  const { id } = await api('Hari', 'driver/requests/' + request.id + '/propose', 201, {
+    revision: 1,
+    vehicleId,
+  });
+  assert.equal((await detail('Sita')).groups.proposals[0].id, id);
+  assert.equal((await detail('Hari')).groups.proposals[0].id, id);
+  const alert = (await detail('Sita')).groups.notifications[0];
+  await erase('Rita', 'notifications', alert.id, 404);
+  await erase('Sita', 'notifications', alert.id);
+  await erase('Hari', 'proposals', id);
+  await api('Sita', 'farmer/proposals/' + id + '/accept', 404, {});
+  const { offer } = await api('Sita', url + '/direct', 201, { revision: 1, vehicleId });
+  await erase('Hari', 'offers', offer.id);
+  assert.equal((await api('Sita', url)).offers.length, 0);
+  const slot = (await detail('Hari')).groups.schedules[0].id;
+  await erase('Hari', 'schedules', slot);
+  assert.equal((await api('Hari', 'driver/availability')).availability.length, 0);
+  await erase('Hari', 'vehicles', vehicleId);
+  assert.equal((await api('Hari', 'driver/vehicles')).vehicles.length, 0);
+  await erase('Sita', 'requests', request.id);
+  assert.equal((await store.read()).requests.length, 0);
+  assert.equal((await api('Admin', 'admin/requests')).requests.length, 0);
+  assert.equal((await api('Maya', 'driver/vehicles')).vehicles[0].id, rival);
+});
+
+test('removing one booked farmer releases capacity without losing another farmer or resending old alerts', async (t) => {
+  const { api, store, act, book, request, ids, detail, erase, messages } = await managed(t);
+  const { path, other } = await book();
+  await erase('Hari', 'schedules', (await detail('Hari')).groups.schedules[0].id, 409);
+  await api('Rita', 'auth/notifications', 200, { token: 'ExpoPushToken[still_booked]' });
+  await act('Sita', 'remove');
+  await api('Sita', 'auth/me', 401);
+  const trip = (await api('Hari', path)).trip;
+  assert.equal(trip.weightKg, 200);
+  assert.equal(trip.remainingKg, 300);
+  assert.equal(trip.stops[0].requestId, other.id);
+  assert.equal(trip.stops[0].sequence, 1);
+  assert.equal(trip.needsReplan, true);
+  assert.equal((await api('Rita', 'farmer/requests/' + other.id)).request.status, 'assigned');
+  assert.equal((await api('Hari', 'auth/notifications')).events[0].title, 'Pickup removed');
+  assert.equal((await api('Rita', 'auth/notifications')).events[0].title, 'Route changed');
+  assert.equal(messages.filter((m) => m.title === 'Booking confirmed').length, 0);
+  const stored = JSON.stringify(await store.read());
+  assert.ok(!stored.includes(ids.Sita) && !stored.includes(request.id));
+  await act('Hari', 'clear');
+  assert.equal((await detail('Hari')).groups.vehicles.length, 1);
+  assert.equal((await detail('Hari')).groups.schedules.length, 0);
+  assert.equal((await api('Rita', 'farmer/requests/' + other.id)).request.status, 'pending');
+  await api('Hari', 'auth/me', 401);
+});
+
+test('active trip, its accounts and its vehicle are protected and completed farmer fares survive driver deletion', async (t) => {
+  const { api, erase, act, start, book, complete, vehicleId, url, store, ids, request, detail } =
+    await managed(t);
+  const { trip, path } = await book();
+  await start(path);
+  await act('Hari', 'remove', 409);
+  await act('Sita', 'clear', 409);
+  assert.equal((await detail('Hari')).groups.trips[0].canDelete, false);
+  await erase('Hari', 'trips', trip.id, 409);
+  await erase('Hari', 'vehicles', vehicleId, 409);
+  await erase('Sita', 'requests', request.id, 409);
+  await complete(path);
+  const total = (await api('Sita', url)).progress.share;
+  await act('Hari', 'remove');
+  const db = await store.read();
+  assert.equal(db.trips.length, 0);
+  assert.equal(db.tripAssignments.length, 0);
+  assert.ok(!db.sessions.some((s) => s.userId === ids.Hari));
+  assert.equal((await api('Sita', 'auth/notifications')).history[0].fare, total);
+  assert.equal((await api('Sita', url)).progress.share, total);
+  assert.equal((await api('Sita', url)).request.status, 'delivered');
+});
+
+test('deleting one completed pickup leaves the other delivery and fare intact', async (t) => {
+  const { api, book, erase, start, complete, request } = await managed(t);
+  const { path, other, trip } = await book();
+  await start(path);
+  await complete(path);
+  const url = 'farmer/requests/' + other.id;
+  const fare = (await api('Rita', url)).progress.share;
+  await erase('Sita', 'requests', request.id);
+  const result = (await api('Hari', path)).trip;
+  assert.equal(result.stops.length, 1);
+  assert.equal(result.stops[0].share, fare);
+  assert.equal(result.cost, fare);
+  assert.equal((await api('Sita', 'auth/notifications')).history.length, 0);
+  await erase('Hari', 'trips', trip.id);
+  assert.equal((await api('Rita', url)).progress.share, fare);
+});
+
+test('bulk demo reset checks preview, protects admin sessions and stores a private backup', async (t) => {
+  const { api, reset, store, book, start, ids, detail, vehicleId, restart } = await managed(t);
+  const password = newToken(),
+    { hash, salt } = await passwordHash(password);
+  await store.transaction((db) => {
+    Object.assign(
+      db.users.find((u) => u.id === ids.Admin),
+      {
+        email: 'admin@example.org',
+        passwordHash: hash,
+        passwordSalt: salt,
+      },
+    );
+    return { write: true };
+  });
+  const preview = await api('Admin', resetPath);
+  assert.equal(preview.allowed, true);
+  await reset('activity', 400, '');
+  await reset('other', 400);
+  const { path } = await book();
+  await reset('activity', 409, 'RESET', preview.version);
+  await start(path);
+  await reset('activity', 400);
+  const { readFile, stat } = await import('node:fs/promises');
+  const backup = store.path + '.before-reset.bak';
+  await assert.rejects(readFile(backup), { code: 'ENOENT' });
+  const result = await reset('activity', 200, 'RESET RIDES');
+  assert.equal(result.counts.active, 0);
+  await reset('activity', 409);
+  const data = JSON.parse(await readFile(backup, 'utf8'));
+  assert.equal(data.sessions.length, 0);
+  assert.equal(data.trips[0].status, 'in_transit');
+  assert.equal((await stat(backup)).mode & 0o777, 0o600);
+  assert.equal((await detail('Hari')).groups.vehicles[0].id, vehicleId);
+  assert.equal((await detail('Sita')).groups.requests.length, 0);
+  await api('Rita', 'auth/me', 401);
+  await reset('accounts');
+  await restart();
+  assert.deepEqual(
+    (await store.read()).users.map((u) => u.id),
+    [ids.Admin],
+  );
+  assert.equal((await api('Admin', usersPath)).users.length, 0);
+  assert.equal((await api('Admin', 'admin/requests')).summary.vehicles, 0);
+  assert.equal((await api('Admin', 'auth/me')).user.id, ids.Admin);
+  const login = await api('none', 'auth/login', 200, { role: 'admin', email: 'admin@example.org', password });
+  assert.equal(login.user.id, ids.Admin);
+});
+
+test('strict mode rejects bulk reset and a failed backup aborts the demo reset', async (t) => {
+  const options = { strict: false };
+  const { api, reset, store, restart } = await managed(t, options);
+  options.strict = true;
+  await restart();
+  assert.equal((await api('Admin', resetPath)).allowed, false);
+  await reset('accounts', 403);
+  options.strict = false;
+  await restart();
+  const { mkdir } = await import('node:fs/promises');
+  await mkdir(store.path + '.before-reset.bak');
+  t.mock.method(console, 'error', () => {});
+  await reset('activity', 503);
+  assert.equal((await store.read()).requests.length, 1);
 });

@@ -17,6 +17,9 @@ for (const role of roles) {
       role + ' must include only its own API calls',
     );
   }
+  for (const endpoint of ['/api/admin/users', '/api/admin/test-data/reset']) {
+    assert.equal(bundle.includes(endpoint), role === 'admin', role + ' account management boundary');
+  }
   assert.equal(bundle.includes('/api/auth/register'), role !== 'admin', role + ' registration boundary');
   assert.ok(bundle.includes('/api/auth/login'), role + ' must include sign-in');
   console.log('Verified Android bundle for ATPRO ' + role);

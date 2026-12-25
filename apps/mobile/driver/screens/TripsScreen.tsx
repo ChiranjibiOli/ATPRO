@@ -242,6 +242,7 @@ export function RideScreen({ id }: { id: string }) {
               <TripMap key={'active-'+id} trip={t} autoShare={share} />
             </>
           ) : null}
+          {t.historyEdited ? <Note message="Totals reflect remaining pickups. Distance covers the original route." /> : null}
           {t.cost != null ? (
             <View style={s.card}>
               <Text style={s.kicker}>{next ? 'Estimated fare' : 'Trip total'}</Text>

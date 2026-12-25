@@ -16,7 +16,7 @@ Farmer, Driver and Admin run as three separate apps on one API. The screenshots 
 | --- | --- | --- |
 | ![Add pickups](screens/add-pickups.png) | ![Route review](screens/route-review.png) | ![Farmer fare breakdown](screens/fare-breakdown.png) |
 
-[Delivered receipt and remove-from-history action](screens/delivery-receipt.png). These screenshots render the actual app screens in a phone-sized browser harness with sample accounts, mocked API responses and no native GPS/push service. Backend integration tests independently exercise the real API state changes.
+[Delivered receipt and remove-from-history action](screens/delivery-receipt.png). These screenshots render the app screens in a phone-sized browser with sample accounts and no native GPS or push service. The active pickups and history previews use a temporary local API. Other previews use mocked responses. Backend integration tests independently exercise the real API state changes.
 
 ## Try it with two farms
 
@@ -29,8 +29,8 @@ Farmer, Driver and Admin run as three separate apps on one API. The screenshots 
 7. Open **Driver → Trips → Ride now**, **Farmer → My harvest → pickup**, and **Admin → Live → View ride**. The driver can share or stop sharing location. A farmer sees their own pins. Admin sees the active itinerary. The driver map includes the road line when available.
 8. At the next stop, tap **Arrived** and enter the actual kg. Tap **Load produce**. ATPRO checks remaining commitments, updates the fare and timetable, then displays the next stop. **Confirm delivery** appears after the final pickup. The driver reports these events manually.
 9. A pending pickup can be edited, including its ready time and market deadline. For a missed booking that never started, **Reschedule pickup** releases that load, preserves the other bookings and reposts it for fresh approval. Check the revised order at departure. Started rides cannot be edited this way.
-10. **My harvest** shows only active pickups: amber pending, blue assigned, and violet on ride. Tap a colored count to filter, then tap a card to see the full details. **Alerts** has clickable green delivered and red cancelled records. These records persist independently of the most recent 60 notifications.
-11. **Cancel pickup** or **Cancel booking** is available until departure. It withdraws offers, releases only the cancelled load, notifies the driver and remaining farmers, and invalidates the old route and quote. If no loads remain, the unstarted trip is removed. If loads remain, review again or start to calculate a fresh route. **Remove from history** hides a closed request from the farmer but keeps the record for Admin. No deletion or cancellation can modify a ride after departure.
+10. **My harvest** shows active pickups on white cards with small status labels. Tap Pending, Assigned or On ride to filter, then open a card for details. **Alerts** has clickable delivered and cancelled records. These records persist independently of the most recent 60 notifications.
+11. **Cancel pickup** or **Cancel booking** is available until departure. It withdraws offers, releases only the cancelled load, notifies the driver and remaining farmers, and invalidates the old route and quote. If no loads remain, the unstarted trip is removed. If loads remain, review again or start to calculate a fresh route. **Remove from history** hides a closed request from the farmer but keeps the record for Admin. Active rides are protected from individual deletion and cancellation. See [Admin settings](ADMIN.md) for shared-trip cleanup and the demo reset.
 
 ## How the route changes
 

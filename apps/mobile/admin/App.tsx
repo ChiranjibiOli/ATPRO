@@ -1,4 +1,12 @@
 import React from 'react';
+import {
+  SettingsScreen,
+  UsersScreen,
+  MemberScreen,
+  ActivityScreen,
+  RecordScreen,
+  ResetDemoScreen,
+} from './screens/Management';
 import { AdminRides, AdminReviews } from './screens/Operations';
 import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
 import { LockKeyhole } from 'lucide-react-native';
@@ -58,7 +66,19 @@ export default function AdminApp() {
       welcomeColor="#122E49"
       entry={() => <AdminLogin />}
       workspace={(page) =>
-        page.name === 'rides' ? (
+        page.name === 'settings' ? (
+          <SettingsScreen />
+        ) : page.name === 'users' ? (
+          <UsersScreen role={page.role} />
+        ) : page.name === 'member' ? (
+          <MemberScreen id={page.id} />
+        ) : page.name === 'activity' ? (
+          <ActivityScreen id={page.id} kind={page.kind} />
+        ) : page.name === 'record' ? (
+          <RecordScreen id={page.id} kind={page.kind} recordId={page.recordId} />
+        ) : page.name === 'resetDemo' ? (
+          <ResetDemoScreen />
+        ) : page.name === 'rides' ? (
           <AdminRides />
         ) : page.name === 'monitor' ? (
           <AdminRides id={page.id} />

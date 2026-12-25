@@ -51,18 +51,17 @@ export function createOperations({ store, now, planner, matrixProvider, tracking
       announce(db, r.farmerId, event, message, { screen: 'detail', id: r.id });
     }
   }
-  async function commit(action) {
+  async function commit(action, {backup=false}={}) {
     const result = await store.transaction((db) => {
-      const last = db.notifications?.[0]?.id;
+      const previous = new Set((db.notifications??[]).map(e=>e.id));
       const value = action(db);
       const write = value.status >= 200 && value.status < 300;
       const messages = [];
       if (write)
         for (const e of db.notifications ?? []) {
-          if (e.id === last) break;
-          messages.push(e);
+          if (!previous.has(e.id)) messages.push(e);
         }
-      return { write, value: { value, messages } };
+      return { write, backup, value: { value, messages } };
     });
     for (const m of result.messages)
       void alert(m.userId, m.title, m.body, m.data).catch(() =>
@@ -112,7 +111,7 @@ export function createOperations({ store, now, planner, matrixProvider, tracking
       const own = (db.requests??[]).filter(r=>r.farmerId===id);
       const archived=new Set(own.filter(r=>r.archivedAt).map(r=>r.id));
       const history=user.role==='farmer'?own.filter(r=>!r.archivedAt&&['delivered','cancelled'].includes(r.status)).map(r=>{
-        const a=(db.tripAssignments??[]).find(a=>a.requestId===r.id);
+        const a=(db.tripAssignments??[]).find(a=>a.requestId===r.id)??r.historyReceipt;
         return {id:r.id,status:r.status,productName:r.productName,quantityKg:a?.actualKg??r.quantityKg,
           marketName:r.marketName,at:r.updatedAt??r.createdAt,fare:r.status==='delivered'?a?.share:undefined};
       }).sort((a,b)=>b.at.localeCompare(a.at)):undefined;
@@ -217,7 +216,7 @@ export function createOperations({ store, now, planner, matrixProvider, tracking
         if (sent.status === 201)
           announce(data, r.farmerId, 'Pickup offer', user.name + ' · ' + r.productName, {
             screen: 'detail',
-            id: r.id,
+            id: r.id, offerId:sent.id,
           });
         return sent;
       }
@@ -234,7 +233,7 @@ export function createOperations({ store, now, planner, matrixProvider, tracking
         driverId,
         approved ? 'Pickup approved' : 'Pickup declined',
         r.productName + ' · ' + r.quantityKg + ' kg',
-        { screen: approved ? 'trips' : 'dashboard' },
+        { screen: approved ? 'trips' : 'dashboard', requestId:r.id, offerId:bid.id },
       );
       return { status: 200, decision: pending.status };
     });

@@ -113,6 +113,7 @@ export function board(db, admin, now, driverId) {
         trip: tripSummary(r),
         pickupName: r.pickupAddress,
         farmerName: names.get(r.farmerId) ?? 'Unknown farmer',
+        farmerId: r.farmerId,
       })),
   };
 }
@@ -227,6 +228,7 @@ export function tripsFor(db, driverId) {
         rate: t.rate ?? db.vehicles?.find((v) => v.id === vehicleId)?.rate,
         fullLoad: t.fullLoad ?? db.vehicles?.find((v) => v.id === vehicleId)?.fullLoad,
         cost: t.cost,
+        historyEdited: t.historyEdited,
         loadMinutes: t.loadMinutes,
         speedKmh: t.speedKmh,
         savedMeters: t.savedMeters,

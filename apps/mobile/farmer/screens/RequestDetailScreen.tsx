@@ -448,7 +448,7 @@ export function RequestDetailScreen({ id }: { id: string }) {
             </>
           ) : null}
           {r.status==='assigned'&&r.canCancel?<Button label="Cancel booking" variant="danger" busy={task.busy} onPress={()=>confirmAction('Cancel this booking?','Your load will be removed from the trip and the driver notified.','Cancel booking',()=>task.run(()=>cancelFarmerRequest(token,id,r.revision),()=>replace({name:'events'})),true)}/>:null}
-          {!r.archivedAt&&['cancelled','delivered'].includes(r.status)?<Button label="Remove from history" variant="danger" busy={task.busy} onPress={()=>confirmAction('Remove this record from Alerts?','This hides it from your request history. Admin retains the transport record.','Remove',()=>task.run(()=>archiveFarmerRequest(token,id,r.revision),()=>replace({name:'events'})),true)}/>:null}
+          {!r.archivedAt&&['cancelled','delivered'].includes(r.status)?<Button label="Remove from history" variant="danger" busy={task.busy} onPress={()=>confirmAction('Remove this record from Alerts?','This hides it from your request history. An admin can still view or delete the record.','Remove',()=>task.run(()=>archiveFarmerRequest(token,id,r.revision),()=>replace({name:'events'})),true)}/>:null}
           {history?.length ? (
             <View style={s.card}>
               <Text style={s.h}>Request history</Text>

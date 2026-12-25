@@ -290,6 +290,7 @@ export type Listing = Pick<
   allowProposals?: boolean;
   farmerVerified?: boolean;
   farmerName?: string;
+  farmerId?: string;
   windowEndsAt?: string;
   deliverBy?: string | null;
   odor?: RequestInput['odor'];
@@ -342,6 +343,7 @@ export type Plan = {
   stops: (Listing & { estimatedAt: string; booked: boolean; quote?:FareShare })[];
 };
 export type Trip = {
+  historyEdited?: boolean;
   farmerCount?:number;
   plannedFare?:FareTotal;
   plannedLoadMinutes?:number;

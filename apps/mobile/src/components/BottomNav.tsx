@@ -2,6 +2,7 @@ import React from 'react';
 import { Keyboard, Pressable, View, Text } from 'react-native';
 import {
   House,
+  Settings,
   CirclePlus,
   Bell,
   UserRound,
@@ -44,20 +45,24 @@ export function BottomNav({ select }: { select: (target: Screen) => void }) {
   const items: Tab[] = [
     [{ name: 'dashboard' }, 'Home', House],
     ...tabs[app],
-    [{ name: 'profile' }, 'Profile', UserRound],
+    app === 'admin'
+      ? [{ name: 'settings' }, 'Settings', Settings]
+      : [{ name: 'profile' }, 'Profile', UserRound],
   ];
   const current =
-    page.name === 'detail' && page.source === 'events'
-      ? 'events'
-      : page.name === 'ride' || page.name === 'pool' || page.name === 'plan'
-      ? 'trips'
-      : page.name === 'monitor'
-        ? 'rides'
-        : page.name === 'invitation'
-          ? 'offers'
-          : page.name === 'pickup' || page.name === 'detail'
-            ? 'dashboard'
-            : page.name;
+    app === 'admin' && ['users', 'member', 'activity', 'record', 'profile', 'resetDemo'].includes(page.name)
+      ? 'settings'
+      : page.name === 'detail' && page.source === 'events'
+        ? 'events'
+        : page.name === 'ride' || page.name === 'pool' || page.name === 'plan'
+          ? 'trips'
+          : page.name === 'monitor'
+            ? 'rides'
+            : page.name === 'invitation'
+              ? 'offers'
+              : page.name === 'pickup' || page.name === 'detail'
+                ? 'dashboard'
+                : page.name;
   return (
     <View
       style={{
