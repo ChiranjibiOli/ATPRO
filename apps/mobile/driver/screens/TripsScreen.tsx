@@ -3,6 +3,7 @@ import { View, Text } from 'react-native';
 import * as Location from 'expo-location';
 import { Navigation, CircleCheck } from 'lucide-react-native';
 import { Badge, Button, confirmAction, Field, Pair, Note, Page, s, c } from '../../src/components/ui';
+import {FareSummary, FareShareDetails} from '../../src/components/Fare';
 import { TripMap } from './TripMap';
 import { MapLink } from '../../src/components/PlaceField';
 import { driverTrips, confirmStop, ownTrip, startRide, arriveAt, type Trip } from '../api';
@@ -54,7 +55,7 @@ function Departure({ trip: t, started }: { trip: Trip; started: (share: boolean)
     task = useTask();
   const [full, setFull] = useState(String(t.fullLoad ?? '')),
     [rate, setRate] = useState(String(t.rate ?? '')),
-    [minutes, setMinutes] = useState('5');
+    [minutes, setMinutes] = useState(String(t.plannedLoadMinutes??5));
   const today = dateAhead(0);
   function begin(gps: boolean) {
     confirmAction(
@@ -191,7 +192,7 @@ function NextStop({
   );
 }
 export function RideScreen({ id }: { id: string }) {
-  const { token } = useNav(),
+  const { token,go } = useNav(),
     feed = useFeed(() => ownTrip(token, id));
   const t = feed.data?.trip,
     next = t?.stops.find((a) => a.status === 'pending_pickup');
@@ -204,7 +205,7 @@ export function RideScreen({ id }: { id: string }) {
         <>
           <View style={s.hero}>
             <Text style={[s.kicker, { color: c.lime }]}>
-              {t.pickupDate} · {t.stops.length} stops
+              {t.pickupDate} · {t.farmerCount??t.stops.length} {(t.farmerCount??t.stops.length)===1?'farmer':'farmers'} · {t.stops.length} stops
             </Text>
             <Text style={[s.title, { color: c.white }]}>{t.marketName}</Text>
             <Text style={[s.label, { color: c.mint }]}>
@@ -223,6 +224,9 @@ export function RideScreen({ id }: { id: string }) {
               <Text style={[s.label, { color: c.lime }]}>Market ETA · {when(t.estimatedDelivery)} NPT</Text>
             ) : null}
           </View>
+          {booked&&!!t.remainingKg&&t.pickupDate>=dateAhead(0)?<Button label="Find more pickups" onPress={()=>go({name:'pool',id:t.id})}/>:null}
+          {booked&&t.plannedFare?<FareSummary fare={t.plannedFare}/>:null}
+          {booked&&!t.needsReplan? <TripMap key={'planned-'+id} trip={t}/>:null}
           {booked ? (
             <Departure
               trip={t}
@@ -235,7 +239,7 @@ export function RideScreen({ id }: { id: string }) {
           {active ? (
             <>
               <NextStop key={next?.requestId ?? 'market'} trip={t} stop={next} reload={feed.refresh} />
-              <TripMap trip={t} autoShare={share} />
+              <TripMap key={'active-'+id} trip={t} autoShare={share} />
             </>
           ) : null}
           {t.cost != null ? (
@@ -267,6 +271,7 @@ export function RideScreen({ id }: { id: string }) {
                   {a.actualKg ?? a.weightKg} kg · {a.handling}
                   {a.share != null ? ' · NPR ' + a.share.toFixed(2) : ''}
                 </Text>
+                {booked&&a.plannedShare?<FareShareDetails fare={a.plannedShare} label='Estimated farmer fare' compact/>:null}
                 <Badge status={a.arrivedAt && a.status === 'pending_pickup' ? 'arrived' : a.status} />
                 {a.pickedUpAt || a.estimatedAt || a.pickupAt ? (
                   <Text style={s.tiny}>

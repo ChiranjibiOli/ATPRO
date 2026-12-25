@@ -26,8 +26,8 @@ export type Screen =
   | { name: 'shift'; vehicleId?: string; date?: string }
   | { name: 'login'; email?: string }
   | { name: 'form'; existing?: TransportRequest }
-  | { name: 'pickup' | 'ride' | 'monitor' | 'invitation'; id: string }
-  | { name: 'detail'; id: string }
+  | { name: 'pickup' | 'ride' | 'monitor' | 'invitation' | 'pool'; id: string }
+  | { name: 'detail'; id: string; source?: 'events' }
   | { name: 'plan'; plan: Plan };
 export type Navigation = {
   page: Screen;

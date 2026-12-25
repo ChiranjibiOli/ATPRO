@@ -6,7 +6,7 @@ import { useNav, type Screen } from '../src/navigation';
 import { LoginForm } from '../src/screens/AuthScreen';
 import { RegisterScreen } from '../src/screens/RegisterScreen';
 import { DriverWelcome } from './screens/DriverWelcome';
-import { DriverDashboardScreen, PickupScreen } from './screens/DriverDashboardScreen';
+import { DriverDashboardScreen, PickupScreen,PoolScreen } from './screens/DriverDashboardScreen';
 import { DriverAvailabilityScreen } from './screens/DriverAvailabilityScreen';
 import { RegisterVehicleScreen } from './screens/RegisterVehicleScreen';
 import { DriverOffersScreen, PlanScreen } from './screens/DriverOffersScreen';
@@ -30,6 +30,7 @@ function workspace(page: Screen) {
   switch (page.name) {
     case 'events':
       return <EventsScreen />;
+    case 'pool':return <PoolScreen id={page.id}/>;
     case 'ride':
       return <RideScreen id={page.id} />;
     case 'pickup':

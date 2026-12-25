@@ -34,11 +34,12 @@ export function visibleBids(db, r, now) {
         vehicleType: v.vehicleType,
         bodyType: v.bodyType,
         capacityKg: v.maximumWeightKg,
+        quote:b.quote,
       },
     ];
   });
 }
-export function storeBid(db, userId, requestId, input, now, shift) {
+export function storeBid(db, userId, requestId, input, now, shift, quote) {
   const target = proposalTarget(db, userId, requestId, input.vehicleId, now);
   if (!target || target.shift !== shift || (target.r.revision ?? 1) !== input.revision)
     return { status: 409, error: 'Pickup changed. Refresh the board.' };
@@ -52,6 +53,7 @@ export function storeBid(db, userId, requestId, input, now, shift) {
     shift,
     revision: input.revision,
     status: 'pending',
+    quote,
     createdAt: new Date(now).toISOString(),
   };
   (db.proposals ??= []).push(bid);

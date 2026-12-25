@@ -1,6 +1,6 @@
 import {verified,createVerification,configured,smsProvider} from './verification.js';
 import {createOperations} from './operations.js';
-import {capMatrix,speedCap,expiredBooking,releaseExpired} from './ride.js';
+import {capMatrix,speedCap,expiredBooking,releaseExpired,unstartedBooking} from './ride.js';
 import {visibleBids} from './proposals.js';
 import { directRequest, withdrawDirect, activeDirect, notifyDriver, sendPush, setDevice } from './direct.js';
 import { createTracking } from './tracking.js';
@@ -74,7 +74,7 @@ export function createApp({
       if (path === '/api/health' && req.method === 'GET') return respond(res, 200, { status: 'ok' });
       const identityResult=await identity(req,path,bodyJson);
       if(identityResult){const {status,...payload}=identityResult;return respond(res,status,payload);}
-      if(strict&&req.method!=='GET'&&path.startsWith('/api/farmer/')&&!path.endsWith('/cancel')&&!path.endsWith('/withdraw')&&!path.endsWith('/decline')){
+      if(strict&&req.method!=='GET'&&path.startsWith('/api/farmer/')&&!path.endsWith('/cancel')&&!path.endsWith('/withdraw')&&!path.endsWith('/decline')&&!path.endsWith('/archive')){
         const data=await store.read();
         const digest=tokenDigest((req.headers.authorization??'').replace(/^Bearer /,''));
         const session=data.sessions.find(s=>s.tokenHash===digest&&Date.parse(s.expiresAt)>now());
@@ -460,11 +460,11 @@ export function createApp({
       const detailMatch = parts.length >= 5 && parts.length <= 6 &&
         parts[1] === 'api' && parts[2] === 'farmer' && parts[3] === 'requests' &&
         /^[0-9a-f-]{36}/.test(parts[4]) && parts[4].length === 36 &&
-        (parts.length === 5 || parts[5] === 'cancel')
-        ? [null, parts[4], parts.length === 6 ? '/cancel' : undefined] : null;
+        (parts.length === 5 || ['cancel','archive'].includes(parts[5]))
+        ? [null, parts[4], parts.length === 6 ? '/'+parts[5] : undefined] : null;
       if (detailMatch && ((req.method === 'GET' && !detailMatch[2]) ||
           (req.method === 'PATCH' && !detailMatch[2]) ||
-          (req.method === 'POST' && detailMatch[2] === '/cancel'))) {
+          (req.method === 'POST' && detailMatch[2]))) {
         const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? '')?.[1];
         if (!token) return respond(res, 401, { error: 'Authentication required.' });
         const db = await store.read();
@@ -482,11 +482,11 @@ export function createApp({
           const progress = trip ? { location:tracking.current(trip,now()), sequence:assignment.sequence, status:assignment.status,
             driverName:db.users.find(u => u.id === trip.driverId)?.name,
             totalStops:db.tripAssignments.filter(a => a.tripId === trip.id).length,
-            rideStatus:trip.status,startedAt:trip.startedAt,arrivedAt:assignment.arrivedAt,actualKg:assignment.actualKg,
+            rideStatus:trip.status,plannedShare:trip.status==='accepted'?assignment.plannedShare:undefined,needsReplan:trip.needsReplan,startedAt:trip.startedAt,arrivedAt:assignment.arrivedAt,actualKg:assignment.actualKg,
             loadedKg:trip.loadedKg,capacityKg:trip.capacityKg,share:assignment.share,cost:trip.cost,rate:trip.rate,fullLoad:trip.fullLoad,loadCost:assignment.loadCost,distanceCost:assignment.distanceCost,carriedMeters:assignment.carriedMeters,
             estimatedAt:trip.status==='accepted'?undefined:assignment.estimatedAt, estimatedDelivery:trip.status==='accepted'?undefined:trip.estimatedDelivery, weightKg:trip.weightKg,
             distanceMeters:trip.distanceMeters, savedMeters:trip.savedMeters } : null;
-          return respond(res, 200, { request: { ...own, canReschedule:!!expiredBooking(db,own,now()),revision: own.revision ?? 1, onBoard:openPickup(own,now()) },offers,progress,proposals:visibleBids(db,own,now()) });
+          return respond(res, 200, { request: { ...own, canReschedule:!!expiredBooking(db,own,now()),canCancel:own.status==='pending'||!!unstartedBooking(db,own),revision: own.revision ?? 1, onBoard:openPickup(own,now()) },offers,progress,proposals:visibleBids(db,own,now()) });
         }
         const input = await bodyJson(req);
         if (!Number.isSafeInteger(input?.revision) || input.revision < 1)
@@ -498,18 +498,50 @@ export function createApp({
             return respond(res, 400, { error: 'Check the request fields.', fields: validation.fields });
           clean = validation.clean;
         }
-        const outcome = await store.transaction(data => {
+        const outcome = await ops.commit(data => {
+          if (!data.sessions.some(s=>s.tokenHash===tokenDigest(token)&&s.userId===user.id&&Date.parse(s.expiresAt)>now()))
+            return {status:401,error:'Session expired.'};
           const current = (data.requests ?? []).find(r => r.id === detailMatch[1] && r.farmerId === user.id);
-          if (!current) return { value: { status: 404, error: 'Request not found.' } };
-          const expired=req.method==='PATCH'&&expiredBooking(data,current,now());
-          if(expired&&current.revision===input.revision)releaseExpired(data,current,expired);
-          if (current.status !== 'pending' || (current.revision ?? 1) !== input.revision)
-            return { value: { status: 409, error: 'Request changed or is no longer pending. Reload details.' } };
-          if (req.method === 'PATCH') Object.assign(current, clean);
-          else current.status = 'cancelled';
+          if (!current) return { status:404,error:'Request not found.' };
+          if ((current.revision??1)!==input.revision || current.archivedAt)
+            return {status:409,error:'Request changed. Refresh details.'};
+          const stamp=new Date(now()).toISOString();
+          if(detailMatch[2]==='/archive'){
+            if(!['cancelled','delivered'].includes(current.status))
+              return {status:409,error:'Only cancelled or delivered requests can be removed from history.'};
+            current.archivedAt=stamp;
+          }else if (req.method==='PATCH'){
+            const expired=expiredBooking(data,current,now());
+            if(expired){
+              releaseExpired(data,current,expired);
+              ops.announce(data,expired.driverId,'Pickup rescheduled',current.productName+' · '+current.quantityKg+' kg',{screen:'trips'});
+            }
+            if(current.status!=='pending')
+              return {status:409,error:'Only pending or expired unstarted bookings can be edited.'};
+            Object.assign(current,clean);
+          }else{
+            const trip=unstartedBooking(data,current);
+            if(current.status!=='pending'&&!trip)
+              return {status:409,error:'The ride has already started or the pickup is closed.'};
+            const notify=new Set();
+            if(trip){notify.add(trip.driverId);releaseExpired(data,current,trip,'withdrawn');}
+            for(const o of data.offers??[]){
+              if(o.requestId===current.id&&o.status==='proposed'){
+                if(o.requestRevision===current.revision)notify.add(o.driverId);
+                o.status='withdrawn';o.updatedAt=stamp;
+              }
+            }
+            for(const b of data.proposals??[])if(b.requestId===current.id&&b.status==='pending'){
+              if(b.revision===current.revision)notify.add(b.driverId);
+              b.status='withdrawn';
+            }
+            current.status='cancelled';
+            for(const driverId of notify)ops.announce(data,driverId,'Pickup cancelled',current.productName+' · '+current.quantityKg+' kg',{screen:'trips'});
+            if(trip&&data.trips.some(t=>t.id===trip.id))ops.notifyTrip(data,trip.id,'Route changed');
+          }
           current.revision = (current.revision ?? 1) + 1;
-          current.updatedAt = new Date(now()).toISOString();
-          return { write: true, value: { status: 200, request: current } };
+          current.updatedAt = stamp;
+          return { status:200,request:current };
         });
         return outcome.status === 200 ? respond(res, 200, { request: outcome.request })
           : respond(res, outcome.status, { error: outcome.error });

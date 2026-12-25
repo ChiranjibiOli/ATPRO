@@ -109,7 +109,14 @@ export function createOperations({ store, now, planner, matrixProvider, tracking
       return { status: 200, trips };
     }
     if (notices && req.method === 'GET') {
-      const events = (db.notifications ?? []).filter((e) => e.userId === id).map(({ userId, ...e }) => e);
+      const own = (db.requests??[]).filter(r=>r.farmerId===id);
+      const archived=new Set(own.filter(r=>r.archivedAt).map(r=>r.id));
+      const history=user.role==='farmer'?own.filter(r=>!r.archivedAt&&['delivered','cancelled'].includes(r.status)).map(r=>{
+        const a=(db.tripAssignments??[]).find(a=>a.requestId===r.id);
+        return {id:r.id,status:r.status,productName:r.productName,quantityKg:a?.actualKg??r.quantityKg,
+          marketName:r.marketName,at:r.updatedAt??r.createdAt,fare:r.status==='delivered'?a?.share:undefined};
+      }).sort((a,b)=>b.at.localeCompare(a.at)):undefined;
+      const events = (db.notifications ?? []).filter((e) => e.userId === id && !(e.data?.screen==='detail'&&archived.has(e.data.id))).map(({ userId, ...e }) => e);
       if (user.role === 'driver')
         for (const o of db.offers ?? [])
           if (o.driverId === id)
@@ -123,6 +130,7 @@ export function createOperations({ store, now, planner, matrixProvider, tracking
       return {
         status: 200,
         alertsEnabled: !!session(db).pushToken,
+        history,
         events: events.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 60),
       };
     }
@@ -205,7 +213,7 @@ export function createOperations({ store, now, planner, matrixProvider, tracking
       const fresh = proposalTarget(data, driverId, requestId, vehicleId, now());
       if (!fresh || target.shift !== fresh.shift || r.revision !== fresh.r.revision) return stale;
       if (propose) {
-        const sent = storeBid(data, id, requestId, input, now(), target.shift);
+        const sent = storeBid(data, id, requestId, input, now(), target.shift, review.plan.stops.find(s=>s.id===requestId)?.quote);
         if (sent.status === 201)
           announce(data, r.farmerId, 'Pickup offer', user.name + ' · ' + r.productName, {
             screen: 'detail',
@@ -218,6 +226,7 @@ export function createOperations({ store, now, planner, matrixProvider, tracking
       if (approved) {
         const booked = planner.accept(data, driverId, review.plan.planId, now());
         if (booked.status !== 200) return booked;
+        notifyTrip(data,booked.trip.id,'Booking confirmed');
       }
       pending.status = approved ? 'accepted' : 'declined';
       announce(

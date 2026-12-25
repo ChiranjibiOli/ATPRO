@@ -182,7 +182,7 @@ test('public registration, operator admin, boards, invitations, atomic shared tr
   assert.equal(plan.distanceMeters, 3000);
   assert.equal(plan.drivingSeconds, 900);
   assert.equal(plan.stops[0].estimatedAt, '2029-06-02T03:45:00.000Z');
-  assert.equal(plan.estimatedDelivery, '2029-06-02T03:55:00.000Z');
+  assert.equal(plan.estimatedDelivery, '2029-06-02T04:05:00.000Z');
   assert.equal(plan.savedMeters, 1000);
   assert.equal(plan.excludedCount, 1);
   assert.doesNotMatch(JSON.stringify(plan), /latitude|farmerId/);

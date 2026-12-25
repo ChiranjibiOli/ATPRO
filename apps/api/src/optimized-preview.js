@@ -1,3 +1,4 @@
+import { farePreview } from './fare-preview.js';
 import { validateCoordinates, samePoint, marketKey } from './geo.js';
 import { compatibleHandlingLoad, compatibleHandlingPair } from './product-compatibility.js';
 import { routeStop, vehicleMatch, grams } from './pooling.js';
@@ -78,10 +79,12 @@ export async function optimizedFarmerPreview(
   const { improved, ownRoute } = route;
   const ownIndex = committed.length + 1;
   const ownPosition = improved.order.indexOf(ownIndex) + 1;
+  const fare = farePreview(vehicle, selectedRequests, improved.order, matrix.distancesMeters);
   return {
     ready: true,
     vehicleId: vehicle.id,
     vehicleType: vehicle.vehicleType,
+    fare: fare?.shares[ownPosition - 1],
     pickupCount: improved.order.length,
     ownPickupPosition: ownPosition,
     excludedRequestCount: Math.max(
@@ -92,14 +95,14 @@ export async function optimizedFarmerPreview(
     totalDistanceMeters: improved.distanceMeters,
     totalDurationSeconds: improved.durationSeconds,
     distanceSavedMeters: Math.max(0, ownRoute.distanceMeters - improved.distanceMeters),
-    note: 'Read-only heuristic estimate. No route, capacity or pickup is reserved. Volume, actual traffic, service times and driver acceptance are not verified.',
+    note: 'Read-only heuristic estimate. No route, capacity or pickup is reserved. Includes five minutes of loading per stop. Other pickups may not be booked. Actual traffic, volume and driver acceptance are not verified.',
   };
 }
 
 // Input order is existing bookings, required new request, optional candidates.
 export function optimizePickups(selectedRequests, vehicle, start, end, matrix, committedCount = 0) {
   const problem = {
-    pickups: selectedRequests.map((r) => routeStop(r, start)),
+    pickups: selectedRequests.map((r) => ({ ...routeStop(r, start), serviceSeconds: 300 })),
     distancesMeters: matrix.distancesMeters,
     durationsSeconds: matrix.durationsSeconds,
     vehicleCapacityKg: vehicle.maximumWeightKg,

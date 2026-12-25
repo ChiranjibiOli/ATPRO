@@ -47,7 +47,9 @@ export function BottomNav({ select }: { select: (target: Screen) => void }) {
     [{ name: 'profile' }, 'Profile', UserRound],
   ];
   const current =
-    page.name === 'ride'
+    page.name === 'detail' && page.source === 'events'
+      ? 'events'
+      : page.name === 'ride' || page.name === 'pool' || page.name === 'plan'
       ? 'trips'
       : page.name === 'monitor'
         ? 'rides'

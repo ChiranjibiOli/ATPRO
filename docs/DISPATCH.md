@@ -106,3 +106,7 @@ node --test tests/pooling.test.js
 cd ../mobile
 npm test
 ```
+
+## Shared fare and feasibility at booking
+
+The driver reviews route feasibility, the proposed stop order, driving time plus waiting and five minutes of loading per stop, and an estimated fare for each farmer. Fare previews and final fares use the same kg-based and leg-based allocation function. The solo comparison charges only the farmer’s direct loaded road distance (no empty approach in either fare). See the worked example and cancellation rules in [RIDES.md](RIDES.md).

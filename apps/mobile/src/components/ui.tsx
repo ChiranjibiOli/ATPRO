@@ -327,20 +327,27 @@ export function Choices<T extends string>({
     </View>
   );
 }
+export function statusTone(status:string){
+  if (['pending','proposed','pending_pickup','needs_shift'].includes(status))return {bg:'#FFF4DE',ink:'#85420E',line:'#E5C78B',label:status==='pending'?'Pending':words(status)};
+  if (['assigned','accepted','booked'].includes(status))return {bg:'#EAF1FF',ink:'#214E94',line:'#AFC4EA',label:status==='accepted'?'Booked':words(status)};
+  if (['in_transit','on the way','arrived','picked_up'].includes(status))return {bg:'#F1EAFA',ink:'#684098',line:'#D2BCEB',label:status==='picked_up'?'Loaded':words(status)};
+  if (['delivered','completed'].includes(status))return {bg:'#E7F5E9',ink:'#17603B',line:'#ABD4B5',label:words(status)};
+  if (['declined','cancelled','unavailable','expired','withdrawn'].includes(status))return {bg:'#FCECE8',ink:'#9A392B',line:'#E7BDB5',label:words(status)};
+  return {bg:c.mint,ink:c.green,line:c.line,label:words(status)};
+}
 export function Badge({ status }: { status: string }) {
-  const waiting = ['pending', 'proposed', 'pending_pickup'].includes(status);
-  const muted = ['declined', 'cancelled', 'unavailable', 'expired'].includes(status);
+  const tone=statusTone(status);
   return (
     <View
       style={{
         alignSelf: 'flex-start',
-        backgroundColor: waiting ? c.sand : muted ? c.paper : c.mint,
+        backgroundColor: tone.bg,
         paddingVertical: 5,
         paddingHorizontal: 10,
         borderRadius: 14,
       }}
     >
-      <Text style={[s.tiny, { color: waiting ? c.rust : muted ? c.muted : c.green }]}>{words(status)}</Text>
+      <Text style={[s.tiny, { color: tone.ink }]}>{tone.label}</Text>
     </View>
   );
 }
@@ -370,17 +377,22 @@ export function LoadCard({
   item,
   onPress,
   children,
+  displayStatus,
+  compact=false,
 }: {
   item: Listing;
+  displayStatus?:string;
+  compact?:boolean;
   onPress?: () => void;
   children?: ReactNode;
 }) {
   const Icon = { fruit: Apple, vegetable: Carrot, grain: Wheat, other: Package }[item.category] ?? Package;
+  const status=displayStatus??item.status,tone=statusTone(status);
   const content = (
-    <View style={s.card}>
+    <View style={[s.card,{backgroundColor:tone.bg,borderColor:tone.line,borderLeftWidth:4,borderLeftColor:tone.ink}]}>
       <View style={s.between}>
-        <View style={[s.icon, { backgroundColor: c.sand, borderWidth: 0, borderRadius: 15 }]}>
-          <Icon size={24} color={c.rust} />
+        <View style={[s.icon, { backgroundColor: c.white, borderWidth: 0, borderRadius: 15 }]}>
+          <Icon size={24} color={tone.ink} />
         </View>
         <View style={s.grow}>
           <Text style={s.h}>{item.productName}</Text>
@@ -388,13 +400,13 @@ export function LoadCard({
             {item.quantityKg} kg · {words(item.handling)}
           </Text>
         </View>
-        <Badge status={item.status} />
+        <View style={{backgroundColor:c.white,borderRadius:10,paddingHorizontal:9,paddingVertical:5}}><Text style={[s.tiny,{color:tone.ink}]}>{tone.label}</Text></View>
       </View>
-      <Text style={s.tiny}>
+      {!compact?<Text style={s.tiny}>
         {words(item.category)} · {item.maxTransitHours} h max transit
         {item.odor && item.odor !== 'neutral' ? ' · ' + words(item.odor) : ''}
         {item.deliverBy ? ' · Market by ' + when(item.deliverBy).slice(-5) : ''}
-      </Text>
+      </Text>:null}
       {item.farmerVerified != null ? (
         <Text style={[s.tiny, { color: item.farmerVerified ? c.green : c.rust }]}>
           {item.farmerVerified ? 'Verified farmer' : 'Unverified farmer'}
@@ -404,7 +416,7 @@ export function LoadCard({
       <View style={s.line} />
       <View style={s.between}>
         <Text style={[s.body, s.grow]}>
-          {when(item.pickupAt)}
+          Ready {when(item.pickupAt)}
           {item.windowEndsAt ? ' – ' + when(item.windowEndsAt).slice(-5) : ''} NPT
           {item.farmerName ? ' · ' + item.farmerName : ''}
         </Text>

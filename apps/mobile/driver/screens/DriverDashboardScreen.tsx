@@ -1,7 +1,7 @@
 import React from 'react';
 import { Text, View, Pressable } from 'react-native';
 import { CalendarDays, Route, Truck, type LucideIcon } from 'lucide-react-native';
-import { requestBoard, reviewPickup, proposePickup } from '../api';
+import { requestBoard, reviewPickup, proposePickup, ownTrip } from '../api';
 import type { Listing } from '../../src/auth/client';
 import { DateField } from '../../src/components/Schedule';
 import { nepal, when } from '../../src/domain/forms';
@@ -90,6 +90,24 @@ function MatchActions({ item, reload }: { item: Listing; reload: () => void }) {
   );
 }
 
+export function PoolScreen({id}:{id:string}){
+ const {token,go}=useNav();
+ const feed=useFeed(async()=>{const [{trip},board]=await Promise.all([ownTrip(token,id),requestBoard(token)]);return {trip,board}});
+ const trip=feed.data?.trip;
+ const candidates=(feed.data?.board.requests??[]).flatMap(r=>{
+   const match=r.matches?.find(m=>m.vehicleId===trip?.vehicleId&&m.extendingTripId===id&&(!m.reason||m.canPropose));
+   return match?[{...r,matches:[match]}]:[];
+ });
+ return <Page title="Add pickups" feed={feed}>
+ {trip?<View style={s.card}><Text style={s.h}>{trip.marketName}</Text><Text style={s.label}>{trip.pickupDate}</Text><Text style={[s.title,{color:c.green}]}>{trip.remainingKg} kg free</Text><Text style={s.body}>{trip.stops.length} booked pickups · {trip.weightKg} kg reserved</Text></View>:null}
+ {trip&&trip.status!=='accepted'?<Note message="This trip is closed to new loads."/>:candidates.length?<>
+ <Text style={s.h}>Eligible pickups ({candidates.length})</Text>
+ <Text style={s.tiny}>Review the route to check road time and deadlines.</Text>
+ {candidates.map(item=><LoadCard key={item.id} compact item={item}><MatchActions item={item} reload={feed.refresh}/></LoadCard>)}
+ </>:trip?<Note message="No compatible pickups at the moment. Refresh when farmers post new requests."/>:null}
+ <Button variant="secondary" label="View booked trip" onPress={()=>go({name:'ride',id})}/>
+ </Page>
+}
 export function DriverDashboardScreen() {
   const { token, go } = useNav();
   const feed = useFeed(() => requestBoard(token));

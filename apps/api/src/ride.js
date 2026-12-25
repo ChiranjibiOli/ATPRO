@@ -196,6 +196,8 @@ export function launch(context, input, matrix, now) {
     estimatedDelivery: iso(now + route.durationSeconds * 1000),
     marketSeconds: matrix.durationsSeconds[route.order.at(-1)].at(-1),
   });
+  delete trip.plannedFare;
+  for (const a of order) delete a.plannedShare;
   allocate(trip, order);
   return { status: 200, tripId: trip.id };
 }
@@ -224,31 +226,42 @@ export function arrive(db, id, userId, requestId, now) {
   return { status: 200, arrivedAt: next.arrivedAt };
 }
 
+export function unstartedBooking(db, r) {
+  if (r.status!=='assigned') return;
+  const a = db.tripAssignments?.find((a) => a.requestId === r.id && a.status === 'pending_pickup');
+  return a && db.trips.find((t) => t.id === a.tripId && t.status === 'accepted');
+}
 export function expiredBooking(db, r, now) {
   if (
     r.status !== 'assigned' ||
     (pickupWindowEnd(r) > now && (!r.deliverBy || Date.parse(r.deliverBy) > now))
   )
     return;
-  const a = db.tripAssignments?.find((a) => a.requestId === r.id && a.status === 'pending_pickup');
-  return a && db.trips.find((t) => t.id === a.tripId && t.status === 'accepted');
+  return unstartedBooking(db,r);
 }
-export function releaseExpired(db, r, trip) {
+export function releaseExpired(db, r, trip, reason='expired') {
   db.tripAssignments = db.tripAssignments.filter((a) => a.requestId !== r.id);
   const rest = ordered(db, trip.id);
   if (rest.length) {
     rest.forEach((a, i) => {
       a.sequence = i + 1;
       delete a.estimatedAt;
+      delete a.plannedShare;
     });
     trip.stopCount = rest.length;
+    delete trip.plannedFare;
+    delete trip.cost;
+    trip.drivingSeconds=0;
+    trip.twoOptMeters=0;
     trip.capacityKg ??= db.vehicles.find((v) => v.id === trip.vehicleId).maximumWeightKg;
-    allocate(trip, rest);
+    trip.weightKg = rest.reduce((sum, a) => sum + grams(a.weightKg), 0) / 1000;
+    trip.remainingKg = (Math.round(trip.capacityKg * 1000) - grams(trip.weightKg)) / 1000;
+    trip.loadedKg = 0;
     trip.revision = (trip.revision ?? 1) + 1;
     trip.needsReplan = true;
     delete trip.estimatedDelivery;
     trip.distanceMeters = trip.durationSeconds = trip.savedMeters = 0;
   } else db.trips = db.trips.filter((t) => t.id !== trip.id);
-  for (const o of db.offers ?? []) if (o.requestId === r.id && o.status === 'accepted') o.status = 'expired';
+  for (const o of db.offers ?? []) if (o.requestId === r.id && o.status === 'accepted') o.status = reason;
   r.status = 'pending';
 }

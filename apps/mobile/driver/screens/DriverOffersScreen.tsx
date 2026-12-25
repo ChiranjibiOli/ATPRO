@@ -1,7 +1,8 @@
 import React from 'react';
+import {FareSummary,FareShareDetails} from '../../src/components/Fare';
 import { Text, View } from 'react-native';
 
-import { Route, Flag, Truck } from 'lucide-react-native';
+import { Route, Flag, Truck, CircleCheck } from 'lucide-react-native';
 import { driverOffers, decideDriverOffer, reviewRoute, acceptRoute, type Plan } from '../api';
 import { displayDate } from '../../src/domain/calendar';
 import { km, when, words } from '../../src/domain/forms';
@@ -139,7 +140,8 @@ export function PlanScreen({ plan: p }: { plan: Plan }) {
         />
       ) : null}
       <View style={s.hero}>
-        <Text style={[s.kicker, { color: c.lime }]}>
+        <Text style={[s.kicker, { color: c.lime }]}>{p.farmerCount??p.stops.length} {(p.farmerCount??p.stops.length)===1?'farmer':'farmers'} · {p.stops.length>1?'Shared trip':'Single pickup'}</Text>
+        <Text style={[s.label, { color: c.white }]}>
           {p.stops.length} {p.stops.length === 1 ? 'pickup' : 'pickups'} · {p.weightKg} / {p.capacityKg} kg
         </Text>
         <View style={{ height: 6, borderRadius: 3, backgroundColor: '#417264' }}>
@@ -155,16 +157,26 @@ export function PlanScreen({ plan: p }: { plan: Plan }) {
         <Text style={[s.label, { color: c.mint }]}>
           {p.plate} · {p.remainingKg} kg left
         </Text>
-        <Text style={[s.title, { color: c.white }]}>{km(p.distanceMeters)}</Text>
+        <View style={s.between}>
+          <View style={s.grow}><Text style={[s.tiny,{color:c.mint}]}>Route distance</Text><Text style={[s.title, { color: c.white, fontSize:26 }]}>{km(p.distanceMeters)}</Text></View>
+          {p.fare?<View style={s.grow}><Text style={[s.tiny,{color:c.mint}]}>Estimated total</Text><Text style={[s.title,{color:c.white,fontSize:24}]}>NPR {p.fare.total.toLocaleString('en-NP',{maximumFractionDigits:2})}</Text></View>:null}
+        </View>
         <Text style={[s.body, { color: c.mint }]}>
           {Math.ceil(p.drivingSeconds / 60)} min driving ·{' '}
-          {Math.round((p.durationSeconds - p.drivingSeconds) / 60)} min waiting from earliest departure
+          {Math.round((p.durationSeconds - p.drivingSeconds) / 60)} min waiting and loading
         </Text>
         {p.stops.length > 1 ? (
           <Text style={[s.label, { color: c.lime }]}>{km(p.savedMeters)} saved vs. separate trips</Text>
         ) : null}
       </View>
       <View style={s.card}>
+        <Text style={s.h}>Feasibility checks</Text>
+        {['Same market and date','Payload capacity and vehicle type','Compatible produce and handling','Pickup windows, market deadline and transit limits','Driver shift and '+(p.plannedLoadMinutes??5)+' min loading per stop'].map(label=><View key={label} style={s.row}><CircleCheck size={18} color={c.green}/><Text style={[s.label,s.grow]}>{label}</Text></View>)}
+        <Text style={s.tiny}>Checked using the road matrix and scheduled departure.</Text>
+      </View>
+      {p.fare?<FareSummary fare={p.fare}/>:<Note message="Vehicle rates must be published to show estimated farmer fares."/>}
+      <View style={s.card}>
+        <Text style={s.h}>Optimized pickup order</Text>
         <View
           style={{ position: 'absolute', width: 2, backgroundColor: c.line, left: 33, top: 36, bottom: 36 }}
         />
@@ -192,6 +204,7 @@ export function PlanScreen({ plan: p }: { plan: Plan }) {
         ))}
         <Waypoint name={p.marketName} detail="Market delivery" time={p.estimatedDelivery} />
       </View>
+      {p.fare?<View style={s.group}><Text style={s.h}>Farmer fare breakdown</Text>{p.stops.map((a,i)=>a.quote?<View key={a.id} style={s.card}><Text style={s.label}>{i+1}. {a.productName} · {a.quantityKg} kg</Text><Text style={s.tiny}>{a.pickupName}</Text><FareShareDetails fare={a.quote} label="Estimated share"/></View>:null)}</View>:null}
       {p.excludedCount ? <Note message={p.excludedCount + ' loads remain open.'} /> : null}
       <Text style={s.body}>Confirm all stops by {when(p.expiresAt)} NPT.</Text>
       {p.stops.length > 1 ? (

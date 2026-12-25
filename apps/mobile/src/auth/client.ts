@@ -84,9 +84,14 @@ export type RequestInput = {
   pickupTime: string;
   maxTransitHours: number;
 };
+export type FareShare = {share:number;loadCost:number;distanceCost:number;carriedMeters:number;solo:number;savings:number};
+export type FareTotal = {total:number;solo:number;savings:number;rate:number;fullLoad:number};
+export type HistoryEntry = {id:string;status:'delivered'|'cancelled';productName:string;quantityKg:number;marketName:string;at:string;fare?:number};
 export type TransportRequest = Omit<RequestInput, 'pickupDate' | 'pickupTime' | 'deliveryTime'> & {
   proposalCount?: number;
   canReschedule?: boolean;
+  canCancel?:boolean;
+  archivedAt?:string;
   driverUpdate?: {
     name: string;
     rideStatus?: Trip['status'];
@@ -191,6 +196,7 @@ export type FarmerOptimizedPreview =
       vehicleId: string;
       vehicleType: Vehicle['vehicleType'];
       pickupCount: number;
+      fare?: FareShare;
       ownPickupPosition: number;
       excludedRequestCount: number;
       totalWeightKg: number;
@@ -225,6 +231,8 @@ export type TransportOffer = {
 
 export type Position = { point: Coordinates; updatedAt: string };
 export type TripProgress = {
+  plannedShare?:FareShare;
+  needsReplan?:boolean;
   tripId?: string;
   rideStatus?: Trip['status'];
   startedAt?: string;
@@ -260,6 +268,7 @@ export type RequestDetail = {
     rate?: number;
     fullLoad?: number;
     verified?: boolean;
+    quote?:FareShare;
   }[];
   offers: TransportOffer[];
   progress: null | (TripProgress & { status: string });
@@ -293,6 +302,7 @@ export type Listing = Pick<
     remainingKg?: number;
     invited?: boolean;
     extending?: boolean;
+    extendingTripId?: string;
     canPropose?: boolean;
     sent?: boolean;
     reason?: string;
@@ -307,6 +317,9 @@ export type Board = {
 };
 export type Plan = {
   planId: string;
+  farmerCount?:number;
+  plannedLoadMinutes?:number;
+  fare?:FareTotal;
   existingCount: number;
   plate: string;
   remainingKg: number;
@@ -326,9 +339,12 @@ export type Plan = {
   excludedCount: number;
   drivingSeconds: number;
   estimatedDelivery: string;
-  stops: (Listing & { estimatedAt: string; booked: boolean })[];
+  stops: (Listing & { estimatedAt: string; booked: boolean; quote?:FareShare })[];
 };
 export type Trip = {
+  farmerCount?:number;
+  plannedFare?:FareTotal;
+  plannedLoadMinutes?:number;
   needsReplan?: boolean;
   driverName?: string;
   capacityKg?: number;
@@ -364,6 +380,7 @@ export type Trip = {
     arrivedAt?: string;
     pickedUpAt?: string;
     share?: number;
+    plannedShare?:FareShare;
     status: 'pending_pickup' | 'picked_up' | 'delivered';
     weightKg: number;
     productName: string;

@@ -1,3 +1,4 @@
+import { farePreview } from './fare-preview.js';
 import { verified } from './verification.js';
 import { currentBids, visibleBids } from './proposals.js';
 import { activeDirect } from './direct.js';
@@ -62,9 +63,11 @@ export function board(db, admin, now, driverId) {
           return {
             ...info,
             remainingKg: info.canPropose ? proposal.remaining / 1000 : undefined,
-            reason: error,
+            extending: info.canPropose && !!proposal.trip,
+            extendingTripId: info.canPropose ? proposal.trip?.id : undefined,
+            reason: proposal?.error ?? error,
           };
-        return { ...info, remainingKg: ready.remaining / 1000, extending: !!ready.trip, invited: !!offer };
+        return { ...info, remainingKg: ready.remaining / 1000, extending: !!ready.trip, extendingTripId: ready.trip?.id, invited: !!offer };
       }),
     }));
     return {
@@ -187,6 +190,7 @@ export function tripsFor(db, driverId) {
             arrivedAt: a.arrivedAt,
             actualKg: a.actualKg,
             share: a.share,
+            plannedShare:a.plannedShare,
             pickedUpAt: a.pickedUpAt,
             farmerName: status === 'completed' ? undefined : names.get(request?.farmerId),
             productName: request?.productName ?? 'Missing request',
@@ -214,6 +218,8 @@ export function tripsFor(db, driverId) {
                 ?.startCoordinates),
         estimatedDelivery: status === 'accepted' ? undefined : t.estimatedDelivery,
         needsReplan: t.needsReplan,
+        farmerCount:new Set((db.tripAssignments??[]).filter(a=>a.tripId===id).map(a=>requests.get(a.requestId)?.farmerId)).size,
+        plannedFare:t.plannedFare,plannedLoadMinutes:t.plannedLoadMinutes,
         startedAt: t.startedAt,
         capacityKg: t.capacityKg ?? db.vehicles?.find((v) => v.id === vehicleId)?.maximumWeightKg,
         drivingSeconds: t.drivingSeconds,
@@ -274,6 +280,7 @@ function snapshot(ready) {
     shiftKey(ready.declaration),
     ready.vehicle.maximumWeightKg,
     ready.vehicle.bodyType,
+    ready.vehicle.rate, ready.vehicle.fullLoad,
     ready.trip?.id,
     ready.trip?.revision,
     ready.committed.map((r) => [r.id, r.revision]),
@@ -360,8 +367,12 @@ export function createPlanner(matrixProvider) {
     for (const [id, p] of plans) if (p.expires <= now) plans.delete(id);
     if (plans.size >= 100) plans.delete(plans.keys().next().value);
     const planId = randomUUID();
+    const quote = farePreview(vehicle, group.map(i=>i.request), improved.order, problem.distancesMeters);
     const plan = {
       planId,
+      farmerCount: new Set(selected.map(i=>i.request.farmerId)).size,
+      plannedLoadMinutes: 5,
+      fare: quote && {total:quote.total,solo:quote.solo,savings:quote.savings,rate:quote.rate,fullLoad:quote.fullLoad},
       expiresAt: new Date(expires).toISOString(),
       marketName: market.marketName,
       startName: declaration.startAddress,
@@ -384,6 +395,7 @@ export function createPlanner(matrixProvider) {
       stops: selected.map((item, i) => ({
         ...listing(item.request),
         booked: !!item.booked,
+        quote: quote?.shares[i],
         estimatedAt: new Date(start + 1000 * improved.arrivalSeconds[i]).toISOString(),
       })),
     };
@@ -442,7 +454,7 @@ export function createPlanner(matrixProvider) {
     // Unselected stops never participate in the final evaluation.
     const pickups = [...problem.pickups];
     selected.forEach(({ request }, i) => {
-      pickups[order[i] - 1] = routeStop(request, start);
+      pickups[order[i] - 1] = {...routeStop(request, start), serviceSeconds:problem.pickups[order[i]-1].serviceSeconds};
     });
     const result = evaluatePickupRoute({ ...problem, pickups, maxRouteSeconds: (end - start) / 1000 }, order);
     if (!result.feasible) return conflict;
@@ -471,6 +483,9 @@ export function createPlanner(matrixProvider) {
       weightKg: result.weightKg,
       remainingKg: plan.remainingKg,
       stopCount: selected.length,
+      plannedFare: plan.fare,
+      plannedLoadMinutes:plan.plannedLoadMinutes,
+      drivingSeconds:result.drivingSeconds,
       savedMeters: plan.savedMeters,
       twoOptMeters: plan.twoOptMeters,
     });
@@ -484,6 +499,7 @@ export function createPlanner(matrixProvider) {
         sequence: index + 1,
         estimatedAt: new Date(start + 1000 * result.arrivalSeconds[index]).toISOString(),
         weightKg: request.quantityKg,
+        plannedShare:plan.stops[index].quote,
         status: 'pending_pickup',
       });
       if (booked) return;
@@ -505,7 +521,7 @@ export function farmerPickups(db, farmerId, now) {
   const trips = new Map((db.trips ?? []).map((t) => [t.id, t]));
   const names = new Map(db.users.map((u) => [u.id, u.name]));
   return (db.requests ?? [])
-    .filter((r) => r.farmerId === farmerId)
+    .filter((r) => r.farmerId === farmerId && !r.archivedAt)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .map((r) => {
       if (['assigned', 'in_transit'].includes(r.status)) {

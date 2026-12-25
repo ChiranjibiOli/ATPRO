@@ -85,3 +85,20 @@ test('rounded shares reconcile to the paisa and actual weights change who pays e
   );
   assert.ok(stops[0].carriedMeters > stops[1].carriedMeters);
 });
+
+test('shared estimates use the same paid legs, weight split, and exact rounding as an active ride', async () => {
+  const { farePreview } = await import('../src/fare-preview.js');
+  const v = { maximumWeightKg: 500, rate: 30, fullLoad: 1000 };
+  const requests = [{id:'a', quantityKg:300},{id:'b', quantityKg:200}];
+  // Empty approach 7 km, A to B 4 km, B to market 10 km. A direct 14 km.
+  const distances = [[0,7000,11000,21000],[7000,0,4000,14000],[11000,4000,0,10000],[21000,14000,10000,0]];
+  const p = farePreview(v, requests, [1,2], distances);
+  assert.equal(p.total,1420);
+  assert.equal(p.solo,1720);
+  assert.equal(p.savings,300);
+  assert.deepEqual(p.shares, [
+    {share:900, loadCost:600, distanceCost:300, carriedMeters:14000, solo:1020, savings:120},
+    {share:520, loadCost:400, distanceCost:120, carriedMeters:10000, solo:700, savings:180},
+  ]);
+  assert.equal(farePreview({...v,rate:undefined},requests,[1,2],distances),undefined);
+});
