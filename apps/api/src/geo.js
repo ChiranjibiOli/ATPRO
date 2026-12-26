@@ -53,3 +53,7 @@ export const samePoint = (a, b) =>
   validateCoordinates(b).valid &&
   Math.abs(a.latitude - b.latitude) <= 0.0001 &&
   Math.abs(a.longitude - b.longitude) <= 0.0001;
+
+export function missingPins(request) {
+  return ['pickup', 'market'].filter((name) => !validateCoordinates(request[name + 'Coordinates']).valid);
+}

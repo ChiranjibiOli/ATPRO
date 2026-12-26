@@ -54,7 +54,7 @@ export function loadFor(db, vehicle, date) {
 }
 
 // Shared preliminary checks for Farmer, Driver, invitation and booking. Road checks follow at review.
-export function vehicleMatch(db, request, vehicle, now) {
+export function vehicleMatch(db, request, vehicle, now, { pendingPins = false } = {}) {
   const date = localDate(request.pickupAt);
   const time = new Date(Date.parse(request.pickupAt) + 345 * 60000).toISOString().slice(11, 16);
   const declaration = db.availability?.find(
@@ -90,7 +90,13 @@ export function vehicleMatch(db, request, vehicle, now) {
   const load = loadFor(db, vehicle, date);
   if (load.error) reasons.push(load.error);
   else if (load.trip) {
-    if (!sameDestination(request, load.destination))
+    // A provisional offer can refer to the same named market. A road plan
+    // and any actual booking always require a matching destination pin.
+    const unresolved =
+      pendingPins &&
+      !validateCoordinates(request.marketCoordinates).valid &&
+      marketKey(request.marketName) === marketKey(load.destination.marketName);
+    if (!unresolved && !sameDestination(request, load.destination))
       reasons.push('Different destination from the booked market.');
     if (grams(request.quantityKg) > load.remaining)
       reasons.push('Only ' + load.remaining / 1000 + ' kg left on this trip.');

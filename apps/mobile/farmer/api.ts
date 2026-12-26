@@ -1,5 +1,6 @@
 import {
   apiRequest,
+  type Coordinates,
   type FarmerOverview,
   type RequestInput,
   type TransportRequest,
@@ -109,5 +110,26 @@ export const answerProposal = (token: string, id: string, decision: 'accept' | '
     token,
   );
 
-export const archiveFarmerRequest=(token:string,id:string,revision:number)=>
- apiRequest<{request:TransportRequest}>('/api/farmer/requests/'+encodeURIComponent(id)+'/archive','POST',{revision},token);
+export const archiveFarmerRequest = (token: string, id: string, revision: number) =>
+  apiRequest<{ request: TransportRequest }>(
+    '/api/farmer/requests/' + encodeURIComponent(id) + '/archive',
+    'POST',
+    { revision },
+    token,
+  );
+
+export const completePickupPins = (
+  token: string,
+  id: string,
+  body: {
+    revision: number;
+    pickupCoordinates?: Coordinates;
+    marketCoordinates?: Coordinates;
+  },
+) =>
+  apiRequest<{ request: TransportRequest }>(
+    '/api/farmer/requests/' + encodeURIComponent(id) + '/pins',
+    'POST',
+    body,
+    token,
+  );

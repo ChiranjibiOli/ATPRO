@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { activeTrip, localDate, routeStop, vehicleMatch } from './pooling.js';
-import { validateCoordinates } from './geo.js';
+import { missingPins } from './geo.js';
 import { evaluatePickupRoute } from './optimization.js';
 export const occupied = (db, vehicle, date) => !!activeTrip(db, vehicle, date);
 
@@ -29,16 +29,19 @@ export const offerPublic = (offer) => ({
   createdAt: offer.createdAt,
 });
 
-export function offerReadiness(db, request, vehicleId, now) {
+export function offerReadiness(db, request, vehicleId, now, { provisional = false } = {}) {
   if (request?.status !== 'pending') return { error: 'Request is no longer pending.' };
   const vehicle = (db.vehicles ?? []).find((v) => v.id === vehicleId);
   if (!vehicle) return { error: 'Vehicle is unavailable.' };
-  const context = vehicleMatch(db, request, vehicle, now);
+  const missing = missingPins(request);
+  const pendingPins = provisional && missing.length > 0;
+  const context = vehicleMatch(db, request, vehicle, now, { pendingPins });
   if (context.reasons.length) return { error: context.reasons[0] };
   const { declaration } = context;
-  if (![request.pickupCoordinates, request.marketCoordinates].every((p) => validateCoordinates(p).valid))
-    return { error: 'The farmer needs to pin both the pickup and market.' };
+  if (missing.length && !pendingPins)
+    return { error: 'The farmer needs to pin the ' + missing.join(' and ') + '.' };
   if (!context.startPinned) return { error: 'Pin the starting place in Schedule.' };
+  if (pendingPins) return { ...context, pendingPins: true };
   return {
     ...context,
     points: [declaration.startCoordinates, request.pickupCoordinates, request.marketCoordinates],

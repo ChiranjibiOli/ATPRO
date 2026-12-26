@@ -43,3 +43,32 @@ export function visibleRoutes(routes: import('./api.ts').RouteOption[], rows: Li
 }
 
 export const refreshMs = 20_000;
+
+// Board and suggestions refresh independently. Wait for matching revisions and
+// vehicle permissions before showing a capacity estimate with incomplete pins.
+export function visiblePendingLoads(
+  loads: import('./api.ts').PendingLoad[],
+  rows: Listing[],
+  tripId?: string,
+) {
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return loads.flatMap((load) => {
+    if (tripId && load.tripId !== tripId) return [];
+    const items: Listing[] = [];
+    for (const ref of load.items) {
+      const row = byId.get(ref.id);
+      const m = row?.matches?.find((m) => m.vehicleId === load.vehicleId);
+      if (
+        !row ||
+        (row.revision ?? 1) !== ref.revision ||
+        !m ||
+        (m.reason && !m.canPropose) ||
+        (m.extendingTripId ?? undefined) !== load.tripId
+      )
+        return [];
+      items.push(row);
+    }
+    if (!items.some((r) => r.missingPins?.length)) return [];
+    return [{ ...load, items }];
+  });
+}

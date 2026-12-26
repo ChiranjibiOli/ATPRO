@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pickupsFor, visibleRoutes, refreshMs } from '../driver/discovery.ts';
+import { pickupsFor, visibleRoutes, visiblePendingLoads, refreshMs } from '../driver/discovery.ts';
 
 const item = {
   id: 'a',
@@ -56,4 +56,31 @@ test('server combinations stay intact across filters, edits, lost consent and di
     assert.deepEqual(visibleRoutes(routes, [{ ...item, ...change }, b]), []);
   assert.deepEqual(visibleRoutes(routes, [item, { ...b, matches: [{ ...b.matches[0], sent: true }] }]), []);
   assert.equal(60000 / refreshMs, 3);
+});
+
+test('incomplete loads stay visible at any distance until booked, filtered or edited', () => {
+  const missing = {
+    ...second,
+    distanceToPickup: undefined,
+    missingPins: ['pickup'],
+    matches: [{ vehicleId: 'v', canPropose: true, reason: 'Pin needed' }],
+  };
+  const estimate = {
+    vehicleId: 'v',
+    items: [
+      { id: 'a', revision: 1 },
+      { id: 'b', revision: 1 },
+    ],
+  };
+  const rows = pickupsFor([{ ...item, distanceToPickup: 95000 }, missing], { ...config, matched: true });
+  assert.deepEqual(visiblePendingLoads([estimate], rows)[0].items, rows);
+  assert.deepEqual(visiblePendingLoads([estimate], rows, 'another-trip'), []);
+  assert.deepEqual(visiblePendingLoads([estimate], [item]), []);
+  for (const change of [
+    { revision: 2 },
+    { missingPins: [] },
+    { matches: [] },
+    { matches: [{ vehicleId: 'v', reason: 'Full' }] },
+  ])
+    assert.deepEqual(visiblePendingLoads([estimate], [item, { ...missing, ...change }]), []);
 });

@@ -12,6 +12,8 @@ Open **Settings → Users → Farmers or Drivers**. Select a person to inspect a
 
 **NPR 10/kg** applies to every new pickup. A 100 kg pickup costs NPR 1,000. With **Open matching**, post two loads for the same date and market pin, then choose **Driver → Home → Routes → Review shared route**. **Review offers** lets the farmer decide on each driver first.
 
+**Missing a pin?** Open the pickup in Driver and tap **Send offer and request pins**. In Farmer, confirm the missing place and tap **Save map pins**. Each approval can add a stop to the same unstarted trip, even for two posts from one farmer. [See the 295 kg example](docs/DISPATCH.md#combine-pickups-with-a-missing-pin).
+
 [Driver board](docs/screens/driver-board.png) · [Pickup filters](docs/screens/driver-filters.png) · [Verification](docs/screens/driver-documents.png) · [Route review](docs/screens/route-review.png)
 
 [Ride walkthrough, screenshots, cost example and verification setup](docs/RIDES.md)

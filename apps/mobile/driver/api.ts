@@ -154,11 +154,17 @@ export const routeShape = (token: string, id: string) =>
     token,
   );
 
-export const proposePickup = (token: string, id: string, vehicleId: string, revision: number) =>
+export const proposePickup = (
+  token: string,
+  id: string,
+  vehicleId: string,
+  revision: number,
+  pendingPins = false,
+) =>
   apiRequest<{ id: string }>(
     '/api/driver/requests/' + encodeURIComponent(id) + '/propose',
     'POST',
-    { vehicleId, revision },
+    { vehicleId, revision, pendingPins },
     token,
   );
 export const startRide = (
@@ -211,10 +217,25 @@ export type RouteOption = Pick<
     legMeters: number;
   })[];
 };
+export type PendingLoad = {
+  vehicleId: string;
+  plate: string;
+  tripId?: string;
+  marketName: string;
+  date: string;
+  capacityKg: number;
+  remainingKg: number;
+  weightKg: number;
+  total: number;
+  bookedCount: number;
+  items: Selection[];
+};
 export const routeOptions = (token: string, page = 0) =>
-  apiRequest<{ routes: RouteOption[]; unavailable: number; limited: boolean; page: number; pages: number }>(
-    '/api/driver/pools' + (page ? '?page=' + page : ''),
-    'POST',
-    {},
-    token,
-  );
+  apiRequest<{
+    pendingLoads: PendingLoad[];
+    routes: RouteOption[];
+    unavailable: number;
+    limited: boolean;
+    page: number;
+    pages: number;
+  }>('/api/driver/pools' + (page ? '?page=' + page : ''), 'POST', {}, token);

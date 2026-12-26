@@ -12,10 +12,11 @@ type Props = {
   done: number;
   location?: Position | null;
   line?: [number, number][];
+  picker?: { market: boolean; center?: Coordinates; onPick: (point: Coordinates) => void };
 };
 const source = { html: mapHtml, baseUrl: 'https://atpro.invalid/' };
 const pair = (p: Coordinates) => [p.longitude, p.latitude];
-export function RouteMap({ points, start = false, done, location, line = [] }: Props) {
+export function RouteMap({ points, start = false, done, location, line = [], picker }: Props) {
   const view = useRef<WebView<{}>>(null);
   const [expired, setExpired] = React.useState('');
   const stamp = location?.updatedAt;
@@ -29,6 +30,9 @@ export function RouteMap({ points, start = false, done, location, line = [] }: P
   }, [stamp]);
   const current = location && stamp !== expired ? location : null;
   const data = JSON.stringify({
+    select: !!picker,
+    market: picker?.market,
+    center: picker?.center ? pair(picker.center) : null,
     stops: points.map(pair),
     line,
     done,
@@ -54,14 +58,34 @@ export function RouteMap({ points, start = false, done, location, line = [] }: P
           userAgent="ATPRO/0.5 (+https://github.com/ChiranjibiOli/ATPRO)"
           onShouldStartLoadWithRequest={(r) => r.url === source.baseUrl || r.url === 'about:blank'}
           onLoadEnd={() => view.current?.injectJavaScript(script)}
+          onMessage={
+            picker
+              ? (event) => {
+                  try {
+                    const { latitude, longitude } = JSON.parse(event.nativeEvent.data);
+                    if (
+                      Number.isFinite(latitude) &&
+                      Math.abs(latitude) <= 90 &&
+                      Number.isFinite(longitude) &&
+                      Math.abs(longitude) <= 180
+                    )
+                      picker.onPick({ latitude, longitude });
+                  } catch {
+                    /* Only accept a valid point from this view. */
+                  }
+                }
+              : undefined
+          }
         />
       </View>
       <View style={{ gap: 2 }}>
         <Text style={s.tiny}>
-          {start
-            ? 'S Start · ' + (points.length > 3 ? '1–' + (points.length - 2) + ' Pickups' : '1 Pickup')
-            : 'P Your pickup'}{' '}
-          · M Market
+          {picker
+            ? 'Tap to zoom in, then tap the exact meeting point.'
+            : start
+              ? 'S Start · ' + (points.length > 3 ? '1–' + (points.length - 2) + ' Pickups' : '1 Pickup')
+              : 'P Your pickup'}
+          {picker ? null : ' · M Market'}
         </Text>
         <Text
           accessibilityRole="link"
@@ -71,7 +95,7 @@ export function RouteMap({ points, start = false, done, location, line = [] }: P
           © OpenStreetMap contributors
         </Text>
       </View>
-      {current ? (
+      {picker ? null : current ? (
         <Text style={[s.tiny, { color: '#135BE2' }]}>● Driver · {when(current.updatedAt)} NPT</Text>
       ) : start ? null : (
         <Text style={s.tiny}>Driver location unavailable</Text>

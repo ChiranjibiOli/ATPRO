@@ -70,10 +70,10 @@ async function fixture(t, options = {}) {
       ...options,
       now: () => now,
       pushProvider: async (items) => messages.push(...items),
-      matrixProvider: async (pins) => {
+      matrixProvider: options.matrixProvider ?? (async (pins) => {
         const matrix = (n) => pins.map((_, i) => pins.map((_, j) => (i === j ? 0 : n)));
         return { distancesMeters: matrix(1000), durationsSeconds: matrix(300) };
-      },
+      }),
       routeLine: async (pins) => pins.map((p) => [p.longitude, p.latitude]),
     });
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -883,9 +883,16 @@ test('approved vehicle receives one public pickup alert per post, even before se
   assert.ok((await api('Rita', 'auth/notifications')).events.some((e) => e.data.offerId === bid.id));
   await api('Rita', 'farmer/proposals/' + bid.id + '/accept', 200, {});
   assert.equal((await events('Hari')).length, 0);
+  const old = await post({ pickupCoordinates: null, quantityKg: 100 });
+  const [notice] = await events('Hari');
+  assert.equal(notice.data.id, old.id);
+  assert.match(notice.body, /Waiting for pickup/);
+  await api('Rita', 'farmer/requests/' + old.id + '/pins', 200,
+    { revision: 1, pickupCoordinates: point(27.66) });
+  assert.deepEqual((await events('Hari')).map(e => e.title), ['Map pins added']);
 });
 
-test('shared route honors the visible selection and requires two consenting farmers', async (t) => {
+test('shared route honors the visible selection and requires two authorized pickups', async (t) => {
   const { api, vehicleId, request } = await fixture(t);
   await api('Hari', 'driver/vehicles/' + vehicleId + '/availability', 200, shift);
   const route = 'driver/requests/' + request.id + '/vehicles/' + vehicleId + '/route';
@@ -995,4 +1002,209 @@ test('exact review never adds unselected pickups or silently drops edits, and a 
   const {offer}=await api('Sita',url+'/direct',201,{vehicleId,revision:1});
   const solo=await api('Hari','driver/offers/'+offer.id+'/route?single=1',200,{});
   assert.deepEqual(solo.plan.stops.map(s=>s.id),[request.id]);
+});
+
+test('Kapan and Sukedhara from one account fit one 700 kg truck after pin confirmation', async (t) => {
+  const { api, store, request, url, vehicleId } = await fixture(t);
+  await store.transaction((db) => {
+    Object.assign(
+      db.vehicles.find((v) => v.id === vehicleId),
+      { vehicleType: 'mini_truck', maximumWeightKg: 700 },
+    );
+    return { write: true };
+  });
+  const post = { ...load, openMatching: false, allowProposals: true, maxTransitHours: 6 };
+  await api(
+    'Sita',
+    url,
+    200,
+    { ...post, productName: 'TomatoesB', pickupAddress: 'Kapan', quantityKg: 150, revision: 1 },
+    'PATCH',
+  );
+  const { request: second } = await api('Sita', 'farmer/requests', 201, {
+    ...post,
+    productName: 'ToamtoB',
+    pickupAddress: 'Sukedhara, Budhanilkantha, Kathmandu',
+    quantityKg: 145,
+    pickupCoordinates: null,
+  });
+  const detail = 'farmer/requests/' + second.id;
+  const path = 'driver/requests/' + second.id;
+  const live = () => api('Hari', 'driver/pools', 200, {});
+  const offer = { vehicleId, revision: 1, pendingPins: true };
+  await api('Hari', path + '/propose', 409, offer); // No shift.
+  await api('Hari', 'driver/vehicles/' + vehicleId + '/availability', 200, shift);
+  const first = await api('Hari', 'driver/requests/' + request.id + '/propose', 201, {
+    vehicleId,
+    revision: 2,
+  });
+  const { routes, pendingLoads } = await live();
+  assert.deepEqual(routes, []);
+  assert.equal(pendingLoads.length, 1);
+  const [preview] = pendingLoads;
+  assert.equal(preview.weightKg, 295);
+  assert.equal(preview.remainingKg, 405);
+  assert.equal(preview.total, 2950);
+  assert.equal(preview.items.length, 2);
+  assert.doesNotMatch(JSON.stringify(preview), /latitude|longitude|farmerId|duration|distance|planId/);
+  const item = (await api('Hari', 'driver/requests')).requests.find((r) => r.id === second.id);
+  assert.deepEqual(item.missingPins, ['pickup']);
+  assert.equal(item.matches[0].canPropose, true);
+  await api('Hari', path + '/vehicles/' + vehicleId + '/route', 409, {});
+  await api('Hari', path + '/propose', 409, { vehicleId, revision: 1 });
+  const bid = await api('Hari', path + '/propose', 201, offer);
+  await api('Hari', path + '/propose', 409, offer);
+  assert.equal((await api('Sita', detail)).proposals[0].pendingPins, true);
+  assert.equal((await api('Sita', 'auth/notifications')).events[0].data.id, second.id);
+  const accept = 'farmer/proposals/' + bid.id + '/accept';
+  await api('Sita', accept, 409, {});
+  assert.equal((await api('Hari', 'driver/trips')).trips.length, 0);
+  const pins = { revision: 1, pickupCoordinates: point(27.67) };
+  await api('Rita', detail + '/pins', 404, pins);
+  await api('Hari', detail + '/pins', 403, pins);
+  await api('Sita', detail + '/pins', 400, { ...pins, quantityKg: 1 });
+  await api('Sita', detail + '/pins', 400, { ...pins, marketCoordinates: point(27.7) });
+  await api('Sita', detail + '/pins', 400, { ...pins, pickupCoordinates: point(91) });
+  await api('Sita', detail + '/pins', 200, pins);
+  await api('Sita', detail + '/pins', 409, pins);
+  const repaired = await api('Sita', detail);
+  assert.equal(repaired.request.revision, 2);
+  assert.equal(repaired.proposals[0].id, bid.id);
+  assert.equal(repaired.proposals[0].pendingPins, false);
+  const suggestions = await live();
+  assert.deepEqual(suggestions.pendingLoads, []);
+  const [route] = suggestions.routes;
+  assert.equal(route.farmerCount, 1);
+  assert.deepEqual(
+    route.stops.map((s) => s.action),
+    ['sent', 'sent'],
+  );
+  assert.equal(route.weightKg, 295);
+  await api('Sita', accept, 200, {});
+  assert.equal((await live()).routes[0].stops.filter((s) => s.action === 'booked').length, 1);
+  await api('Sita', 'farmer/proposals/' + first.id + '/accept', 200, {});
+  const { trips } = await api('Hari', 'driver/trips');
+  assert.equal(trips.length, 1);
+  const [trip] = trips;
+  assert.equal(trip.status, 'accepted');
+  assert.equal(trip.stops.length, 2);
+  assert.equal(trip.weightKg, 295);
+  assert.equal(trip.capacityKg - trip.weightKg, 405);
+  assert.equal(trip.plannedFare.total, 2950);
+  assert.equal((await api('Sita', detail)).progress.estimatedAt, undefined);
+});
+
+test('pending map pins never bypass vehicle, privacy, market or booked payload checks', async (t) => {
+  const { api, url, vehicleId, request } = await fixture(t);
+  await api('Hari', 'driver/vehicles/' + vehicleId + '/availability', 200, shift);
+  const path = 'driver/requests/' + request.id + '/vehicles/' + vehicleId + '/route';
+  const { plan } = await api('Hari', path, 200, {});
+  const { trip } = await api('Hari', 'driver/plans/' + plan.planId + '/accept', 200, {});
+  const create = async (fields, name = 'Rita') =>
+    (
+      await api(name, 'farmer/requests', 201, {
+        ...load,
+        pickupCoordinates: null,
+        quantityKg: 200,
+        ...fields,
+      })
+    ).request.id;
+  const send = (id, status) =>
+    api('Hari', 'driver/requests/' + id + '/propose', status, { vehicleId, revision: 1, pendingPins: true });
+  for (const fields of [
+    { quantityKg: 201 },
+    { handling: 'chilled' },
+    { marketName: 'Another market' },
+    { marketCoordinates: point(27.7) },
+    { openMatching: false, publishPickup: false },
+  ]) {
+    await send(await create(fields, 'Sita'), 409);
+  }
+  const live = () => api('Hari', 'driver/pools', 200, {});
+  assert.deepEqual((await live()).pendingLoads, []);
+  const other = await create({ marketCoordinates: null });
+  assert.equal((await api('Rita', 'farmer/requests/' + other)).savedMarketPin, undefined);
+  const id = await create({ marketCoordinates: null, allowProposals: true, openMatching: false }, 'Sita');
+  const detail = 'farmer/requests/' + id;
+  const { savedMarketPin } = await api('Sita', detail);
+  assert.deepEqual(savedMarketPin, load.marketCoordinates);
+  const bid = await send(id, 201);
+  const pending = (await live()).pendingLoads.find((p) => p.items[0].id === id);
+  assert.equal(pending.tripId, trip.id);
+  assert.equal(pending.remainingKg, 0);
+  const pins = { revision: 1, pickupCoordinates: point(27.7) };
+  await api('Sita', detail + '/pins', 400, pins);
+  await api('Sita', detail + '/pins', 200, { ...pins, marketCoordinates: savedMarketPin });
+  await api('Sita', 'farmer/proposals/' + bid.id + '/accept', 200, {});
+  assert.equal((await api('Sita', url)).progress.weightKg, 500);
+  assert.deepEqual((await live()).pendingLoads, []);
+});
+
+test('a new pin triggers actual road checks before booking, including an unreachable second stop', async (t) => {
+  let lookups = 0;
+  const { api, vehicleId, request, url } = await fixture(t, {
+    matrixProvider: async (points) => {
+      lookups++;
+      assert.ok(points.every((p) => Number.isFinite(p.latitude)));
+      const matrix = (n) => points.map((_, i) => points.map((_, j) => (i === j ? 0 : n)));
+      return { distancesMeters: matrix(1000), durationsSeconds: matrix(points.length === 4 ? 6000 : 300) };
+    },
+  });
+  await api('Hari', 'driver/vehicles/' + vehicleId + '/availability', 200, shift);
+  const { request: other } = await api('Rita', 'farmer/requests', 201, {
+    ...load,
+    quantityKg: 150,
+    pickupCoordinates: null,
+    openMatching: false,
+    allowProposals: true,
+  });
+  const bid = await api('Hari', 'driver/requests/' + other.id + '/propose', 201, {
+    vehicleId,
+    revision: 1,
+    pendingPins: true,
+  });
+  const preview = await api('Hari', 'driver/pools', 200, {});
+  assert.equal(preview.pendingLoads.length, 1);
+  assert.equal(lookups, 0);
+  const { plan } = await api(
+    'Hari',
+    'driver/requests/' + request.id + '/vehicles/' + vehicleId + '/route',
+    200,
+    {},
+  );
+  await api('Hari', 'driver/plans/' + plan.planId + '/accept', 200, {});
+  await api('Rita', 'farmer/requests/' + other.id + '/pins', 200, {
+    revision: 1,
+    pickupCoordinates: point(28.9),
+  });
+  const checked = await api('Hari', 'driver/pools', 200, {});
+  assert.deepEqual(checked.routes, []);
+  assert.deepEqual(checked.pendingLoads, []);
+  const response = await api('Rita', 'farmer/proposals/' + bid.id + '/accept', 409, {});
+  assert.match(response.error, /time limits/);
+  assert.equal((await api('Sita', url)).progress.totalStops, 1);
+  assert.equal(lookups, 3);
+});
+
+test('pin requests can be declined and cannot revive an expired post or a superseded offer', async (t) => {
+  const { api, vehicleId, advance, url, request } = await fixture(t);
+  await api('Hari', 'driver/vehicles/' + vehicleId + '/availability', 200, shift);
+  const edit = (revision) => api('Sita', url, 200, { ...load, revision, pickupCoordinates: null }, 'PATCH');
+  await edit(1);
+  const offer = (revision) =>
+    api('Hari', 'driver/requests/' + request.id + '/propose', 201, {
+      revision,
+      vehicleId,
+      pendingPins: true,
+    });
+  const declined = await offer(2);
+  await api('Sita', 'farmer/proposals/' + declined.id + '/decline', 200, {});
+  const old = await offer(2);
+  await edit(2);
+  assert.equal((await api('Sita', url)).proposals.length, 0);
+  await api('Sita', 'farmer/proposals/' + old.id + '/accept', 409, {});
+  await offer(3);
+  advance(3 * 3600000);
+  await api('Sita', url + '/pins', 409, { revision: 3, pickupCoordinates: point(27.66) });
+  assert.equal((await api('Sita', url)).proposals.length, 0);
 });

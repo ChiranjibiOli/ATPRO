@@ -1,12 +1,12 @@
 import { suggestPools } from './suggestions.js';
 import { pendingPrices } from './fare-preview.js';
 import { publishPickup } from './discovery.js';
-import { validateCoordinates } from './geo.js';
+import { marketKey, validateCoordinates } from './geo.js';
 import { createManagement } from './management.js';
 import {verified,createVerification,configured,smsProvider} from './verification.js';
 import {createOperations} from './operations.js';
 import {capMatrix,speedCap,expiredBooking,releaseExpired,unstartedBooking} from './ride.js';
-import {visibleBids} from './proposals.js';
+import {completePins,visibleBids} from './proposals.js';
 import { directRequest, withdrawDirect, activeDirect, notifyDriver, sendPush, setDevice } from './direct.js';
 import { createTracking } from './tracking.js';
 import { board, farmerPickups, createPlanner, offerView, tripsFor } from './dispatch.js';
@@ -497,7 +497,7 @@ export function createApp({
       const detailMatch = parts.length >= 5 && parts.length <= 6 &&
         parts[1] === 'api' && parts[2] === 'farmer' && parts[3] === 'requests' &&
         /^[0-9a-f-]{36}/.test(parts[4]) && parts[4].length === 36 &&
-        (parts.length === 5 || ['cancel','archive'].includes(parts[5]))
+        (parts.length === 5 || ['cancel','archive','pins'].includes(parts[5]))
         ? [null, parts[4], parts.length === 6 ? '/'+parts[5] : undefined] : null;
       if (detailMatch && ((req.method === 'GET' && !detailMatch[2]) ||
           (req.method === 'PATCH' && !detailMatch[2]) ||
@@ -523,7 +523,25 @@ export function createApp({
             loadedKg:trip.loadedKg,capacityKg:trip.capacityKg,share:assignment.share,cost:trip.cost,perKg:trip.perKg,fullLoad:trip.fullLoad,loadCost:assignment.loadCost,distanceCost:assignment.distanceCost,carriedMeters:assignment.carriedMeters,
             estimatedAt:trip.status==='accepted'?undefined:assignment.estimatedAt, estimatedDelivery:trip.status==='accepted'?undefined:trip.estimatedDelivery, weightKg:trip.weightKg,
             distanceMeters:trip.distanceMeters, savedMeters:trip.savedMeters } : (own.historyReceipt??null);
-          return respond(res, 200, { request: { ...own, canReschedule:!!expiredBooking(db,own,now()),canCancel:own.status==='pending'||!!unstartedBooking(db,own),revision: own.revision ?? 1, onBoard:openPickup(own,now()) },offers,progress,proposals:visibleBids(db,own,now()) });
+          // Only suggest a point this same farmer has already used. The farmer must confirm it.
+          const pickupCoordinates = validateCoordinates(own.pickupCoordinates).point;
+          const marketCoordinates = validateCoordinates(own.marketCoordinates).point;
+          const savedMarketPin = !marketCoordinates && openPickup(own, now())
+            ? db.requests.findLast(r => r.farmerId === user.id && !r.archivedAt && r.status !== 'cancelled' &&
+                marketKey(r.marketName) === marketKey(own.marketName) &&
+                validateCoordinates(r.marketCoordinates).valid)?.marketCoordinates
+            : undefined;
+          return respond(res, 200, {
+            savedMarketPin,
+            request: {
+              ...own, pickupCoordinates, marketCoordinates,
+              canReschedule: !!expiredBooking(db, own, now()),
+              canCancel: own.status === 'pending' || !!unstartedBooking(db, own),
+              revision: own.revision ?? 1,
+              onBoard: openPickup(own, now()),
+            },
+            offers, progress, proposals: visibleBids(db, own, now()),
+          });
         }
         const input = await bodyJson(req);
         if (!Number.isSafeInteger(input?.revision) || input.revision < 1)
@@ -543,7 +561,11 @@ export function createApp({
           if ((current.revision??1)!==input.revision || current.archivedAt)
             return {status:409,error:'Request changed. Refresh details.'};
           const stamp=new Date(now()).toISOString();
-          if(detailMatch[2]==='/archive'){
+          if(detailMatch[2]==='/pins'){
+            if(strict && !verified(data.users.find(u=>u.id===user.id)))return {status:403,error:'Verify your account first.'};
+            const problem=completePins(data,current,input,now());
+            if(problem)return problem;
+          }else if(detailMatch[2]==='/archive'){
             if(!['cancelled','delivered'].includes(current.status))
               return {status:409,error:'Only cancelled or delivered requests can be removed from history.'};
             current.archivedAt=stamp;
@@ -578,7 +600,9 @@ export function createApp({
           }
           current.revision = (current.revision ?? 1) + 1;
           current.updatedAt = stamp;
-          if(req.method==='PATCH'||current.status==='cancelled')publishPickup(data,current,now(),ops.announce);
+          const repaired=detailMatch[2]==='/pins';
+          if(req.method==='PATCH'||repaired||current.status==='cancelled')
+            publishPickup(data,current,now(),ops.announce,repaired);
           return { status:200,request:current };
         });
         return outcome.status === 200 ? respond(res, 200, { request: outcome.request })

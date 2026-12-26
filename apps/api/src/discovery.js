@@ -1,5 +1,5 @@
 import { weightShare } from './fare-preview.js';
-import { validateCoordinates } from './geo.js';
+import { missingPins, validateCoordinates } from './geo.js';
 import { openPickup } from './requests.js';
 import { localDate, vehicleMatch } from './pooling.js';
 import { verified } from './verification.js';
@@ -48,20 +48,20 @@ export function proximity(db, driver, vehicles, r, origin) {
   const meters = Math.min(...starts.map((p) => distance(p, r.pickupCoordinates)));
   return { distanceToPickup: Math.round(meters / 100) * 100, distanceSource: origin ? 'gps' : 'shift' };
 }
-export function publishPickup(db, r, now, announce) {
+export function publishPickup(db, r, now, announce, repaired = false) {
   // Reposts supersede alerts for the old place, time or visibility.
   db.notifications = (db.notifications ?? []).filter(
     (n) => n.data?.screen !== 'pickup' || n.data.id !== r.id,
   );
   if (!openPickup(r, now) || !r.publishPickup || !(r.openMatching || r.allowProposals)) return;
-  if (!validateCoordinates(r.pickupCoordinates).valid || !validateCoordinates(r.marketCoordinates).valid) return;
+  const missing = missingPins(r);
   const drivers = new Map(db.users.filter((u) => u.role === 'driver').map((u) => [u.id, u]));
   const sent = new Set();
   for (const v of db.vehicles ?? []) {
     const u = drivers.get(v.driverId);
     if (sent.has(v.driverId) || !approvedVehicle(db, u, v)) continue;
     // A driver can set a shift after seeing an alert, even from another district.
-    const match = vehicleMatch(db, r, v, now);
+    const match = vehicleMatch(db, r, v, now, { pendingPins: missing.length > 0 });
     if (match.blockingReasons.length) continue;
     sent.add(u.id);
     const { distanceToPickup } = proximity(db, u, [v], r);
@@ -72,6 +72,11 @@ export function publishPickup(db, r, now, announce) {
       localDate(r.pickupAt) + ' · ' + ready + ' NPT',
     ];
     if (distanceToPickup != null) parts.push('≈ ' + distanceToPickup / 1000 + ' km from shift start');
-    announce(db, u.id, 'New pickup', parts.join('\n'), { screen: 'pickup', id: r.id, revision: r.revision });
+    if (missing.length) parts.push('Waiting for ' + missing.join(' and ') + ' location.');
+    announce(db, u.id, repaired ? 'Map pins added' : 'New pickup', parts.join('\n'), {
+      screen: 'pickup',
+      id: r.id,
+      revision: r.revision,
+    });
   }
 }

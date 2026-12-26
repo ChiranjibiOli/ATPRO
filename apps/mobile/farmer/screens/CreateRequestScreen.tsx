@@ -51,7 +51,7 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
     };
     const missing = !pickup.point || !market.point;
     if (missing) {
-      task.setError('Use Find on map for ' + (!pickup.point ? 'your pickup place' : 'the destination market') + ' before posting.');
+      task.setError('Choose a map pin for ' + (!pickup.point ? 'your pickup place' : 'the destination market') + ' before posting.');
       return;
     }
     confirmAction(
@@ -159,6 +159,7 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
         label="Destination market"
         value={market}
         market
+        near={pickup.point??undefined}
         onChange={setMarket}
         error={errors.marketName || errors.marketCoordinates}
         placeholder="e.g. Kalimati Market, Kathmandu"

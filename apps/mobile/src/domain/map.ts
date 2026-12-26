@@ -22,6 +22,11 @@ let scene,zoom=12,cx,cy,drag,manual=false;
 const project=([lon,lat])=>[(lon+180)/360,(1-Math.asinh(Math.tan(Math.max(-85,Math.min(85,lat))*Math.PI/180))/Math.PI)/2];
 function fit(){
  if(!scene)return;
+ if(scene.select){
+   [cx,cy]=project(scene.selected||scene.center||[84.1,28.25]);
+   zoom=scene.selected||scene.center?15:6;
+   manual=false;paint();return;
+ }
  const points=[...scene.stops,...scene.line,...(scene.truck?[scene.truck]:[])].map(project);
  let left=1,right=0,top=1,bottom=0;
  for(const [x,y] of points){left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);}
@@ -60,13 +65,30 @@ function paint(){
    const end=i===scene.stops.length-1,number=i+(scene.start?0:1);
    pin(p,end?'M':number===0?'S':scene.start?number:'P',end?'market':number<=scene.done?'done':'');
  });
+ if(scene.selected)pin(scene.selected,scene.market?'M':'P',scene.market?'market':'');
  if(scene.truck)pin(scene.truck,'','truck');
 }
 window.setTrip=data=>{scene=data;manual?paint():fit()};
 function zoomBy(step){manual=true;zoom=Math.max(0,Math.min(18,zoom+step));paint()}
 el('plus').onclick=()=>zoomBy(1);el('minus').onclick=()=>zoomBy(-1);el('fit').onclick=fit;
-el('map').onpointerdown=e=>{drag=[e.clientX,e.clientY,cx,cy];el('map').setPointerCapture(e.pointerId)};
+el('map').onpointerdown=e=>{if(!scene)return;drag=[e.clientX,e.clientY,cx,cy];el('map').setPointerCapture(e.pointerId)};
 el('map').onpointermove=e=>{if(!drag)return;manual=true;const s=256*2**zoom;cx=drag[2]+(drag[0]-e.clientX)/s;cy=drag[3]+(drag[1]-e.clientY)/s;paint()};
-el('map').onpointerup=el('map').onpointercancel=()=>{drag=null};
+el('map').onpointercancel=()=>{drag=null};
+el('map').onpointerup=e=>{
+ const tap=drag&&Math.hypot(e.clientX-drag[0],e.clientY-drag[1])<7;
+ drag=null;
+ if(!tap||!scene?.select)return;
+ const scale=256*2**zoom;
+ const x=cx+(e.clientX-innerWidth/2+12)/scale,y=cy+(e.clientY-innerHeight/2)/scale;
+ const lon=((x*360%360)+360)%360-180, lat=Math.atan(Math.sinh(Math.PI*(1-2*y)))*180/Math.PI;
+ if(y<0||y>1)return;
+ if(zoom<15){cx=x;cy=y;zoom=Math.min(15,zoom+3);manual=true;paint();return}
+ // An unloaded or failed tile is not a usable location reference.
+ const n=2**zoom, tx=Math.floor(x*n), ty=Math.floor(y*n);
+ const tile=el('t'+zoom+'_'+tx+'_'+ty);
+ if(!tile?.naturalWidth){el('err').style.display='block';return}
+ scene.selected=[lon,lat];paint();
+ window.ReactNativeWebView?.postMessage(JSON.stringify({latitude:lat,longitude:lon}));
+};
 window.onresize=fit;
 </script></body></html>`;

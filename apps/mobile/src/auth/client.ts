@@ -258,8 +258,10 @@ export type TripProgress = {
   savedMeters?: number;
 };
 export type RequestDetail = {
+  savedMarketPin?: Coordinates;
   request: TransportRequest;
   proposals?: {
+    pendingPins?: boolean;
     id: string;
     vehicleId?: string;
     driverName: string;
@@ -287,6 +289,7 @@ export type Listing = Pick<
   | 'maxTransitHours'
 > & {
   pickupName: string | null;
+  missingPins?: ('pickup' | 'market')[];
   revision?: number;
   allowProposals?: boolean;
   farmerVerified?: boolean;

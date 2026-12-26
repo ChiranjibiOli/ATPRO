@@ -1,3 +1,4 @@
+import { PinRepair } from './PinRepair';
 import {Truck} from 'lucide-react-native';
 import React, { useState } from 'react';
 import { Text, View } from 'react-native';
@@ -84,9 +85,14 @@ export function RequestDetailScreen({ id }: { id: string }) {
     <Page title="Pickup details" feed={feed}>
       {r ? (
         <>
-          <LoadCard displayStatus={r.status==='assigned'&&progress?.rideStatus==='in_transit'?'on the way':r.status} item={{ ...r, pickupName: r.pickupAddress }} />
-          {r.status==='pending' && !offered.size?<WeightPrice kg={r.quantityKg}/>:null}
-          {r.archivedAt?<Note message="Removed from your history."/>:null}
+          <LoadCard
+            displayStatus={
+              r.status === 'assigned' && progress?.rideStatus === 'in_transit' ? 'on the way' : r.status
+            }
+            item={{ ...r, pickupName: r.pickupAddress }}
+          />
+          {r.status === 'pending' && !offered.size ? <WeightPrice kg={r.quantityKg} /> : null}
+          {r.archivedAt ? <Note message="Removed from your history." /> : null}
 
           {progress ? (
             <View style={s.card}>
@@ -114,8 +120,12 @@ export function RequestDetailScreen({ id }: { id: string }) {
               {progress.actualKg != null ? (
                 <Pair label="Your weight" value={progress.actualKg + ' kg'} />
               ) : null}
-              {progress.plannedShare?<FareShareDetails fare={progress.plannedShare} label="Estimated fare before departure"/>:null}
-              {progress.needsReplan?<Note message="The driver will recalculate the route before starting."/>:null}
+              {progress.plannedShare ? (
+                <FareShareDetails fare={progress.plannedShare} label="Estimated fare before departure" />
+              ) : null}
+              {progress.needsReplan ? (
+                <Note message="The driver will recalculate the route before starting." />
+              ) : null}
               {progress.share != null ? (
                 <>
                   <View style={s.line} />
@@ -123,7 +133,11 @@ export function RequestDetailScreen({ id }: { id: string }) {
                     label={progress.rideStatus === 'completed' ? 'Your fare' : 'Estimated fare'}
                     value={npr(progress.share)}
                   />
-                  {progress.perKg!=null?<Pair label="Rate" value={'NPR '+progress.perKg+'/kg'}/>:<Text style={s.tiny}>Earlier fare agreement</Text>}
+                  {progress.perKg != null ? (
+                    <Pair label="Rate" value={'NPR ' + progress.perKg + '/kg'} />
+                  ) : (
+                    <Text style={s.tiny}>Earlier fare agreement</Text>
+                  )}
                 </>
               ) : null}
               {r.pickupCoordinates && r.marketCoordinates && progress.rideStatus === 'in_transit' ? (
@@ -153,6 +167,14 @@ export function RequestDetailScreen({ id }: { id: string }) {
           <Note error message={task.error} />
           {r.status === 'pending' ? (
             <>
+              {r.onBoard && !pins && r.publishPickup ? (
+                <PinRepair
+                  key={r.id + r.revision}
+                  request={r}
+                  reload={feed.refresh}
+                  savedMarketPin={feed.data?.savedMarketPin}
+                />
+              ) : null}
               {feed.data?.proposals?.map((p) => (
                 <View key={p.id} style={s.card}>
                   <Text style={s.kicker}>Pickup offer</Text>
@@ -161,19 +183,25 @@ export function RequestDetailScreen({ id }: { id: string }) {
                     {words(p.vehicleType)} · {words(p.bodyType)} · {p.capacityKg} kg
                   </Text>
                   <DriverTerms driver={p} showPrice={!p.quote} />
-                  {p.quote?<FareShareDetails fare={p.quote} label="Estimate when offered" compact/>:null}
-                  <Button
-                    label="Accept offer"
-                    busy={task.busy}
-                    onPress={() =>
-                      confirmAction(
-                        'Book ' + p.driverName + '?',
-                        r.productName + ' · ' + r.quantityKg + ' kg',
-                        'Book',
-                        () => task.run(() => answerProposal(token, p.id, 'accept'), feed.refresh),
-                      )
-                    }
-                  />
+                  {p.quote ? <FareShareDetails fare={p.quote} label="Estimate when offered" compact /> : null}
+                  {p.pendingPins ? (
+                    <Text style={[s.label, { color: c.rust }]}>
+                      Add the missing location to accept this offer.
+                    </Text>
+                  ) : (
+                    <Button
+                      label="Accept offer"
+                      busy={task.busy}
+                      onPress={() =>
+                        confirmAction(
+                          'Book ' + p.driverName + '?',
+                          r.productName + ' · ' + r.quantityKg + ' kg',
+                          'Book',
+                          () => task.run(() => answerProposal(token, p.id, 'accept'), feed.refresh),
+                        )
+                      }
+                    />
+                  )}
                   <Button
                     label="Decline"
                     variant="secondary"
@@ -193,7 +221,9 @@ export function RequestDetailScreen({ id }: { id: string }) {
               {r.onBoard === false ? (
                 <Note message="Pickup window closed. Edit the date to list again." />
               ) : !pins ? (
-                <Note message="Edit the pickup and pin both public places to book a driver." />
+                !r.publishPickup ? (
+                  <Note message="Edit the pickup to share a public meeting place." />
+                ) : null
               ) : pending ? (
                 <View style={s.card}>
                   <Text style={s.kicker}>Request sent</Text>
@@ -358,8 +388,10 @@ export function RequestDetailScreen({ id }: { id: string }) {
                                         />
                                         <Pair label="Combined load" value={plan.totalWeightKg + ' kg'} />
                                         <Pair label="2-opt savings" value={km(plan.distanceSavedMeters)} />
-                                        {plan.fare?<FareShareDetails fare={plan.fare}/>:null}
-                                        <Text style={s.tiny}>Possible shared route. Bookings may change.</Text>
+                                        {plan.fare ? <FareShareDetails fare={plan.fare} /> : null}
+                                        <Text style={s.tiny}>
+                                          Possible shared route. Bookings may change.
+                                        </Text>
                                       </>
                                     ) : (
                                       plan.legs.map((l, i) => (
@@ -430,7 +462,11 @@ export function RequestDetailScreen({ id }: { id: string }) {
                         'Cancel pickup?',
                         'The pickup will leave Home. You can still view it in Alerts.',
                         'Cancel pickup',
-                        () => task.run(() => cancelFarmerRequest(token, id, r.revision), ()=>replace({name:'events'})),
+                        () =>
+                          task.run(
+                            () => cancelFarmerRequest(token, id, r.revision),
+                            () => replace({ name: 'events' }),
+                          ),
                         true,
                       )
                     }
@@ -439,8 +475,46 @@ export function RequestDetailScreen({ id }: { id: string }) {
               </View>
             </>
           ) : null}
-          {r.status==='assigned'&&r.canCancel?<Button label="Cancel booking" variant="danger" busy={task.busy} onPress={()=>confirmAction('Cancel this booking?','Your load will be removed from the trip and the driver notified.','Cancel booking',()=>task.run(()=>cancelFarmerRequest(token,id,r.revision),()=>replace({name:'events'})),true)}/>:null}
-          {!r.archivedAt&&['cancelled','delivered'].includes(r.status)?<Button label="Remove from history" variant="danger" busy={task.busy} onPress={()=>confirmAction('Remove this record from Alerts?','This hides it from your request history. An admin can still view or delete the record.','Remove',()=>task.run(()=>archiveFarmerRequest(token,id,r.revision),()=>replace({name:'events'})),true)}/>:null}
+          {r.status === 'assigned' && r.canCancel ? (
+            <Button
+              label="Cancel booking"
+              variant="danger"
+              busy={task.busy}
+              onPress={() =>
+                confirmAction(
+                  'Cancel this booking?',
+                  'Your load will be removed from the trip and the driver notified.',
+                  'Cancel booking',
+                  () =>
+                    task.run(
+                      () => cancelFarmerRequest(token, id, r.revision),
+                      () => replace({ name: 'events' }),
+                    ),
+                  true,
+                )
+              }
+            />
+          ) : null}
+          {!r.archivedAt && ['cancelled', 'delivered'].includes(r.status) ? (
+            <Button
+              label="Remove from history"
+              variant="danger"
+              busy={task.busy}
+              onPress={() =>
+                confirmAction(
+                  'Remove this record from Alerts?',
+                  'This hides it from your request history. An admin can still view or delete the record.',
+                  'Remove',
+                  () =>
+                    task.run(
+                      () => archiveFarmerRequest(token, id, r.revision),
+                      () => replace({ name: 'events' }),
+                    ),
+                  true,
+                )
+              }
+            />
+          ) : null}
           {history?.length ? (
             <View style={s.card}>
               <Text style={s.h}>Request history</Text>

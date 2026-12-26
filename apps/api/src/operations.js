@@ -1,3 +1,4 @@
+import { weightShare } from './fare-preview.js';
 import {openPickup} from './requests.js';
 import { randomUUID } from 'node:crypto';
 import { tokenDigest, passwordMatches, passwordHash } from './auth.js';
@@ -193,7 +194,9 @@ export function createOperations({ store, now, planner, matrixProvider, tracking
     if (!target || (decision && target.shift !== bid.shift)) return stale;
     const approved = decision?.[2] === 'accept';
     let review;
-    if (propose || approved) {
+    if (target.pendingPins && (approved || (propose && input.pendingPins !== true)))
+      return { status: 409, error: 'The farmer must confirm the missing map pins before booking.' };
+    if ((propose && !target.pendingPins) || approved) {
       review = await planner.review(db, driverId, null, now(), { requestId, vehicleId, proposal: true });
       if (!review.plan) return review;
     }
@@ -201,12 +204,22 @@ export function createOperations({ store, now, planner, matrixProvider, tracking
       const fresh = proposalTarget(data, driverId, requestId, vehicleId, now());
       if (!fresh || target.shift !== fresh.shift || r.revision !== fresh.r.revision) return stale;
       if (propose) {
-        const sent = storeBid(data, id, requestId, input, now(), target.shift, review.plan.stops.find(s=>s.id===requestId)?.quote);
+        const quote = target.pendingPins
+          ? weightShare(r.quantityKg)
+          : review.plan.stops.find((s) => s.id === requestId)?.quote;
+        const sent = storeBid(data, id, requestId, input, now(), target.shift, quote);
         if (sent.status === 201)
-          announce(data, r.farmerId, 'Pickup offer', user.name + ' · ' + r.productName, {
-            screen: 'detail',
-            id: r.id, offerId:sent.id,
-          });
+          announce(
+            data,
+            r.farmerId,
+            target.pendingPins ? 'Offer received · Add map pin' : 'Pickup offer',
+            user.name + ' · ' + r.productName,
+            {
+              screen: 'detail',
+              id: r.id,
+              offerId: sent.id,
+            },
+          );
         return sent;
       }
       const pending = currentBids(data, fresh.r).find((b) => b.id === bid.id);
@@ -214,7 +227,7 @@ export function createOperations({ store, now, planner, matrixProvider, tracking
       if (approved) {
         const booked = planner.accept(data, driverId, review.plan.planId, now());
         if (booked.status !== 200) return booked;
-        notifyTrip(data,booked.trip.id,'Booking confirmed');
+        notifyTrip(data, booked.trip.id, 'Booking confirmed');
       }
       pending.status = approved ? 'accepted' : 'declined';
       announce(
@@ -222,7 +235,7 @@ export function createOperations({ store, now, planner, matrixProvider, tracking
         driverId,
         approved ? 'Pickup approved' : 'Pickup declined',
         r.productName + ' · ' + r.quantityKg + ' kg',
-        { screen: approved ? 'trips' : 'dashboard', requestId:r.id, offerId:bid.id },
+        { screen: approved ? 'trips' : 'dashboard', requestId: r.id, offerId: bid.id },
       );
       return { status: 200, decision: pending.status };
     });

@@ -46,7 +46,9 @@ export function FarmerDashboardScreen() {
           const selected = filter === value;
           return (
             <Pressable
-              key={value} title={label} description={"Show "+label.toLowerCase()+" pickups."}
+              key={value}
+              title={label}
+              description={'Show ' + label.toLowerCase() + ' pickups.'}
               accessibilityRole="tab"
               accessibilityState={{ selected }}
               onPress={() => setFilter(value)}
@@ -82,6 +84,9 @@ export function FarmerDashboardScreen() {
           item={{ ...r, pickupName: r.pickupAddress }}
           onPress={() => go({ name: 'detail', id: r.id })}
         >
+          {r.status === 'pending' && r.publishPickup && (!r.pickupCoordinates || !r.marketCoordinates) ? (
+            <Text style={[s.label, { color: c.rust }]}>Add missing map pins ›</Text>
+          ) : null}
           {r.proposalCount ? (
             <Text style={[s.label, { color: c.green }]}>
               {r.proposalCount} pickup offer{r.proposalCount > 1 ? 's' : ''} to review

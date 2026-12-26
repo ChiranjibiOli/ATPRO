@@ -8,7 +8,7 @@ import { HelpPress, help } from '../../src/components/Help';
 import { npr } from '../../src/components/Fare';
 import { useFeed, useNav, useTask } from '../../src/navigation';
 import { proposePickup, reviewPickup, routeOptions, type RouteOption } from '../api';
-import { visibleRoutes, refreshMs } from '../discovery';
+import { visibleRoutes, visiblePendingLoads, refreshMs } from '../discovery';
 
 export function useRoutes(rows: Listing[], tripId?: string) {
   const { token } = useNav();
@@ -19,7 +19,8 @@ export function useRoutes(rows: Listing[], tripId?: string) {
     void feed.refresh();
   };
   const routes = visibleRoutes(feed.data?.routes ?? [], rows).filter((r) => !tripId || r.tripId === tripId);
-  return { ...feed, routes, advance };
+  const pending = visiblePendingLoads(feed.data?.pendingLoads ?? [], rows, tripId);
+  return { ...feed, routes, pending, advance };
 }
 const identity = (r: RouteOption) =>
   r.vehicleId +
@@ -98,9 +99,11 @@ export function RouteChoices({ feed, reload }: { feed: ReturnType<typeof useRout
       <Note error message={feed.error} />
       {feed.data?.unavailable ? <Note message="Some roads are unavailable. Retrying in 20 seconds." /> : null}
       {!current ? (
-        <Text style={s.body}>
-          {feed.busy ? 'Checking road times…' : 'No shared route fits these pickups yet.'}
-        </Text>
+        feed.pending.length ? null : (
+          <Text style={s.body}>
+            {feed.busy ? 'Checking road times…' : 'No shared route fits these pickups yet.'}
+          </Text>
+        )
       ) : (
         <>
           {routes.length > 1 ? (
@@ -163,7 +166,10 @@ export function RouteChoices({ feed, reload }: { feed: ReturnType<typeof useRout
               <View>
                 <View style={s.between}>
                   <Text style={[s.label, s.grow]}>
-                    {current.farmerCount} farmers · {words(current.handling)}
+                    {current.farmerCount === 1
+                      ? current.stops.length + ' pickups'
+                      : current.farmerCount + ' farmers'}{' '}
+                    · {words(current.handling)}
                   </Text>
                   <Text style={s.tiny}>
                     {current.weightKg} / {current.capacityKg} kg
@@ -244,7 +250,9 @@ export function RouteChoices({ feed, reload }: { feed: ReturnType<typeof useRout
                   onPress={review}
                 />
               ) : null}
-              {approvals.length > 0 ? <Text style={s.tiny}>Total assumes all farmers approve.</Text> : null}
+              {approvals.length > 0 ? (
+                <Text style={s.tiny}>Total assumes all offers are accepted.</Text>
+              ) : null}
             </View>
           </View>
           <Note error message={task.error} />
@@ -254,6 +262,66 @@ export function RouteChoices({ feed, reload }: { feed: ReturnType<typeof useRout
           </Text>
         </>
       )}
+      {feed.pending.map((load) => (
+        <View key={load.vehicleId + load.items.map((r) => r.id).join('/')} style={s.card}>
+          <View style={s.between}>
+            <Text style={[s.h, s.grow]}>{load.marketName}</Text>
+            <Text style={[s.tiny, { color: c.rust }]}>Waiting for pins</Text>
+          </View>
+          <Text style={s.tiny}>
+            {load.plate} · {load.date}
+          </Text>
+          <View style={s.between}>
+            <Text style={[s.label, s.grow]}>
+              {load.weightKg} / {load.capacityKg} kg
+            </Text>
+            <Text style={[s.label, { color: c.green }]}>{npr(load.total)}</Text>
+          </View>
+          <View style={{ height: 5, borderRadius: 5, backgroundColor: c.line }}>
+            <View
+              style={{
+                height: 5,
+                borderRadius: 5,
+                backgroundColor: c.green,
+                width: ((100 * load.weightKg) / load.capacityKg + '%') as `${number}%`,
+              }}
+            />
+          </View>
+          <Text style={s.tiny}>
+            {load.remainingKg} kg free if combined
+            {load.bookedCount ? ' · ' + load.bookedCount + ' booked' : ''}
+          </Text>
+          {load.items.map((row) => {
+            const sent = row.matches?.find((m) => m.vehicleId === load.vehicleId)?.sent;
+            return (
+              <HelpPress
+                key={row.id}
+                title={row.productName}
+                description="Open this pickup and send an offer."
+                accessibilityRole="button"
+                onPress={() => go({ name: 'pickup', id: row.id })}
+                style={[s.between, { paddingVertical: 5 }]}
+              >
+                <View style={s.grow}>
+                  <Text style={s.label}>{row.pickupName}</Text>
+                  <Text style={s.tiny}>
+                    {row.productName} · {row.quantityKg} kg
+                  </Text>
+                  {row.missingPins?.length ? (
+                    <Text style={[s.tiny, { color: c.rust }]}>
+                      {row.missingPins.length === 2
+                        ? 'Pickup and market pins needed'
+                        : 'Missing ' + row.missingPins[0] + ' pin'}
+                    </Text>
+                  ) : null}
+                </View>
+                <Text style={[s.tiny, { color: c.green }]}>{sent ? 'Offer sent' : 'View pickup'} ›</Text>
+              </HelpPress>
+            );
+          })}
+          <Text style={s.tiny}>Pickup order and road times appear once all pins are saved.</Text>
+        </View>
+      ))}
     </View>
   );
 }

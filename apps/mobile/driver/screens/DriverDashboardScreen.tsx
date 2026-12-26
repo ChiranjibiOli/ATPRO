@@ -44,10 +44,10 @@ export function PickupScreen({ id }: { id: string }) {
               <Text style={s.tiny}>≈ {(item.distanceToPickup / 1000).toFixed(1)} km from start</Text>
             ) : null}
           </View>
-          {item.allowProposals ? (
-            <Text style={s.body}>
-              The farmer approves each offer. Compatible bookings join your trip before departure.
-            </Text>
+          {item.missingPins?.length ? (
+            <Note message={'Waiting for the farmer to pin the ' + item.missingPins.join(' and ') + '.'} />
+          ) : item.allowProposals ? (
+            <Text style={s.body}>Approved pickups can join your trip before departure.</Text>
           ) : null}
           <MatchActions item={item} reload={feed.refresh} />
           {!item.matches?.length ? (
@@ -63,6 +63,7 @@ export function PickupScreen({ id }: { id: string }) {
 function MatchActions({ item, reload }: { item: Listing; reload: () => void }) {
   const { token, go } = useNav();
   const task = useTask();
+  const pendingPins = !!item.missingPins?.length;
   if (!item.matches) return <Note message="Restart the updated API to review pickups here." />;
   if (!item.matches.length) return <Text style={s.tiny}>Register a vehicle to check this load.</Text>;
   return (
@@ -85,16 +86,25 @@ function MatchActions({ item, reload }: { item: Listing; reload: () => void }) {
         ) : (
           <View style={s.card} key={m.vehicleId}>
             <View style={s.between}>
-              <Text style={s.label}>{m.plate}</Text>
+              <Text style={[s.label, s.grow]}>{m.plate}</Text>
               {m.remainingKg != null ? <Text style={s.tiny}>{m.remainingKg} kg free</Text> : null}
             </View>
             {m.canPropose &&
               !!m.reason &&
               (m.sent ? (
-                <Note message="Offer sent · Awaiting approval" />
+                <Note
+                  message={
+                    pendingPins ? 'Offer sent · Waiting for map pins' : 'Offer sent · Awaiting approval'
+                  }
+                />
               ) : (
                 <Button
-                  label="Offer pickup"
+                  label={pendingPins ? 'Send offer and request pins' : 'Offer pickup'}
+                  description={
+                    pendingPins
+                      ? 'The farmer receives your offer and must add the missing pins. The route is checked before booking.'
+                      : undefined
+                  }
                   busy={task.busy}
                   onPress={() =>
                     confirmAction(
@@ -102,11 +112,14 @@ function MatchActions({ item, reload }: { item: Listing; reload: () => void }) {
                       item.productName +
                         ' · ' +
                         item.quantityKg +
-                        ' kg. The farmer can confirm this booking.',
+                        ' kg. ' +
+                        (pendingPins
+                          ? 'The farmer can accept after adding the missing pins and passing route checks.'
+                          : 'The farmer can confirm this booking.'),
                       'Send offer',
                       () =>
                         task.run(
-                          () => proposePickup(token, item.id, m.vehicleId, item.revision ?? 1),
+                          () => proposePickup(token, item.id, m.vehicleId, item.revision ?? 1, pendingPins),
                           reload,
                         ),
                     )
@@ -157,7 +170,7 @@ export function PoolScreen({ id }: { id: string }) {
     void routes.refresh();
   };
   const [view, switchTo] = React.useState<'routes' | 'pickups'>();
-  const combined = view === 'routes' || (!view && routes.routes.length > 0);
+  const combined = view === 'routes' || (!view && (routes.routes.length > 0 || routes.pending.length > 0));
   return (
     <Page title="Add pickups" feed={{ ...feed, refresh: reload }}>
       {trip ? (
@@ -175,7 +188,7 @@ export function PoolScreen({ id }: { id: string }) {
       ) : candidates.length ? (
         <>
           <Tabs
-            routes={routes.routes.length}
+            routes={routes.routes.length + routes.pending.length}
             pickups={candidates.length}
             combined={combined}
             change={switchTo}
@@ -269,7 +282,7 @@ export function DriverDashboardScreen() {
     },
   );
   const routes = useRoutes(rows);
-  const combined = view === 'routes' || (!view && routes.routes.length > 0);
+  const combined = view === 'routes' || (!view && (routes.routes.length > 0 || routes.pending.length > 0));
   const reload = () => {
     void feed.refresh();
     void routes.refresh();
@@ -423,7 +436,12 @@ export function DriverDashboardScreen() {
           </Text>
         ) : null}
       </View>
-      <Tabs routes={routes.routes.length} pickups={rows.length} combined={combined} change={switchTo} />
+      <Tabs
+        routes={routes.routes.length + routes.pending.length}
+        pickups={rows.length}
+        combined={combined}
+        change={switchTo}
+      />
       {combined ? (
         <RouteChoices feed={routes} reload={reload} />
       ) : (
@@ -452,15 +470,19 @@ export function DriverDashboardScreen() {
                     : 'View pickup'}
                 </Text>
                 <Text style={s.tiny}>
-                  {item.matches?.some((m) => m.invited)
-                    ? 'Direct request'
-                    : item.matches?.some((m) => m.sent)
-                      ? 'Offer sent'
-                      : item.allowProposals
-                        ? 'Offer pickup'
-                        : item.openMatching
-                          ? 'Open matching'
-                          : 'Invitation only'}
+                  {item.missingPins?.length
+                    ? item.matches?.some((m) => m.sent)
+                      ? 'Waiting for pins'
+                      : 'Pin needed'
+                    : item.matches?.some((m) => m.invited)
+                      ? 'Direct request'
+                      : item.matches?.some((m) => m.sent)
+                        ? 'Offer sent'
+                        : item.allowProposals
+                          ? 'Offer pickup'
+                          : item.openMatching
+                            ? 'Open matching'
+                            : 'Invitation only'}
                 </Text>
               </View>
             </LoadCard>

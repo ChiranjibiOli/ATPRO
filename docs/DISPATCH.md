@@ -17,7 +17,7 @@ npm run check-pickups
 | --- | --- |
 | No matching row on the laptop | Verify that Farmer saved the request. Both phones must use the same API URL, server process and data file. Check the current laptop Wi-Fi address in the shared mobile .env and restart Expo after changing it. |
 | Visible · invite only | The mobile board hides this pickup from drivers without an invitation. Only an invited vehicle can book it. In Farmer, invite that vehicle or use Edit pickup → Open matching and save. Older posts retain their original permissions. |
-| Visible · add both pins | Use Find on map for the pickup and market and verify both pins. Changing either name clears that pin. |
+| Visible · add both pins | In Driver, open the load and choose **Send offer and request pins**. In Farmer, open the same pickup and choose **Save map pins** after confirming the missing locations. |
 | Visible · review offers | Open **Pickups**, select the load and tap **Offer pickup**. The farmer approves or declines the proposal. |
 | Visible · open matching | Check the driver board for eligibility feedback under each vehicle. Set a shift and pin a starting place in Schedule. |
 | Closed | Edit the date and time in Farmer. A new time must be over ten minutes ahead. The one-hour pickup window and the optional market deadline use Nepal time. |
@@ -25,6 +25,23 @@ npm run check-pickups
 | Cancelled or delivered | Check Farmer history or Admin operations. This load is no longer available. |
 
 The old board removed a request at its **ready time**. A 09:00 pickup now stays open until 10:00 unless the farmer sets an earlier market deadline, cancels, or a driver books it. Road checks may still rule out a late arrival. A closed pending record remains editable.
+
+## Combine pickups with a missing pin
+
+A saved place name can be missing its map coordinates. Driver can send a conditional offer for a public pickup that allows offers or open matching. The driver needs a pinned shift and a suitable vehicle. The farmer gets an alert and can decline immediately.
+
+1. Open **Driver → Home → Routes**. **Waiting for pins** shows a possible load at the truck's current capacity. Tap the pickup that needs a pin, then **Send offer and request pins**. You can also open the post under **Pickups**. Use **Filters → Clear filters** to include distant pickups and those with unknown distance.
+2. In **Farmer**, open the pickup from Home or Alerts. Tap **Find on map**, **Pick on map**, or **Use my location** at the pickup place. If the market is missing, the farmer can reuse a pin from their own earlier request for that market. Confirm the unloading point before saving.
+3. Tap **Save map pins**. This preserves pending offers for that post. Editing other details invalidates them. A conditional offer reserves zero kg. Each pickup in **Review offers** still needs separate approval.
+4. Open **Driver → Home → Routes** again or let the board refresh. Once all pins are present, ATPRO checks road times and savings. After approval, open **Trips → View booking** and check both stops before starting the ride.
+
+For example, 150 kg from Kapan and 145 kg from Sukedhara to Kalimati use **295 of 700 kg**, leaving **405 kg**. At NPR 10/kg the estimated charges are **NPR 1,500** and **NPR 1,450**. Both pickups may belong to the same account. Only a confirmed booking reserves space.
+
+[Capacity preview](screens/pending-pool.png) · [Offer from Driver](screens/send-pins.png) · [Repair in Farmer](screens/repair-pins.png) · [Shared route](screens/pooled-pickups.png)
+
+These phone-width examples use sample accounts, simulated coordinates and a test road matrix. Actual order, travel time and distance depend on the saved points and road data.
+
+`POST /api/farmer/requests/:id/pins` accepts the owner's current revision and only the missing coordinates. It never changes the names, quantities, existing pins or permissions. `POST /api/driver/pools` returns possible weight combinations in `pendingLoads`. For each eligible unpinned load it adds compatible pickups in board priority order, up to the payload and stop limits. This estimate has no itinerary or ETA. The server checks the full road plan again when the farmer accepts. If either pickup expires or no feasible route exists, previously booked stops remain intact.
 
 ## Try the complete flow
 
@@ -44,14 +61,14 @@ If both loads exist before the first review, open **Home → Routes → Review s
 | --- | --- | --- |
 | ![New pickup alert](screens/live-banner.png) | ![Mix of ready and approval-required pickups](screens/offer-combination.png) | ![Approve this vehicle](screens/choose-offer.png) |
 
-1. Post the first load using **Open matching**. Post a compatible second load under a different farmer using **Review offers**. Both must have a public pickup pin, a common market pin, matching Nepal date and compatible handling.
+1. Post the first load using **Open matching**. Post a compatible second load using **Review offers** from the same account or another farmer. Both must have a public pickup pin, a common market pin, matching Nepal date and compatible handling.
 2. A driver with a suitable vehicle and pinned shift can see both in one estimate. The driver can offer to carry the second load. For several offers, ATPRO sends each separately. No space is reserved while waiting. The farmer opens **Alerts → Pickup offer** and chooses **Accept offer** or **Decline**.
 3. The server checks availability and road timing again on each approval. If a farmer approves first, that stop becomes a booking. The driver can add the open load with **Review updated trip → Update trip**. If the open load was booked first, approval adds the second stop to it if it still fits. If two drivers race, only the first valid booking wins.
 4. Use the arrows to compare routes. **Most km saved** compares with a separate drive for each pickup. **Shortest first** compares total road kilometres. The arrows and filters change the preview only. Drivers can hold a control for help. Open [How this route fits](screens/route-checks.png) for the road and time breakdown.
 
 Each call to `POST /api/driver/pools` checks up to four groups of vehicle, Nepal date, market name and pin, and handling. **Next groups** opens the next page. Each road table includes the saved start, up to 23 stops including existing bookings, and the market. Identical pin sequences reuse the OSRM result for two minutes. A road failure leaves individual pickup listings available.
 
-With up to six total stops per group, the server tests every subset of new requests against the booked stops. Larger groups use one Clarke–Wright search per possible first new request. Oversized groups are split into batches. This bounded search can miss combinations across batches or feasible orders. It returns one itinerary per distinct pickup set and vehicle, with at least two farmers and positive savings. The dispatcher rechecks the exact selected IDs and revisions before a plan is issued. Only an explicit confirmation books that plan.
+With up to six total stops per group, the server tests every subset of new requests against the booked stops. Larger groups use one Clarke–Wright search per possible first new request. Oversized groups are split into batches. This bounded search can miss combinations across batches or feasible orders. It returns one itinerary per distinct pickup set and vehicle, with at least two distinct pickup requests and positive savings. Two requests from one farmer qualify. The dispatcher rechecks the exact selected IDs and revisions before a plan is issued. Only an explicit confirmation books that plan.
 
 These screenshots use test accounts and simulated road distances. The app uses the existing Expo, Node.js and JSON prototype. The October proposal describes Flutter, Django and PostGIS. The implementation follows its routing and agricultural constraints on the existing stack.
 

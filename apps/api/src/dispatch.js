@@ -1,3 +1,4 @@
+import { missingPins } from './geo.js';
 import {approvedVehicle,proximity} from './discovery.js';
 import { farePreview, vehiclePrice } from './fare-preview.js';
 import { verified } from './verification.js';
@@ -27,6 +28,7 @@ function listing(request) {
     odor: request.odor ?? 'neutral',
     deliverBy: request.deliverBy ?? null,
     revision: request.revision ?? 1,
+    missingPins: missingPins(request),
     allowProposals: !!request.allowProposals,
     openMatching: request.openMatching === true,
     windowEndsAt: new Date(
@@ -56,7 +58,7 @@ export function board(db, admin, now, driverId, origin) {
 
         const proposal =
           (r.openMatching || r.allowProposals) && r.publishPickup && !declined
-            ? offerReadiness(db, r, vehicle.id, now)
+            ? offerReadiness(db, r, vehicle.id, now, { provisional: true })
             : null;
         const sent = proposal && !proposal.error && currentBids(db, r).some(
           b=>b.driverId===driverId && b.vehicleId===vehicle.id && b.shift===shiftKey(proposal.declaration)
@@ -268,9 +270,10 @@ function candidate(db, request, vehicle, now, approved = false) {
   );
   const direct = liveInvitation(db, offer, now);
   if (direct) return direct;
-  if (!request.pickupCoordinates || !request.marketCoordinates)
-    return { error: 'The farmer needs to pin both the pickup and market.' };
   if (offer?.status === 'declined') return { error: 'You declined this invitation.', declined: true };
+  const missing = missingPins(request);
+  if (missing.length)
+    return { error: 'The farmer needs to pin the ' + missing.join(' and ') + '.' };
   if (offer?.direct && offer.status === 'proposed')
     return { error: offerReadiness(db, request, vehicle.id, now).error ?? 'Review this request in Inbox.' };
   if (
@@ -376,7 +379,7 @@ export function createPlanner(matrixProvider) {
     const selected = improved.order.map((i) => group[i - 1]);
     if (exact && selected.length !== group.length)
       return {status:409,error:'These stops no longer fit together. Refresh routes or review one pickup.'};
-    if(!exact && boardSelection?.include && new Set(selected.map(i=>i.request.farmerId)).size<2)
+    if(!exact && boardSelection?.include && selected.length<2)
       return {status:409,error:'No shared route fits these loads and time windows. Review a different pickup.'};
     const expires = Math.min(
       now + 300000,
