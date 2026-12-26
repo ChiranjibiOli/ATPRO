@@ -93,7 +93,12 @@ export const decideDriverOffer = (token: string, id: string, decision: 'accept' 
   );
 
 export const reviewRoute = (token: string, id: string) =>
-  apiRequest<{ plan: Plan }>('/api/driver/offers/' + encodeURIComponent(id) + '/route', 'POST', {}, token);
+  apiRequest<{ plan: Plan }>(
+    '/api/driver/offers/' + encodeURIComponent(id) + '/route?single=1',
+    'POST',
+    {},
+    token,
+  );
 
 export const acceptRoute = (token: string, id: string) =>
   apiRequest<{ trip: { id: string } }>(
@@ -115,10 +120,12 @@ export const confirmStop = (token: string, id: string, requestId?: string, actua
     { actualKg },
     token,
   );
-export const requestBoard = (token: string,origin?:Coordinates) =>
-  origin?apiRequest<Board>('/api/driver/requests/nearby','POST',{origin},token):apiRequest<Board>('/api/driver/requests', 'GET', undefined, token);
+export const requestBoard = (token: string, origin?: Coordinates) =>
+  origin
+    ? apiRequest<Board>('/api/driver/requests/nearby', 'POST', { origin }, token)
+    : apiRequest<Board>('/api/driver/requests', 'GET', undefined, token);
 
-export const reviewPickup = (token: string, requestId: string, vehicleId: string,include?:string[]) =>
+export const reviewPickup = (token: string, requestId: string, vehicleId: string, selected: Selection[]) =>
   apiRequest<{ plan: Plan }>(
     '/api/driver/requests/' +
       encodeURIComponent(requestId) +
@@ -126,7 +133,7 @@ export const reviewPickup = (token: string, requestId: string, vehicleId: string
       encodeURIComponent(vehicleId) +
       '/route',
     'POST',
-    {include},
+    { selected },
     token,
   );
 
@@ -174,3 +181,40 @@ export const arriveAt = (token: string, id: string, requestId: string) =>
   );
 export const ownTrip = (token: string, id: string) =>
   apiRequest<{ trip: Trip }>('/api/driver/trips/' + encodeURIComponent(id), 'GET', undefined, token);
+
+export type Selection = { id: string; revision: number };
+export type RouteOption = Pick<
+  Plan,
+  | 'vehicleId'
+  | 'plate'
+  | 'pickupDate'
+  | 'startName'
+  | 'marketName'
+  | 'capacityKg'
+  | 'weightKg'
+  | 'distanceMeters'
+  | 'durationSeconds'
+  | 'savedMeters'
+> & {
+  seed: string;
+  tripId?: string;
+  total: number;
+  farmerCount: number;
+  handling: string;
+  marketLegMeters: number;
+  stops: (Selection & {
+    action: 'review' | 'offer' | 'sent' | 'booked';
+    pickupName: string | null;
+    productName: string;
+    category: string;
+    quantityKg: number;
+    legMeters: number;
+  })[];
+};
+export const routeOptions = (token: string, page = 0) =>
+  apiRequest<{ routes: RouteOption[]; unavailable: number; limited: boolean; page: number; pages: number }>(
+    '/api/driver/pools' + (page ? '?page=' + page : ''),
+    'POST',
+    {},
+    token,
+  );

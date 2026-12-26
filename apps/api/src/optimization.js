@@ -59,8 +59,13 @@ export function validateRoutingProblem(problem) {
   return n;
 }
 export function evaluatePickupRoute(problem, order, compatible = () => true) {
-  const n = validateRoutingProblem(problem),
-    market = n - 1;
+  validateRoutingProblem(problem);
+  return evaluateValidated(problem, order, compatible);
+}
+// Internal moves change only the order. Check the entire matrix once per
+// optimization pass, then run the full feasibility checks on each ordering.
+function evaluateValidated(problem, order, compatible) {
+  const market = problem.pickups.length + 1;
   if (
     !Array.isArray(order) ||
     new Set(order).size !== order.length ||
@@ -136,12 +141,12 @@ export function clarkeWrightOpenRoutes(problem, compatible = () => true, committ
   const unassigned = [];
   let routes = [];
   if (baseSize) {
-    if (!evaluatePickupRoute(problem, base, compatible).feasible)
+    if (!evaluateValidated(problem, base, compatible).feasible)
       return { routes: [], unassigned: problem.pickups.map((p) => p.id) };
     routes.push(base);
   }
   for (const i of initial.slice(baseSize)) {
-    if (evaluatePickupRoute(problem, [i], compatible).feasible) routes.push([i]);
+    if (evaluateValidated(problem, [i], compatible).feasible) routes.push([i]);
     else unassigned.push(problem.pickups[i - 1].id);
   }
   const cost = (r) =>
@@ -160,7 +165,7 @@ export function clarkeWrightOpenRoutes(problem, compatible = () => true, committ
         function consider(joined) {
           const saving = separate - cost(joined);
           if (saving <= 1e-9 || (best && saving < best.saving - 1e-9)) return;
-          const evaluation = evaluatePickupRoute(problem, joined, compatible);
+          const evaluation = evaluateValidated(problem, joined, compatible);
           if (!evaluation.feasible) return;
           // For equal savings use more of the payload, then prefer earlier
           // windows (candidates are ordered by urgency before matrix creation).
@@ -193,7 +198,7 @@ export function clarkeWrightOpenRoutes(problem, compatible = () => true, committ
     if (!anchored) routes.sort((a, b) => key(a).localeCompare(key(b)));
   }
   return {
-    routes: routes.map((order) => evaluatePickupRoute(problem, order, compatible)),
+    routes: routes.map((order) => evaluateValidated(problem, order, compatible)),
     unassigned,
     note: 'Read-only directed open-route heuristic. No reservation, route guarantee or Driver acceptance.',
   };
@@ -213,7 +218,7 @@ export function improveFixedEndpointTwoOpt(problem, initialOrder, compatible = (
           ...current.order.slice(i, j + 1).reverse(),
           ...current.order.slice(j + 1),
         ];
-        const next = evaluatePickupRoute(problem, order, compatible);
+        const next = evaluateValidated(problem, order, compatible);
         if (
           next.feasible &&
           next.distanceMeters < current.distanceMeters - 1e-9 &&

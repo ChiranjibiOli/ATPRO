@@ -15,7 +15,7 @@ These earlier screenshots use sample accounts and dates. The map uses OpenStreet
 3. Select tomorrow in AD or BS. The same day appears in both calendars. Choose an hour and minute in Nepal time, for example 09:00. Use the + or − button for a one-minute change. The earliest valid pickup is more than ten minutes away. The latest is 365 days ahead.
 4. Save the pickup. Choose a vehicle by driver name, type, capacity, shift and remaining space. Search appears when there are more than two options. **Request this date** lets you ask a driver who has no shift for that date. **Request driver** sends the request for a scheduled vehicle. Both require driver acceptance.
 5. Reopen **Driver → Inbox**. Review the farmer's name, produce, weight, meeting place, market and time. If prompted, tap **Set shift for this date**. The app preselects the vehicle and date. Check the hours and pin the start. Save to return to Inbox.
-6. Choose **Decline** or **Review & accept**. Review every proposed stop and tap **Accept route** to book. When adding to a trip, tap **Update trip**. The [pooling and optimization rules](DISPATCH.md) apply to both booking methods.
+6. Choose **Decline** or **Review & accept**. The invitation review keeps existing bookings and adds only this request. Tap **Accept route** to book. To combine multiple invitations first, use **Home → Routes**. When adding to a trip, tap **Update trip**. The [pooling and optimization rules](DISPATCH.md) apply to both booking methods.
 
 | Farmer's driver list | Driver's inbox | Driver's trip |
 | --- | --- | --- |
@@ -23,7 +23,7 @@ These earlier screenshots use sample accounts and dates. The map uses OpenStreet
 
 ### What other drivers see
 
-The board still shows the public listing. Sending a direct request switches off open matching for this pickup. Only the selected vehicle can book it. Prior invitations and unconfirmed plans become invalid. The request stays in the driver's inbox across app closures and API restarts. The deadline is the earlier of the market deadline and one hour after the ready time.
+Sending a direct request switches off open matching. The updated mobile board hides it from other drivers. The API can still include the public listing, without exact pins, in the response for older clients. Only the selected vehicle can book it. Prior invitations and unconfirmed plans become invalid. The request stays in the driver's inbox across app closures and API restarts. The deadline is the earlier of the market deadline and one hour after the ready time.
 
 After a decline, choose another driver or edit the pickup to reopen matching. Editing withdraws outstanding invitations. After the deadline, edit the date or time before retrying. An old pickup without published pins needs both pins saved before booking.
 

@@ -1,5 +1,6 @@
+import { HelpPress as Pressable } from './Help';
 import React, { useState } from 'react';
-import { Modal, Pressable, Text, View, ScrollView, StyleSheet } from 'react-native';
+import { Modal, Text, View, ScrollView, StyleSheet } from 'react-native';
 import { CalendarDays, ChevronLeft, ChevronRight, Clock3, Minus, Plus, X } from 'lucide-react-native';
 import { dateAhead } from '../domain/forms';
 import { displayDate, monthGrid, pad, parts, type Era } from '../domain/calendar';
@@ -92,6 +93,10 @@ export function DateField({ label, value, onChange, error, optional }: Props) {
                 accessibilityRole="radio"
                 accessibilityState={{ checked: era === k }}
                 key={k}
+                title={k}
+                description={
+                  k === 'BS' ? 'Use the Nepali Bikram Sambat calendar.' : 'Use the Gregorian calendar.'
+                }
                 disabled={!parts(cursor, k)}
                 style={[styles.tab, era === k && { backgroundColor: c.pine }]}
                 onPress={() => setEra(k)}
@@ -130,6 +135,7 @@ export function DateField({ label, value, onChange, error, optional }: Props) {
               return (
                 <Pressable
                   key={day}
+                  description="Select this calendar date in Nepal time."
                   accessibilityRole="button"
                   accessibilityState={{ disabled, selected: active }}
                   accessibilityLabel={displayDate(day, era)}
@@ -153,11 +159,11 @@ export function DateField({ label, value, onChange, error, optional }: Props) {
             })}
           </View>
           <View style={s.between}>
-            <Pressable onPress={() => choose(today)}>
+            <Pressable title="Today" onPress={() => choose(today)}>
               <Text style={[s.label, styles.clear]}>Today</Text>
             </Pressable>
             {optional ? (
-              <Pressable onPress={() => choose('')}>
+              <Pressable title="All dates" onPress={() => choose('')}>
                 <Text style={[s.label, styles.clear]}>All dates</Text>
               </Pressable>
             ) : null}
@@ -242,7 +248,7 @@ export function TimeField({ label, value, onChange, optional, error }: Props) {
           {grid(12, 5, minute, M)}
           <Button label={'Set ' + draft} onPress={() => choose(draft)} />
           {optional ? (
-            <Pressable onPress={() => choose('')}>
+            <Pressable title="Clear time" onPress={() => choose('')}>
               <Text style={[s.label, styles.clear]}>Clear time</Text>
             </Pressable>
           ) : null}

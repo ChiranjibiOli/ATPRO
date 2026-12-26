@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pickupsFor, sharedChoices } from '../driver/discovery.ts';
+import { pickupsFor, visibleRoutes, refreshMs } from '../driver/discovery.ts';
 
 const item = {
   id: 'a',
@@ -34,15 +34,26 @@ test('nearest, product, term, Nepal dates and distance filters handle missing pi
   assert.deepEqual(ids({ sort: 'soonest' }), ['a', 'b', 'c']);
   assert.deepEqual(ids({ sort: 'product' }), ['b', 'a', 'c']);
 });
-test('merge suggestions never mix dates, markets, vehicles or approvals', () => {
-  assert.deepEqual(sharedChoices([item, second, other])[0].ids, ['a', 'b']);
-  for (const change of [
-    { marketName: 'Other' },
-    { quantityKg: 200.001 },
-    { openMatching: false, allowProposals: true },
-    { matches: [{ vehicleId: 'x', remainingKg: 500 }] },
-    { matches: [{ ...item.matches[0], reason: 'No shift' }] },
-  ])
-    assert.equal(sharedChoices([item, { ...second, ...change }]).length, 0);
-  assert.equal(sharedChoices([{ ...item, matches: [{ ...item.matches[0], extending: true }] }]).length, 1);
+test('server combinations stay intact across filters, edits, lost consent and different vehicles', () => {
+  const routes = [
+    {
+      vehicleId: 'v',
+      stops: [
+        { id: 'a', revision: 1, action: 'review' },
+        { id: 'b', revision: 1, action: 'offer' },
+        { id: 'past', action: 'booked' },
+      ],
+    },
+  ];
+  const b = {
+    ...second,
+    openMatching: false,
+    matches: [{ vehicleId: 'v', canPropose: true, reason: 'Farmer approval required.' }],
+  };
+  assert.deepEqual(visibleRoutes(routes, [item, b]), routes);
+  assert.deepEqual(visibleRoutes(routes, [item]), []);
+  for (const change of [{ revision: 2 }, { openMatching: false }, { matches: [{ vehicleId: 'other' }] }])
+    assert.deepEqual(visibleRoutes(routes, [{ ...item, ...change }, b]), []);
+  assert.deepEqual(visibleRoutes(routes, [item, { ...b, matches: [{ ...b.matches[0], sent: true }] }]), []);
+  assert.equal(60000 / refreshMs, 3);
 });

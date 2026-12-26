@@ -1,5 +1,6 @@
+import { HelpPress as Pressable } from '../../src/components/Help';
 import React, { useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, StyleSheet, Text, TextInput, View } from 'react-native';
 import {
   Bell,
   CalendarDays,
@@ -101,7 +102,7 @@ function MenuRow({
   disabled?: boolean;
 }) {
   return (
-    <Pressable
+    <Pressable title={title} description={description}
       accessibilityRole="button"
       accessibilityState={{ disabled, selected }}
       disabled={disabled}
@@ -232,7 +233,7 @@ export function UsersScreen({ role }: { role: ManagedRole }) {
           const selected = role === item;
           return (
             <Pressable
-              key={item}
+              key={item} title={words(item)} description={"Show "+item+" accounts and activity."}
               accessibilityRole="tab"
               accessibilityState={{ selected }}
               style={[styles.tab, { borderBottomColor: selected ? c.blue : 'transparent' }]}
@@ -270,7 +271,7 @@ export function UsersScreen({ role }: { role: ManagedRole }) {
               {i ? <View style={styles.rule} /> : null}
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={'Open ' + u.name + ', ' + u.email}
+                description="View this account’s verification status, records and activity." accessibilityLabel={'Open ' + u.name + ', ' + u.email}
                 onPress={() => go({ name: 'member', id: u.id })}
                 style={({ pressed }) => [styles.row, { backgroundColor: pressed ? '#EEF3F7' : c.white }]}
               >

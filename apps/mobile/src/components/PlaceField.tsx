@@ -39,7 +39,7 @@ export function PlaceField({
       if (gps || Platform.OS === 'android') {
         const result = await Location.requestForegroundPermissionsAsync();
         if (!result.granted)
-          throw new Error('Location permission was declined. You can still enter a place name.');
+          throw new Error('Allow location access in Settings to find a map pin.');
       }
       let name = value.name.trim();
       let coords: Coordinates;
@@ -66,7 +66,7 @@ export function PlaceField({
       setProblem(
         e instanceof Error && !(e as { code?: unknown }).code
           ? e.message
-          : 'Location lookup failed. Check your connection or use a place name only.',
+          : 'Location lookup failed. Check your connection and try again.',
       );
     } finally {
       setBusy(false);

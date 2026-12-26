@@ -1,5 +1,6 @@
+import { HelpPress as Pressable } from '../../src/components/Help';
 import React from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { km } from '../../src/domain/forms';
 import { requestBoard } from '../api';
 import { Requests } from '../../src/components/Requests';
@@ -17,7 +18,7 @@ export function AdminDashboardScreen() {
           <View style={s.between}>
             {(['farmer', 'driver'] as const).map((role) => (
               <Pressable
-                key={role}
+                key={role} title={role==="driver"?"Drivers":"Farmers"} description={"Browse "+role+" accounts and work records."}
                 accessibilityRole="button"
                 onPress={() => go({ name: 'users', role })}
                 style={[s.grow, { gap: 2 }]}
@@ -74,7 +75,7 @@ export function AdminDashboardScreen() {
               </Text>
             ) : null}
             {item.farmerId ? (
-              <Pressable
+              <Pressable title="View request" description="Inspect the original pickup and linked bookings."
                 accessibilityRole="button"
                 style={{ paddingVertical: 8 }}
                 onPress={() =>

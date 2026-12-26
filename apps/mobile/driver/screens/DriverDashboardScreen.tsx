@@ -1,14 +1,16 @@
 import React from 'react';
-import { Text, View, Pressable } from 'react-native';
-import { Bell, CalendarDays, Route, Truck, type LucideIcon } from 'lucide-react-native';
+import { Text, View } from 'react-native';
+import { HelpPress as Pressable } from '../../src/components/Help';
+import { RouteChoices, useRoutes } from './RouteChoices';
+import { CalendarDays, Route, Truck, type LucideIcon } from 'lucide-react-native';
 import { requestBoard, reviewPickup, proposePickup, ownTrip } from '../api';
 import type { Listing } from '../../src/auth/client';
 import { WeightPrice } from '../../src/components/Fare';
 import { DateField } from '../../src/components/Schedule';
-import { nepal, when } from '../../src/domain/forms';
+import { nepal } from '../../src/domain/forms';
 import * as Location from 'expo-location';
 import type { Coordinates } from '../../src/auth/client';
-import { pickupsFor, sharedChoices } from '../discovery';
+import { pickupsFor, refreshMs } from '../discovery';
 import { useFeed, useNav, useTask } from '../../src/navigation';
 import {
   Field,
@@ -24,27 +26,32 @@ import {
 } from '../../src/components/ui';
 export function PickupScreen({ id }: { id: string }) {
   const { token, go } = useNav(),
-    feed = useFeed(() => requestBoard(token));
+    feed = useFeed(() => requestBoard(token), refreshMs);
   const item = feed.data?.requests.find((r) => r.id === id);
+  const invited = item?.matches?.some((m) => m.invited);
   return (
     <Page title="Pickup details" feed={feed}>
       {item ? (
         <>
           <LoadCard item={item} />
           <WeightPrice kg={item.quantityKg} />
-          <Text style={s.h}>Your vehicles</Text>
+          {invited ? (
+            <Link label="Review or decline in Inbox" onPress={() => go({ name: 'offers' })} />
+          ) : null}
+          <View style={s.between}>
+            <Text style={s.h}>Your vehicles</Text>
+            {item.distanceToPickup != null ? (
+              <Text style={s.tiny}>≈ {(item.distanceToPickup / 1000).toFixed(1)} km from start</Text>
+            ) : null}
+          </View>
           {item.allowProposals ? (
             <Text style={s.body}>
               The farmer approves each offer. Compatible bookings join your trip before departure.
             </Text>
           ) : null}
           <MatchActions item={item} reload={feed.refresh} />
-          {item.matches?.length && item.matches.every((m) => m.reason && !m.canPropose) ? (
-            <Button
-              label="Set schedule"
-              variant="secondary"
-              onPress={() => go({ name: 'shift', date: nepal(item.pickupAt).slice(0, 10) })}
-            />
+          {!item.matches?.length ? (
+            <Button label="Add vehicle" onPress={() => go({ name: 'vehicle' })} />
           ) : null}
         </>
       ) : (
@@ -62,9 +69,19 @@ function MatchActions({ item, reload }: { item: Listing; reload: () => void }) {
     <>
       {item.matches.map((m) =>
         m.reason && !m.canPropose ? (
-          <Text key={m.vehicleId} style={s.tiny}>
-            {m.plate} · {m.reason}
-          </Text>
+          <View key={m.vehicleId} style={s.group}>
+            <Text style={s.label}>{m.plate}</Text>
+            <Text style={s.body}>{m.reason}</Text>
+            {/declared availability|starting place|shift has ended/i.test(m.reason) ? (
+              <Button
+                label="Set schedule"
+                variant="secondary"
+                onPress={() =>
+                  go({ name: 'shift', vehicleId: m.vehicleId, date: nepal(item.pickupAt).slice(0, 10) })
+                }
+              />
+            ) : null}
+          </View>
         ) : (
           <View style={s.card} key={m.vehicleId}>
             <View style={s.between}>
@@ -72,6 +89,7 @@ function MatchActions({ item, reload }: { item: Listing; reload: () => void }) {
               {m.remainingKg != null ? <Text style={s.tiny}>{m.remainingKg} kg free</Text> : null}
             </View>
             {m.canPropose &&
+              !!m.reason &&
               (m.sent ? (
                 <Note message="Offer sent · Awaiting approval" />
               ) : (
@@ -97,13 +115,16 @@ function MatchActions({ item, reload }: { item: Listing; reload: () => void }) {
               ))}
             {!m.reason ? (
               <Button
-                variant={m.canPropose ? 'secondary' : 'primary'}
+                variant="primary"
                 icon={Route}
                 busy={task.busy}
                 label={m.extending ? 'Review updated trip' : m.invited ? 'Review request' : 'Review route'}
                 onPress={() =>
                   task.run(
-                    () => reviewPickup(token, item.id, m.vehicleId),
+                    () =>
+                      reviewPickup(token, item.id, m.vehicleId, [
+                        { id: item.id, revision: item.revision ?? 1 },
+                      ]),
                     ({ plan }) => go({ name: 'plan', plan }),
                   )
                 }
@@ -122,7 +143,7 @@ export function PoolScreen({ id }: { id: string }) {
   const feed = useFeed(async () => {
     const [{ trip }, board] = await Promise.all([ownTrip(token, id), requestBoard(token)]);
     return { trip, board };
-  });
+  }, refreshMs);
   const trip = feed.data?.trip;
   const candidates = (feed.data?.board.requests ?? []).flatMap((r) => {
     const match = r.matches?.find(
@@ -130,8 +151,15 @@ export function PoolScreen({ id }: { id: string }) {
     );
     return match ? [{ ...r, matches: [match] }] : [];
   });
+  const routes = useRoutes(candidates, id);
+  const reload = () => {
+    void feed.refresh();
+    void routes.refresh();
+  };
+  const [view, switchTo] = React.useState<'routes' | 'pickups'>();
+  const combined = view === 'routes' || (!view && routes.routes.length > 0);
   return (
-    <Page title="Add pickups" feed={feed}>
+    <Page title="Add pickups" feed={{ ...feed, refresh: reload }}>
       {trip ? (
         <View style={s.card}>
           <Text style={s.h}>{trip.marketName}</Text>
@@ -146,13 +174,21 @@ export function PoolScreen({ id }: { id: string }) {
         <Note message="This trip is closed to new loads." />
       ) : candidates.length ? (
         <>
-          <Text style={s.h}>Eligible pickups ({candidates.length})</Text>
-          <Text style={s.tiny}>Review the route to check road time and deadlines.</Text>
-          {candidates.map((item) => (
-            <LoadCard key={item.id} compact item={item}>
-              <MatchActions item={item} reload={feed.refresh} />
-            </LoadCard>
-          ))}
+          <Tabs
+            routes={routes.routes.length}
+            pickups={candidates.length}
+            combined={combined}
+            change={switchTo}
+          />
+          {combined ? (
+            <RouteChoices feed={routes} reload={reload} />
+          ) : (
+            candidates.map((item) => (
+              <LoadCard key={item.id} compact item={item}>
+                <MatchActions item={item} reload={reload} />
+              </LoadCard>
+            ))
+          )}
         </>
       ) : trip ? (
         <Note message="No compatible pickups at the moment. Refresh when farmers post new requests." />
@@ -161,12 +197,57 @@ export function PoolScreen({ id }: { id: string }) {
     </Page>
   );
 }
+function Tabs({
+  routes,
+  pickups,
+  combined,
+  change,
+}: {
+  routes: number;
+  pickups: number;
+  combined: boolean;
+  change: (v: 'routes' | 'pickups') => void;
+}) {
+  return (
+    <View style={{ flexDirection: 'row', backgroundColor: '#E7EDE8', borderRadius: 15, padding: 4 }}>
+      {(['routes', 'pickups'] as const).map((key) => {
+        const active = (key === 'routes') === combined;
+        return (
+          <Pressable
+            key={key}
+            title={key === 'routes' ? 'Routes' : 'Pickups'}
+            description={
+              key === 'routes'
+                ? 'Compare shared trips that fit the vehicle and schedule.'
+                : 'See individual pickups, offer transport or review one load.'
+            }
+            accessibilityRole="tab"
+            accessibilityState={{ selected: active }}
+            onPress={() => change(key)}
+            style={{
+              flex: 1,
+              backgroundColor: active ? c.white : 'transparent',
+              borderRadius: 12,
+              minHeight: 43,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Text style={[s.label, { color: active ? c.pine : c.muted }]}>
+              {key === 'routes' ? 'Routes  ' + routes : 'Pickups  ' + pickups}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
 export function DriverDashboardScreen() {
   const { token, go } = useNav();
   const origin = React.useRef<Coordinates | undefined>(undefined);
-  const feed = useFeed(() => requestBoard(token, origin.current));
-  const task = useTask(),
-    gps = useTask();
+  const feed = useFeed(() => requestBoard(token, origin.current), refreshMs);
+  const gps = useTask();
+  const [view, switchTo] = React.useState<'routes' | 'pickups'>();
   const [filter, setFilter] = React.useState<'all_loads' | 'vehicle_matches'>('all_loads');
   const [query, setQuery] = React.useState(''),
     [date, setDate] = React.useState('');
@@ -175,18 +256,27 @@ export function DriverDashboardScreen() {
   const [expanded, show] = React.useState(false);
   const latest = feed.data?.latestRequest;
   const alerts = feed.data?.readyForAlerts;
-  const rows = pickupsFor(feed.data?.requests ?? [], {
-    date,
-    radius: range === 'any' ? 0 : Number(range),
-    query,
-    matched: filter === 'vehicle_matches',
-    sort,
-  });
-  const choices = sharedChoices(rows);
-  const shortcuts: [string, LucideIcon, 'vehicle' | 'shift' | 'events'][] = [
-    ['Vehicle', Truck, 'vehicle'],
+  const rows = pickupsFor(
+    (feed.data?.requests ?? []).filter(
+      (r) => r.allowProposals || r.openMatching || r.matches?.some((m) => m.invited),
+    ),
+    {
+      date,
+      radius: range === 'any' ? 0 : Number(range),
+      query,
+      matched: filter === 'vehicle_matches',
+      sort,
+    },
+  );
+  const routes = useRoutes(rows);
+  const combined = view === 'routes' || (!view && routes.routes.length > 0);
+  const reload = () => {
+    void feed.refresh();
+    void routes.refresh();
+  };
+  const shortcuts: [string, LucideIcon, 'vehicle' | 'shift'][] = [
+    [feed.data?.vehicleCount ? 'Vehicle' : 'Add vehicle', Truck, 'vehicle'],
     ['Schedule', CalendarDays, 'shift'],
-    ['Alerts', Bell, 'events'],
   ];
   function locate() {
     gps.run(
@@ -208,43 +298,47 @@ export function DriverDashboardScreen() {
     );
   }
   return (
-    <Page root title="Pickup board" feed={feed}>
+    <Page root title="Pickup board" feed={{ ...feed, refresh: reload }}>
       <View style={s.between}>
         {shortcuts.map(([label, Icon, name]) => (
           <Pressable
             key={name}
+            title={label}
             onPress={() => go({ name })}
             accessibilityRole="button"
-            style={[s.grow, { alignItems: 'center', gap: 5 }]}
+            style={({ pressed }) => [
+              s.grow,
+              s.row,
+              {
+                borderRadius: 14,
+                backgroundColor: pressed ? c.mint : c.white,
+                borderWidth: 1,
+                borderColor: c.line,
+                minHeight: 46,
+                justifyContent: 'center',
+              },
+            ]}
           >
-            <View style={[s.icon, { backgroundColor: c.white }]}>
-              <Icon color={c.green} size={21} />
-            </View>
-            <Text style={s.tiny}>{label}</Text>
+            <Icon color={c.green} size={18} />
+            <Text style={s.label}>{label}</Text>
           </Pressable>
         ))}
       </View>
-      {latest ? (
+      {latest && !rows.some((r) => r.id === latest.requestId) ? (
         <Pressable
-          style={s.card}
+          title="Direct invitation"
+          description="Check the request, set a shift or decline it."
+          style={[s.between, { borderRadius: 12, backgroundColor: c.sand, padding: 13 }]}
           accessibilityRole="button"
           onPress={() => go({ name: 'invitation', id: latest.id })}
         >
-          <Text style={[s.label, { color: c.green }]}>Invitation from {latest.farmerName ?? 'a farmer'}</Text>
-          <Text style={s.h}>
-            {latest.productName} · {latest.weightKg} kg
+          <Text style={[s.label, s.grow]}>
+            {latest.farmerName ?? 'Farmer'} · {latest.productName} · {latest.weightKg} kg
           </Text>
-          <Text style={s.body}>
-            {latest.pickupName ?? 'Pickup'} → {latest.marketName}
-          </Text>
-          <Text style={s.tiny}>
-            {latest.pickupAt ? when(latest.pickupAt) : latest.pickupDate} · Open invitation ›
-          </Text>
+          <Text style={[s.label, { color: c.rust }]}>View ›</Text>
         </Pressable>
       ) : null}
-      {!feed.data?.vehicleCount ? (
-        <Button label="Add vehicle" icon={Truck} onPress={() => go({ name: 'vehicle' })} />
-      ) : !alerts ? (
+      {feed.data?.vehicleCount && !alerts ? (
         <Button
           variant="secondary"
           label="Verify vehicle for pickup alerts"
@@ -253,27 +347,34 @@ export function DriverDashboardScreen() {
       ) : null}
       <View style={s.group}>
         <View style={s.between}>
-          <Text style={s.h}>{rows.length} open</Text>
+          <Text accessibilityLiveRegion="polite" style={[s.tiny, s.grow, { color: c.green }]}>
+            Updates every 20s
+          </Text>
           <Link label={expanded ? 'Hide filters' : 'Filters'} onPress={() => show(!expanded)} />
         </View>
-        <Field label="Search" placeholder="Product, pickup or market" value={query} onChangeText={setQuery} />
-        {alerts ? (
-          <View style={s.group}>
-            <View style={s.between}>
-              <Text style={[s.tiny, s.grow]}>
-                {origin.current ? 'Distance from GPS pin' : 'Distance from shift start'}
-              </Text>
-              <Link
-                label={gps.busy ? 'Locating…' : origin.current ? 'Use shift' : 'Use GPS'}
-                disabled={feed.busy || gps.busy}
-                onPress={locate}
-              />
-            </View>
-            <Note error message={gps.error} />
-          </View>
-        ) : null}
         {expanded ? (
           <>
+            <Field
+              label="Search"
+              placeholder="Product, pickup or market"
+              value={query}
+              onChangeText={setQuery}
+            />
+            {alerts ? (
+              <>
+                <View style={s.between}>
+                  <Text style={[s.tiny, s.grow]}>
+                    {origin.current ? 'Distance from GPS pin' : 'Distance from shift start'}
+                  </Text>
+                  <Link
+                    label={gps.busy ? 'Locating…' : origin.current ? 'Use shift' : 'Use GPS'}
+                    disabled={feed.busy || gps.busy}
+                    onPress={locate}
+                  />
+                </View>
+                <Note error message={gps.error} />
+              </>
+            ) : null}
             <Choices
               label="Sort by"
               value={sort}
@@ -308,9 +409,10 @@ export function DriverDashboardScreen() {
             />
           </>
         ) : null}
-        {!expanded && (range !== 'any' || date || filter !== 'all_loads' || sort !== 'nearest') ? (
+        {!expanded && (query || range !== 'any' || date || filter !== 'all_loads' || sort !== 'nearest') ? (
           <Text style={s.tiny}>
             {[
+              query,
               sort,
               range !== 'any' ? range + ' km' : '',
               date,
@@ -321,54 +423,50 @@ export function DriverDashboardScreen() {
           </Text>
         ) : null}
       </View>
-      {choices.map((g) => (
-        <View key={g.vehicleId + g.date + g.market} style={s.card}>
-          <View style={s.row}>
-            <Route size={20} color={c.green} />
-            <Text style={[s.h, s.grow]}>{g.market}</Text>
-          </View>
-          <Text style={s.label}>
-            {g.plate} · {g.date}
-          </Text>
-          <Text style={s.body}>
-            {g.ids.length} possible {g.ids.length === 1 ? 'pickup' : 'pickups'} · {g.free} kg free
-          </Text>
-          <Button
-            label={g.extending ? 'Review combined trip' : 'Build shared route'}
-            busy={task.busy}
-            onPress={() =>
-              task.run(
-                () => reviewPickup(token, g.first.id, g.vehicleId, g.ids),
-                ({ plan }) => go({ name: 'plan', plan }),
-              )
-            }
-          />
-        </View>
-      ))}
-      <Note error message={task.error} />
-      {!rows.length ? (
-        <Note
-          message={
-            range !== 'any'
-              ? 'No pickups in range. Set a start pin or use GPS.'
-              : 'No open pickups for this selection.'
-          }
-        />
-      ) : null}
-      {rows.map((item) => (
-        <LoadCard key={item.id} compact item={item} onPress={() => go({ name: 'pickup', id: item.id })}>
-          <View style={s.between}>
-            <Text style={[s.label, { color: c.green }]}>
-              {item.distanceToPickup != null
-                ? '≈ ' + (item.distanceToPickup / 1000).toFixed(1) + ' km'
-                : 'View pickup'}
-            </Text>
-            <Text style={s.tiny}>
-              {item.allowProposals ? 'Offer pickup' : item.openMatching ? 'Open matching' : 'Invitation only'}
-            </Text>
-          </View>
-        </LoadCard>
-      ))}
+      <Tabs routes={routes.routes.length} pickups={rows.length} combined={combined} change={switchTo} />
+      {combined ? (
+        <RouteChoices feed={routes} reload={reload} />
+      ) : (
+        <>
+          {alerts ? (
+            <Text style={s.tiny}>Approx. distance from {origin.current ? 'GPS pin' : 'shift start'}</Text>
+          ) : null}
+          {routes.error || routes.data?.unavailable ? (
+            <Note message="Shared routes unavailable. Retrying automatically." />
+          ) : null}
+          {!rows.length ? (
+            <Note
+              message={
+                range !== 'any'
+                  ? 'No pickups in range. Set a start pin or use GPS.'
+                  : 'No open pickups for this selection.'
+              }
+            />
+          ) : null}
+          {rows.map((item) => (
+            <LoadCard key={item.id} compact item={item} onPress={() => go({ name: 'pickup', id: item.id })}>
+              <View style={s.between}>
+                <Text style={[s.label, { color: c.green }]}>
+                  {item.distanceToPickup != null
+                    ? '≈ ' + (item.distanceToPickup / 1000).toFixed(1) + ' km'
+                    : 'View pickup'}
+                </Text>
+                <Text style={s.tiny}>
+                  {item.matches?.some((m) => m.invited)
+                    ? 'Direct request'
+                    : item.matches?.some((m) => m.sent)
+                      ? 'Offer sent'
+                      : item.allowProposals
+                        ? 'Offer pickup'
+                        : item.openMatching
+                          ? 'Open matching'
+                          : 'Invitation only'}
+                </Text>
+              </View>
+            </LoadCard>
+          ))}
+        </>
+      )}
     </Page>
   );
 }

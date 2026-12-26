@@ -50,8 +50,8 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
       marketCoordinates: market.point ?? null,
     };
     const missing = !pickup.point || !market.point;
-    if (missing && mode === 'invite_only') {
-      task.setError('Pin both places to choose a driver.');
+    if (missing) {
+      task.setError('Use Find on map for ' + (!pickup.point ? 'your pickup place' : 'the destination market') + ' before posting.');
       return;
     }
     confirmAction(
@@ -77,7 +77,7 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
           : mode === 'review_offers'
             ? ' Approve a driver before booking.'
             : ' Only invited drivers can book.') +
-        (missing ? ' Both pins are required for booking.' : ' Pins go to OSRM for routing.'),
+        ' Pins go to OSRM for routing.',
       r ? 'Update' : mode === 'invite_only' ? 'Save & continue' : 'Post',
       () => {
         void task.run(

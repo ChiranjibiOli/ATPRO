@@ -34,15 +34,13 @@ import {
 import { useFeed, useNav, useTask } from '../../src/navigation';
 import { MapLink } from '../../src/components/PlaceField';
 
-function DriverTerms({ driver: v }: { driver: { verified?: boolean; perKg?: number; fullLoad?: number } }) {
+function DriverTerms({ driver: v, showPrice=true }: { showPrice?:boolean; driver: { verified?: boolean; perKg?: number; fullLoad?: number } }) {
   return (
     <View style={s.group}>
       <View style={s.row}>{v.verified?<Truck size={17} color={c.green}/>:null}<Text style={[s.tiny, { color: v.verified ? c.green : c.rust }]}>
         {v.verified ? 'Verified driver and vehicle' : 'Unverified driver or vehicle'}
       </Text></View>
-      <Text style={s.label}>
-        NPR {v.perKg??10}/kg
-      </Text>
+      {showPrice?<Text style={s.label}>NPR {v.perKg??10}/kg</Text>:null}
     </View>
   );
 }
@@ -64,7 +62,8 @@ export function RequestDetailScreen({ id }: { id: string }) {
     [expanded, setExpanded] = useState('');
   const pending = offers?.find((o) => o.direct && o.status === 'proposed');
   const history = offers?.filter((o) => o !== pending);
-  const choices = matches?.candidates.filter((v) => v.canRequest) ?? [];
+  const offered = new Set(feed.data?.proposals?.map(p=>p.vehicleId));
+  const choices = matches?.candidates.filter((v) => v.canRequest && !offered.has(v.vehicleId)) ?? [];
   const drivers = choices.filter((v) =>
     [v.driverName, words(v.vehicleType), words(v.bodyType)]
       .join(' ')
@@ -86,7 +85,7 @@ export function RequestDetailScreen({ id }: { id: string }) {
       {r ? (
         <>
           <LoadCard displayStatus={r.status==='assigned'&&progress?.rideStatus==='in_transit'?'on the way':r.status} item={{ ...r, pickupName: r.pickupAddress }} />
-          {r.status==='pending'?<WeightPrice kg={r.quantityKg}/>:null}
+          {r.status==='pending' && !offered.size?<WeightPrice kg={r.quantityKg}/>:null}
           {r.archivedAt?<Note message="Removed from your history."/>:null}
 
           {progress ? (
@@ -161,7 +160,7 @@ export function RequestDetailScreen({ id }: { id: string }) {
                   <Text style={s.body}>
                     {words(p.vehicleType)} · {words(p.bodyType)} · {p.capacityKg} kg
                   </Text>
-                  <DriverTerms driver={p} />
+                  <DriverTerms driver={p} showPrice={!p.quote} />
                   {p.quote?<FareShareDetails fare={p.quote} label="Estimate when offered" compact/>:null}
                   <Button
                     label="Accept offer"
@@ -226,7 +225,7 @@ export function RequestDetailScreen({ id }: { id: string }) {
                     }
                   />
                 </View>
-              ) : matches ? (
+              ) : matches && (choices.length || !offered.size) ? (
                 <>
                   <View style={s.group}>
                     <View style={s.between}>

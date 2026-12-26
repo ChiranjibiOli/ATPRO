@@ -4,7 +4,7 @@
 
 ## Find a missing post
 
-Open **Driver → Pickup board → All loads**, clear the search field, select All dates and refresh. A post can be visible before the driver registers a truck. **Vehicle matches** narrows the list to vehicles that pass the initial checks. **Inbox** shows only invitations sent to the driver's vehicles. **Trips** shows booked work. The board refreshes on entry, on foregrounding, by pull-to-refresh and every 15 seconds while active.
+Open **Driver → Home → Pickups**, open **Filters** and tap **Clear filters**. A post can be visible before the driver registers a truck. **Vehicle matches** narrows the list to vehicles that pass the initial checks. **Inbox** shows only invitations sent to the driver's vehicles. **Trips** shows booked work. The board refreshes on entry, on foregrounding, by pull-to-refresh and every 20 seconds while active.
 
 On the API laptop, run the read-only check in the same environment as the running API.
 
@@ -16,9 +16,9 @@ npm run check-pickups
 | What you see | What to do |
 | --- | --- |
 | No matching row on the laptop | Verify that Farmer saved the request. Both phones must use the same API URL, server process and data file. Check the current laptop Wi-Fi address in the shared mobile .env and restart Expo after changing it. |
-| Visible · invite only | The listing is public but only a driver with a current invitation can book it. In Farmer, invite that vehicle or use Edit pickup → Open matching and save. Older posts retain their original permissions. |
+| Visible · invite only | The mobile board hides this pickup from drivers without an invitation. Only an invited vehicle can book it. In Farmer, invite that vehicle or use Edit pickup → Open matching and save. Older posts retain their original permissions. |
 | Visible · add both pins | Use Find on map for the pickup and market and verify both pins. Changing either name clears that pin. |
-| Visible · review offers | Open **View pickup → Offer pickup**. The farmer approves or declines the proposal. |
+| Visible · review offers | Open **Pickups**, select the load and tap **Offer pickup**. The farmer approves or declines the proposal. |
 | Visible · open matching | Check the driver board for eligibility feedback under each vehicle. Set a shift and pin a starting place in Schedule. |
 | Closed | Edit the date and time in Farmer. A new time must be over ten minutes ahead. The one-hour pickup window and the optional market deadline use Nepal time. |
 | Assigned or in transit | The assigned driver sees the route in Trips. It has left the open board. |
@@ -30,15 +30,30 @@ The old board removed a request at its **ready time**. A 09:00 pickup now stays 
 
 1. In Driver, register a covered 500 kg truck. Under Schedule, save tomorrow from 08:30 to 17:00 with a pinned start in Banepa.
 2. In Farmer, post 300 kg of tomatoes from Bhaktapur to Kalimati Market, ready at 09:00 tomorrow. Choose standard handling, neutral odor and Open matching. Pin both places. Check Pickup details for board status.
-3. Open Driver → All loads → View pickup → Review route. Accept the tomato pickup. The trip has 200 kg free. Wait before starting.
+3. Open **Driver → Home → Pickups**, select Tomatoes and tap **Review route**. Accept the tomato pickup. The trip has 200 kg free. Wait before starting.
 4. From a second Farmer account post 200 kg of carrots from Madhyapur Thimi, same handling, date, market name and market pin. The driver can now select **Review updated trip** and **Update trip**. The original stop stays booked. Both farmers see the revised stop order. Arrival estimates appear after departure. Admin sees one active trip.
 5. Post another 100 kg. It stays pending for another vehicle. On the trip day, select **Start ride** during the shift. Confirm arrival and loaded kg at each stop, then delivery. Check both farmers and Admin for Delivered.
 
-If both loads exist before the first review, ATPRO can combine them in one acceptance. Each farmer using **Choose driver** must invite that vehicle. [Direct requests](BOOKING.md) are exclusive until resolved or the pickup window closes. A separate short invitation under More options lasts up to 30 minutes and preserves open matching.
+If both loads exist before the first review, open **Home → Routes → Review shared route**. A single pickup review only adds that load to the existing bookings. Each farmer using **Choose driver** must invite that vehicle. [Direct requests](BOOKING.md) are exclusive until resolved or the pickup window closes.
 
-| [Board](screens/driver.png) | [Revised route](screens/plan.png) | [Booked trip](screens/trip.png) |
+## Compare shared routes
+
+**Home → Routes** compares combinations for the signed-in driver. It refreshes every 20 seconds while open and when the app returns to the foreground. **Find more pickups** on an accepted trip limits the results to that trip. A new combination is a suggestion. Refreshing cannot accept an invitation, approve an offer, change a booking or redirect a ride.
+
+| Screen | Driver action | Farmer action |
 | --- | --- | --- |
-| ![Driver sees spare payload](screens/driver.png) | ![Revised road plan](screens/plan.png) | ![Pickup order](screens/trip.png) |
+| ![New pickup alert](screens/live-banner.png) | ![Mix of ready and approval-required pickups](screens/offer-combination.png) | ![Approve this vehicle](screens/choose-offer.png) |
+
+1. Post the first load using **Open matching**. Post a compatible second load under a different farmer using **Review offers**. Both must have a public pickup pin, a common market pin, matching Nepal date and compatible handling.
+2. A driver with a suitable vehicle and pinned shift can see both in one estimate. The driver can offer to carry the second load. For several offers, ATPRO sends each separately. No space is reserved while waiting. The farmer opens **Alerts → Pickup offer** and chooses **Accept offer** or **Decline**.
+3. The server checks availability and road timing again on each approval. If a farmer approves first, that stop becomes a booking. The driver can add the open load with **Review updated trip → Update trip**. If the open load was booked first, approval adds the second stop to it if it still fits. If two drivers race, only the first valid booking wins.
+4. Use the arrows to compare routes. **Most km saved** compares with a separate drive for each pickup. **Shortest first** compares total road kilometres. The arrows and filters change the preview only. Drivers can hold a control for help. Open [How this route fits](screens/route-checks.png) for the road and time breakdown.
+
+Each call to `POST /api/driver/pools` checks up to four groups of vehicle, Nepal date, market name and pin, and handling. **Next groups** opens the next page. Each road table includes the saved start, up to 23 stops including existing bookings, and the market. Identical pin sequences reuse the OSRM result for two minutes. A road failure leaves individual pickup listings available.
+
+With up to six total stops per group, the server tests every subset of new requests against the booked stops. Larger groups use one Clarke–Wright search per possible first new request. Oversized groups are split into batches. This bounded search can miss combinations across batches or feasible orders. It returns one itinerary per distinct pickup set and vehicle, with at least two farmers and positive savings. The dispatcher rechecks the exact selected IDs and revisions before a plan is issued. Only an explicit confirmation books that plan.
+
+These screenshots use test accounts and simulated road distances. The app uses the existing Expo, Node.js and JSON prototype. The October proposal describes Flutter, Django and PostGIS. The implementation follows its routing and agricultural constraints on the existing stack.
 
 ## How the backend decides
 
@@ -52,7 +67,7 @@ The Farmer capacity estimate uses first-fit decreasing. It tries heavier request
 
 ### 2. Driver review and candidate selection
 
-The driver selects a request and a vehicle. The API keeps all previously booked stops and requires the selected pickup. It considers other pending open requests and live invitations for that vehicle. It excludes declined invitations for the current request revision, unpinned loads, other dates and different markets. Market names match after case and whitespace normalization. Each market pin must be within 0.0001 degrees on each axis of the destination. The first confirmed trip fixes that destination.
+The driver chooses a single pickup or a suggested combination for one vehicle. The API keeps all previously booked stops and requires every selected pickup. The search considers pending open requests and live invitations for that vehicle. It excludes declined invitations for the current request revision, unpinned loads, other dates and different markets. Market names match after case and whitespace normalization. Each market pin must be within 0.0001 degrees on each axis of the destination. The first confirmed trip fixes that destination.
 
 Candidates are ordered by the earliest closing window or delivery deadline, then shorter maximum transit, earlier posting and ID. The matrix contains up to 23 pickups plus the driver start and market. Optional requests that cannot fit alongside the required load do not consume matrix space. The backend asks OSRM for road distance and travel time in each direction. A routing failure produces a retry message. It never fabricates distances.
 
@@ -90,6 +105,7 @@ A truck with capacity left can add compatible bookings before departure. With dr
 | Responsibility | Implementation |
 | --- | --- |
 | Board visibility and validation | [requests.js](../apps/api/src/requests.js) |
+| Live combinations and ranking | [suggestions.js](../apps/api/src/suggestions.js) |
 | Vehicle eligibility and committed cargo | [pooling.js](../apps/api/src/pooling.js) |
 | Preliminary capacity allocation | [matching.js](../apps/api/src/matching.js) |
 | Road matrix and preview | [osrm.js](../apps/api/src/osrm.js) and [optimized-preview.js](../apps/api/src/optimized-preview.js) |

@@ -7,7 +7,7 @@ The Farmer, Driver and Admin apps share one API. **Every new trip uses NPR 10 pe
 1. Open **Driver → Vehicle** and register a covered truck with 700 kg payload. After registration, open **Profile** to submit documents. Approve the test driver in **Admin → Reviews**. See [verification](#verify-people-and-vehicles) below.
 2. In Driver, open **Schedule** and save a start pin and shift for the pickup day. Give the driver enough time to reach the farms and market. Use a public meeting place at each farm.
 3. In two Farmer accounts, post 100 kg of tomatoes and 600 kg of cauliflower. Choose **Open matching** on both posts, standard handling, compatible times, the same date and the same market name **and pin**. Pin both pickups. Check the price estimate under Weight.
-4. In Driver, open **Alerts** to inspect a post, or use **Home → Build shared route** to preview a combined trip. The card shows possible loads for that vehicle, date and market. Clear filters to include every eligible post. The route preview shows the stops the algorithm could combine. Check each fare and the route order before tapping **Accept route**.
+4. In Driver, open **Home → Routes**. New combinations appear every 20 seconds. Choose **Review shared route** and check each fare and stop before **Accept route**. Tap **How this route fits** for the distance comparison. To book just one load, select it under **Pickups**. See [shared route options](DISPATCH.md#compare-shared-routes).
 5. Acceptance reserves space. To add a load later, choose **Trips → View booking → Find more pickups** while there is space, then **Review updated trip → Update trip**. The driver can only add loads before departure. Farmer approval is required for posts using **Review offers**. An offer holds no space.
 6. During the shift, open the trip, enter minutes per pickup, and choose **Start ride with GPS** or **Start ride from saved pin**. Starting locks the stops and sends pickup and market estimates. A failed route check keeps the booking unchanged.
 7. Open **Driver → Trips → Ride now**, **Farmer → My harvest → pickup**, and **Admin → Live → View ride**. The driver can share or stop sharing location. A farmer sees their own pins. Admin sees the active itinerary. The driver map includes the road line when available.
@@ -40,7 +40,7 @@ The API controls the price. Driver-supplied rates are ignored. Existing unstarte
 
 | Farmer enters weight | Driver reviews both shares | Farmer sees own fare |
 | --- | --- | --- |
-| ![Estimated charge](screens/pickup-price.png) | ![Charge per pickup](screens/fare-breakdown.png) | ![Booked farmer fare](screens/shared-fare.png) |
+| ![Estimated charge](screens/pickup-price.png) | ![Charge per pickup](screens/route-review.png) | ![Booked farmer fare](screens/shared-fare.png) |
 
 ## Find pickups
 
@@ -52,7 +52,7 @@ Distance on the board is approximate, rounded to 0.1 km from a saved shift start
 
 | Pickup board | Filter by distance | Alert | Send an offer |
 | --- | --- | --- | --- |
-| ![Build shared route](screens/driver-board.png) | ![Filters](screens/driver-filters.png) | ![New pickup](screens/new-alert.png) | ![Offer pickup](screens/pickup-screen.png) |
+| ![Review shared route](screens/driver-board.png) | ![Filters](screens/driver-filters.png) | ![New pickup](screens/new-alert.png) | ![Offer pickup](screens/offer-combination.png) |
 
 ## Verify people and vehicles
 
@@ -72,9 +72,9 @@ After signup the app opens **Profile**. Existing users can open it from the bott
 
 ## Notifications and privacy
 
-**Alerts** keeps recent updates for signed-in farmers and drivers, and durable delivered/cancelled records for each farmer. Requests survive app closure. For Android push, follow [the setup guide](BOOKING.md). SMS verification and Expo notifications are independent.
+**Alerts** keeps recent updates for signed-in farmers and drivers, and durable delivered/cancelled records for each farmer. Requests survive app closure. An active app without phone push shows new eligible alerts as tappable banners, checked every 20 seconds. Expo Go must stay open for these banners. For Android push, follow [the setup guide](BOOKING.md). SMS verification and Expo notifications are independent.
 
-A GPS departure uses that location as a saved route origin and sends the route points to the configured routing provider. Later live samples are kept in memory only. Sharing runs with consent while the driver keeps Ride now in the foreground. Samples expire in 90 seconds and delivery clears sharing. The apps refresh every 15 seconds. A driver returning to the screen needs to re-enable sharing. Saved-pin departure works without live GPS.
+A GPS departure uses that location as a saved route origin and sends the route points to the configured routing provider. Later live samples are kept in memory only. Sharing runs with consent while the driver keeps Ride now in the foreground. Samples expire in 90 seconds and delivery clears sharing. Trip views refresh every 15 seconds. The pickup board and route suggestions refresh every 20 seconds. A driver returning to the screen needs to re-enable sharing. Saved-pin departure works without live GPS.
 
 ## Preview and tests
 

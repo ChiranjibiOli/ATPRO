@@ -1,10 +1,10 @@
+import { HelpPress as Pressable, help } from './Help';
 import React, { type ReactNode, useState } from 'react';
 import {
   View,
   Text,
   TextInput,
   ScrollView,
-  Pressable,
   KeyboardAvoidingView,
   Platform,
   StyleSheet,
@@ -32,15 +32,15 @@ import {
   type LucideIcon,
 } from 'lucide-react-native';
 import { c, font } from '../theme/palette';
-import {apiRequest} from '../auth/client';
+import { apiRequest } from '../auth/client';
 import { useFeed, useNav } from '../navigation';
 import { when, words } from '../domain/forms';
 import type { Listing } from '../auth/client';
 export { c, font };
 export { ActionButton as Button } from './ActionButton';
 export const s = StyleSheet.create({
-  title: { color: c.ink, fontFamily: font.heavy, fontSize: 32, lineHeight: 39, letterSpacing: -1.15 },
-  h: { color: c.ink, fontFamily: font.heavy, fontSize: 21, lineHeight: 28, letterSpacing: -0.55 },
+  title: { color: c.ink, fontFamily: font.heavy, fontSize: 28, lineHeight: 35, letterSpacing: -1.15 },
+  h: { color: c.ink, fontFamily: font.heavy, fontSize: 19, lineHeight: 25, letterSpacing: -0.55 },
   body: { color: c.muted, fontFamily: font.regular, fontSize: 15, lineHeight: 22 },
   label: { color: c.ink, fontFamily: font.bold, fontSize: 15, lineHeight: 21 },
   tiny: { color: c.muted, fontFamily: font.bold, fontSize: 12, lineHeight: 18 },
@@ -61,8 +61,8 @@ export const s = StyleSheet.create({
     backgroundColor: c.white,
     borderColor: c.line,
     borderWidth: 1,
-    borderRadius: 21,
-    padding: 17,
+    borderRadius: 16,
+    padding: 16,
     gap: 13,
   },
   line: { borderBottomWidth: 1, borderColor: c.line },
@@ -118,6 +118,7 @@ export function Link({
 }) {
   return (
     <Pressable
+      title={label}
       disabled={disabled}
       accessibilityRole="button"
       onPress={onPress}
@@ -149,11 +150,26 @@ export function Brand({ dark = false }: { dark?: boolean }) {
   );
 }
 type Feed = { data?: unknown; busy: boolean; error: string; refresh: () => void };
-function AccountButton(){
-  const {app,go,token}=useNav();
-  const feed=useFeed(async()=>app==='admin'?null:apiRequest<{review?:string;verified:boolean;hasApprovedVehicle:boolean}>('/api/auth/identity','GET',undefined,token));
-  const approved=feed.data?.review==='approved'&&(app!=='driver'||!!feed.data?.hasApprovedVehicle);
-  return <Round label={approved?(feed.data?.verified?'Verified ':'Documents approved · ')+app:'My account'} icon={approved?(app==='farmer'?Sprout:Truck):UserRound} onPress={()=>go({name:'profile'})}/>;
+function AccountButton() {
+  const { app, go, token } = useNav();
+  const feed = useFeed(async () =>
+    app === 'admin'
+      ? null
+      : apiRequest<{ review?: string; verified: boolean; hasApprovedVehicle: boolean }>(
+          '/api/auth/identity',
+          'GET',
+          undefined,
+          token,
+        ),
+  );
+  const approved = feed.data?.review === 'approved' && (app !== 'driver' || !!feed.data?.hasApprovedVehicle);
+  return (
+    <Round
+      label={approved ? (feed.data?.verified ? 'Verified ' : 'Documents approved · ') + app : 'My account'}
+      icon={approved ? (app === 'farmer' ? Sprout : Truck) : UserRound}
+      onPress={() => go({ name: 'profile' })}
+    />
+  );
 }
 export function Page({
   title,
@@ -176,7 +192,7 @@ export function Page({
       <View style={[s.between, { paddingHorizontal: 20, paddingVertical: 10 }]}>
         {root ? (
           <View style={s.row}>
-            <AccountButton/>
+            <AccountButton />
             <View>
               <Text style={s.kicker}>{user?.role}</Text>
               <Text numberOfLines={1} style={[s.label, { maxWidth: 185 }]}>
@@ -192,7 +208,15 @@ export function Page({
       <ScrollView
         automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: 36, gap: 19 }}
+        contentContainerStyle={{
+          paddingHorizontal: 18,
+          paddingTop: 5,
+          paddingBottom: 32,
+          gap: 15,
+          width: '100%',
+          maxWidth: 720,
+          alignSelf: 'center',
+        }}
         refreshControl={
           feed ? (
             <RefreshControl
@@ -249,7 +273,12 @@ export function Field({
   const Icon = show ? EyeOff : Eye;
   return (
     <View style={{ gap: 6, minWidth: 0 }}>
-      <Text style={s.label}>{label}</Text>
+      <Text
+        style={s.label}
+        {...help(label, hint ?? props.placeholder ?? 'Enter ' + label.toLowerCase() + ' here.')}
+      >
+        {label}
+      </Text>
       <View
         style={[
           s.row,
@@ -312,6 +341,8 @@ export function Choices<T extends string>({
         {choices.map((item) => (
           <Pressable
             key={item}
+            title={format(item)}
+            description={'Select ' + format(item) + ' for ' + label.toLowerCase() + '.'}
             accessibilityRole="radio"
             accessibilityState={{ checked: item === value }}
             onPress={() => onChange(item)}
@@ -334,16 +365,36 @@ export function Choices<T extends string>({
     </View>
   );
 }
-export function statusTone(status:string){
-  if (['pending','proposed','pending_pickup','needs_shift'].includes(status))return {bg:'#FFF4DE',ink:'#85420E',line:'#E5C78B',label:status==='pending'?'Pending':words(status)};
-  if (['assigned','accepted','booked'].includes(status))return {bg:'#EAF1FF',ink:'#214E94',line:'#AFC4EA',label:status==='accepted'?'Booked':words(status)};
-  if (['in_transit','on the way','arrived','picked_up'].includes(status))return {bg:'#F1EAFA',ink:'#684098',line:'#D2BCEB',label:status==='picked_up'?'Loaded':words(status)};
-  if (['delivered','completed'].includes(status))return {bg:'#E7F5E9',ink:'#17603B',line:'#ABD4B5',label:words(status)};
-  if (['declined','cancelled','unavailable','expired','withdrawn'].includes(status))return {bg:'#FCECE8',ink:'#9A392B',line:'#E7BDB5',label:words(status)};
-  return {bg:c.mint,ink:c.green,line:c.line,label:words(status)};
+export function statusTone(status: string) {
+  if (['pending', 'proposed', 'pending_pickup', 'needs_shift'].includes(status))
+    return {
+      bg: '#FFF4DE',
+      ink: '#85420E',
+      line: '#E5C78B',
+      label: status === 'pending' ? 'Pending' : words(status),
+    };
+  if (['assigned', 'accepted', 'booked'].includes(status))
+    return {
+      bg: '#EAF1FF',
+      ink: '#214E94',
+      line: '#AFC4EA',
+      label: status === 'accepted' ? 'Booked' : words(status),
+    };
+  if (['in_transit', 'on the way', 'arrived', 'picked_up'].includes(status))
+    return {
+      bg: '#F1EAFA',
+      ink: '#684098',
+      line: '#D2BCEB',
+      label: status === 'picked_up' ? 'Loaded' : words(status),
+    };
+  if (['delivered', 'completed'].includes(status))
+    return { bg: '#E7F5E9', ink: '#17603B', line: '#ABD4B5', label: words(status) };
+  if (['declined', 'cancelled', 'unavailable', 'expired', 'withdrawn'].includes(status))
+    return { bg: '#FCECE8', ink: '#9A392B', line: '#E7BDB5', label: words(status) };
+  return { bg: c.mint, ink: c.green, line: c.line, label: words(status) };
 }
 export function Badge({ status }: { status: string }) {
-  const tone=statusTone(status);
+  const tone = statusTone(status);
   return (
     <View
       style={{
@@ -354,14 +405,21 @@ export function Badge({ status }: { status: string }) {
         borderRadius: 8,
       }}
     >
-      <Text style={[s.tiny, { color: tone.ink }]}>{tone.label}</Text>
+      <Text style={[s.tiny, { color: tone.ink }]} {...help(tone.label, 'Current status of this request.')}>
+        {tone.label}
+      </Text>
     </View>
   );
 }
 export function Pair({ label, value }: { label: string; value: string }) {
   return (
     <View style={s.between}>
-      <Text style={s.body}>{label}</Text>
+      <Text
+        style={[s.body, { flexShrink: 1 }]}
+        {...help(label, label + ' for this record is ' + value + '.')}
+      >
+        {label}
+      </Text>
       <Text style={[s.label, { flexShrink: 1, textAlign: 'right' }]}>{value}</Text>
     </View>
   );
@@ -385,18 +443,18 @@ export function LoadCard({
   onPress,
   children,
   displayStatus,
-  compact=false,
+  compact = false,
 }: {
   item: Listing;
-  displayStatus?:string;
-  compact?:boolean;
+  displayStatus?: string;
+  compact?: boolean;
   onPress?: () => void;
   children?: ReactNode;
 }) {
   const Icon = { fruit: Apple, vegetable: Carrot, grain: Wheat, other: Package }[item.category] ?? Package;
-  const status=displayStatus??item.status;
+  const status = displayStatus ?? item.status;
   const content = (
-    <View style={[s.card,{borderRadius:15,padding:16,gap:compact?10:13}]}>
+    <View style={[s.card, { borderRadius: 15, padding: 16, gap: compact ? 10 : 13 }]}>
       <View style={s.between}>
         <View style={[s.icon, { backgroundColor: c.sand, borderWidth: 0, borderRadius: 12 }]}>
           <Icon size={23} color={c.rust} />
@@ -409,21 +467,25 @@ export function LoadCard({
         </View>
         <Badge status={status} />
       </View>
-      {!compact?<Text style={s.tiny}>
-        {words(item.category)} · {item.maxTransitHours} h max transit
-        {item.odor && item.odor !== 'neutral' ? ' · ' + words(item.odor) : ''}
-        {item.deliverBy ? ' · Market by ' + when(item.deliverBy).slice(-5) : ''}
-      </Text>:null}
+      {!compact ? (
+        <Text style={s.tiny}>
+          {words(item.category)} · {item.maxTransitHours} h max transit
+          {item.odor && item.odor !== 'neutral' ? ' · ' + words(item.odor) : ''}
+          {item.deliverBy ? ' · Market by ' + when(item.deliverBy).slice(-5) : ''}
+        </Text>
+      ) : null}
       {item.farmerVerified != null ? (
-        <View style={s.row}>{item.farmerVerified?<Sprout color={c.green} size={18}/>:null}
-        <Text style={[s.tiny, { color: item.farmerVerified ? c.green : c.rust }]}>
-          {item.farmerVerified ? 'Verified farmer' : 'Unverified farmer'}
-        </Text></View>
+        <View style={s.row}>
+          {item.farmerVerified ? <Sprout color={c.green} size={18} /> : null}
+          <Text style={[s.tiny, { color: item.farmerVerified ? c.green : c.rust }]}>
+            {item.farmerVerified ? 'Verified farmer' : 'Unverified farmer'}
+          </Text>
+        </View>
       ) : null}
       <Journey from={item.pickupName || 'Private pickup'} to={item.marketName} />
       <View style={s.line} />
       <View style={s.between}>
-        <Text style={[s.body, s.grow,{fontSize:14}]}>
+        <Text style={[s.body, s.grow, { fontSize: 14 }]}>
           {when(item.pickupAt)}
           {item.windowEndsAt ? ' – ' + when(item.windowEndsAt).slice(-5) : ''} NPT
           {item.farmerName ? ' · ' + item.farmerName : ''}
@@ -434,7 +496,14 @@ export function LoadCard({
     </View>
   );
   return onPress ? (
-    <Pressable accessibilityRole="button" onPress={onPress}>
+    <Pressable
+      title={item.productName}
+      description={
+        'View this ' + item.quantityKg + ' kg pickup for ' + item.marketName + ' and its available actions.'
+      }
+      accessibilityRole="button"
+      onPress={onPress}
+    >
       {content}
     </Pressable>
   ) : (

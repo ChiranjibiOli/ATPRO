@@ -261,6 +261,7 @@ export type RequestDetail = {
   request: TransportRequest;
   proposals?: {
     id: string;
+    vehicleId?: string;
     driverName: string;
     vehicleType: string;
     bodyType: string;
@@ -343,7 +344,8 @@ export type Plan = {
   excludedCount: number;
   drivingSeconds: number;
   estimatedDelivery: string;
-  stops: (Listing & { estimatedAt: string; booked: boolean; quote?:FareShare })[];
+  marketLegMeters?: number;
+  stops: (Listing & { legMeters?: number; estimatedAt: string; booked: boolean; quote?:FareShare })[];
 };
 export type Trip = {
   historyEdited?: boolean;

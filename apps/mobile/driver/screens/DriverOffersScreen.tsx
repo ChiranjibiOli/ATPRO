@@ -1,12 +1,12 @@
 import React from 'react';
-import {FareSummary,FareShareDetails} from '../../src/components/Fare';
+import { npr } from '../../src/components/Fare';
 import { Text, View } from 'react-native';
 
-import { Route, Flag, Truck, CircleCheck } from 'lucide-react-native';
+import { Route, Flag, Truck } from 'lucide-react-native';
 import { driverOffers, decideDriverOffer, reviewRoute, acceptRoute, type Plan } from '../api';
 import { displayDate } from '../../src/domain/calendar';
 import { km, when, words } from '../../src/domain/forms';
-import { Badge, Button, c, confirmAction, Journey, Note, Page, s } from '../../src/components/ui';
+import { Badge, Button, c, confirmAction, Journey, Note, Page, s, Link, Pair } from '../../src/components/ui';
 import { useFeed, useNav, useTask } from '../../src/navigation';
 
 export function DriverOffersScreen({ id }: { id?: string }) {
@@ -125,62 +125,38 @@ function Waypoint({
 const nepalTime = (value: string) => when(value).slice(-5);
 
 export function PlanScreen({ plan: p }: { plan: Plan }) {
-  const { token, replace } = useNav(),
+  const { token, replace, back } = useNav(),
     task = useTask();
+  const [details, toggle] = React.useState(false);
   return (
-    <Page title="Review route" subtitle={p.pickupDate + ' · Nepal time'}>
-      {p.existingCount ? (
-        <Note
-          message={
-            p.existingCount +
-            ' already booked · ' +
-            (p.stops.length - p.existingCount) +
-            ' new. Confirm to update the same trip and its pickup order.'
-          }
-        />
-      ) : null}
-      <View style={s.hero}>
-        <Text style={[s.kicker, { color: c.lime }]}>{p.farmerCount??p.stops.length} {(p.farmerCount??p.stops.length)===1?'farmer':'farmers'} · {p.stops.length>1?'Shared trip':'Single pickup'}</Text>
-        <Text style={[s.label, { color: c.white }]}>
-          {p.stops.length} {p.stops.length === 1 ? 'pickup' : 'pickups'} · {p.weightKg} / {p.capacityKg} kg
-        </Text>
-        <View style={{ height: 6, borderRadius: 3, backgroundColor: '#417264' }}>
+    <Page title="Review route" subtitle={p.plate + '  ·  ' + p.pickupDate + '  ·  Nepal time'}>
+      <View style={[s.card, { gap: 15 }]}>
+        <View style={s.between}>
+          <Text style={[s.label, s.grow]}>
+            {p.weightKg} / {p.capacityKg} kg
+          </Text>
+          {p.fare ? <Text style={[s.h, { color: c.green }]}>{npr(p.fare.total)}</Text> : null}
+        </View>
+        <View style={{ height: 5, borderRadius: 5, backgroundColor: c.line }}>
           <View
             style={{
+              height: 5,
+              borderRadius: 5,
+              backgroundColor: c.green,
               width: ((100 * p.weightKg) / p.capacityKg + '%') as `${number}%`,
-              height: 6,
-              backgroundColor: c.lime,
-              borderRadius: 3,
             }}
           />
         </View>
-        <Text style={[s.label, { color: c.mint }]}>
-          {p.plate} · {p.remainingKg} kg left
-        </Text>
         <View style={s.between}>
-          <View style={s.grow}><Text style={[s.tiny,{color:c.mint}]}>Route distance</Text><Text style={[s.title, { color: c.white, fontSize:26 }]}>{km(p.distanceMeters)}</Text></View>
-          {p.fare?<View style={s.grow}><Text style={[s.tiny,{color:c.mint}]}>Estimated total</Text><Text style={[s.title,{color:c.white,fontSize:24}]}>NPR {p.fare.total.toLocaleString('en-NP',{maximumFractionDigits:2})}</Text></View>:null}
+          <Text style={[s.label, s.grow]}>
+            {km(p.distanceMeters)} · {Math.ceil(p.durationSeconds / 60)} min
+          </Text>
+          {p.stops.length > 1 ? (
+            <Text style={[s.tiny, { color: c.green }]}>{km(p.savedMeters)} saved</Text>
+          ) : null}
         </View>
-        <Text style={[s.body, { color: c.mint }]}>
-          {Math.ceil(p.drivingSeconds / 60)} min driving ·{' '}
-          {Math.round((p.durationSeconds - p.drivingSeconds) / 60)} min waiting and loading
-        </Text>
-        {p.stops.length > 1 ? (
-          <Text style={[s.label, { color: c.lime }]}>{km(p.savedMeters)} saved vs. separate trips</Text>
-        ) : null}
-      </View>
-      <View style={s.card}>
-        <Text style={s.h}>Feasibility checks</Text>
-        {['Same market and date','Payload capacity and vehicle type','Compatible produce and handling','Pickup windows, market deadline and transit limits','Driver shift and '+(p.plannedLoadMinutes??5)+' min loading per stop'].map(label=><View key={label} style={s.row}><CircleCheck size={18} color={c.green}/><Text style={[s.label,s.grow]}>{label}</Text></View>)}
-        <Text style={s.tiny}>Checked using the road matrix and scheduled departure.</Text>
-      </View>
-      {p.fare?<FareSummary fare={p.fare}/>:null}
-      <View style={s.card}>
-        <Text style={s.h}>Optimized pickup order</Text>
-        <View
-          style={{ position: 'absolute', width: 2, backgroundColor: c.line, left: 33, top: 36, bottom: 36 }}
-        />
-        <Waypoint name={p.startName} detail="Start" />
+        <View style={s.line} />
+        <Waypoint name={p.startName} detail="Scheduled start" />
         {p.stops.map((stop, i) => (
           <Waypoint
             key={stop.id}
@@ -192,57 +168,31 @@ export function PlanScreen({ plan: p }: { plan: Plan }) {
               stop.productName +
               ' · ' +
               stop.quantityKg +
-              ' kg · ' +
+              ' kg' +
+              (stop.quote ? ' · ' + npr(stop.quote.share) : '') +
+              '\n' +
+              (stop.legMeters != null ? km(stop.legMeters) + ' · ' : '') +
               words(stop.handling) +
-              ' · ' +
-              stop.maxTransitHours +
-              ' h max' +
-              (stop.odor && stop.odor !== 'neutral' ? ' · ' + words(stop.odor) : '') +
-              (stop.deliverBy ? ' · Deliver by ' + nepalTime(stop.deliverBy) : '')
+              (stop.deliverBy ? ' · By ' + nepalTime(stop.deliverBy) : '')
             }
           />
         ))}
-        <Waypoint name={p.marketName} detail="Market delivery" time={p.estimatedDelivery} />
+        <Waypoint
+          name={p.marketName}
+          detail={(p.marketLegMeters != null ? km(p.marketLegMeters) + ' · ' : '') + 'Market delivery'}
+          time={p.estimatedDelivery}
+        />
       </View>
-      {p.fare?<View style={s.group}><Text style={s.h}>Farmer fare breakdown</Text>{p.stops.map((a,i)=>a.quote?<View key={a.id} style={s.card}><Text style={s.label}>{i+1}. {a.productName} · {a.quantityKg} kg</Text><Text style={s.tiny}>{a.pickupName}</Text><FareShareDetails fare={a.quote} label="Estimated share"/></View>:null)}</View>:null}
-      {p.excludedCount ? <Note message={p.excludedCount + ' loads remain open.'} /> : null}
-      <Text style={s.body}>Confirm all stops by {when(p.expiresAt)} NPT.</Text>
-      {p.stops.length > 1 ? (
-        <View style={s.card}>
-          <Text style={s.h}>Route comparison</Text>
-          {(
-            [
-              ['Separate trips', p.separateMeters],
-              ['Clarke–Wright', p.mergedMeters],
-              ['After 2-opt', p.distanceMeters],
-            ] as const
-          ).map(([label, meters]) => (
-            <View style={s.group} key={label}>
-              <View style={s.between}>
-                <Text style={s.label}>{label}</Text>
-                <Text style={s.label}>{km(meters)}</Text>
-              </View>
-              <View style={{ height: 6, borderRadius: 3, backgroundColor: c.line }}>
-                <View
-                  style={{
-                    height: 6,
-                    borderRadius: 3,
-                    backgroundColor: label === 'Separate trips' ? c.rust : c.green,
-                    width: ((100 * meters) / Math.max(1, p.separateMeters) + '%') as `${number}%`,
-                  }}
-                />
-              </View>
-            </View>
-          ))}
-          <Text style={s.tiny}>
-            {p.twoOptMeters > 0
-              ? 'Reordering saved another ' + Math.round(p.twoOptMeters) + ' m.'
-              : '2-opt found no shorter feasible order.'}
-          </Text>
-        </View>
+      {p.existingCount ? (
+        <Text style={s.label}>
+          {p.existingCount} booked · {p.stops.length - p.existingCount} new
+        </Text>
       ) : null}
-      <Text style={s.tiny}>OSRM · © OpenStreetMap contributors</Text>
+      <Text style={s.tiny}>
+        Confirm by {nepalTime(p.expiresAt)} NPT. Farmers receive arrival times when you start.
+      </Text>
       <Note error message={task.error} />
+      {task.error ? <Link label="Back to latest pickups" onPress={back} /> : null}
       <Button
         label={p.existingCount ? 'Update trip' : 'Accept route'}
         busy={task.busy}
@@ -264,6 +214,29 @@ export function PlanScreen({ plan: p }: { plan: Plan }) {
           )
         }
       />
+      <Link label={details ? 'Hide route checks' : 'How this route fits'} onPress={() => toggle(!details)} />
+      {details ? (
+        <View style={s.card}>
+          {p.stops.length > 1 ? (
+            <>
+              <Pair label="Separate drives" value={km(p.separateMeters)} />
+              <Pair label="Clarke–Wright" value={km(p.mergedMeters)} />
+              <Pair label="After 2-opt" value={km(p.distanceMeters)} />
+            </>
+          ) : null}
+          <Pair label="Driving" value={Math.ceil(p.drivingSeconds / 60) + ' min'} />
+          <Pair
+            label="Wait and load"
+            value={Math.round((p.durationSeconds - p.drivingSeconds) / 60) + ' min'}
+          />
+          <Pair label="Free space" value={p.remainingKg + ' kg'} />
+          <Text style={s.tiny}>
+            All stops fit the shift, cargo rules and delivery windows with {p.plannedLoadMinutes ?? 5} min
+            loading per stop.
+          </Text>
+          <Text style={s.tiny}>NPR 10/kg collected · OSRM · © OpenStreetMap contributors</Text>
+        </View>
+      ) : null}
     </Page>
   );
 }

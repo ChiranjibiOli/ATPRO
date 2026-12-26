@@ -1,0 +1,279 @@
+import React from 'react';
+import { Text, View, StyleSheet } from 'react-native';
+import { ChevronLeft, ChevronRight, Flag, Truck } from 'lucide-react-native';
+import type { Listing } from '../../src/auth/client';
+import { km, words } from '../../src/domain/forms';
+import { Button, c, confirmAction, Link, Note, Round, s } from '../../src/components/ui';
+import { HelpPress, help } from '../../src/components/Help';
+import { npr } from '../../src/components/Fare';
+import { useFeed, useNav, useTask } from '../../src/navigation';
+import { proposePickup, reviewPickup, routeOptions, type RouteOption } from '../api';
+import { visibleRoutes, refreshMs } from '../discovery';
+
+export function useRoutes(rows: Listing[], tripId?: string) {
+  const { token } = useNav();
+  const page = React.useRef(0);
+  const feed = useFeed(() => routeOptions(token, page.current), refreshMs);
+  const advance = () => {
+    page.current = ((feed.data?.page ?? 0) + 1) % (feed.data?.pages ?? 1);
+    void feed.refresh();
+  };
+  const routes = visibleRoutes(feed.data?.routes ?? [], rows).filter((r) => !tripId || r.tripId === tripId);
+  return { ...feed, routes, advance };
+}
+const identity = (r: RouteOption) =>
+  r.vehicleId +
+  ':' +
+  r.stops
+    .map((s) => s.id)
+    .sort()
+    .join('/');
+const distance = (m: number) => (m < 1000 ? Math.round(m) + ' m' : km(m));
+export function RouteChoices({ feed, reload }: { feed: ReturnType<typeof useRoutes>; reload: () => void }) {
+  const { token, go } = useNav();
+  const task = useTask();
+  const [chosen, setChosen] = React.useState('');
+  const [shortest, sort] = React.useState(false);
+  const routes = shortest
+    ? [...feed.routes].sort((a, b) => a.distanceMeters - b.distanceMeters || b.savedMeters - a.savedMeters)
+    : feed.routes;
+  const index = Math.max(
+    0,
+    routes.findIndex((r) => identity(r) === chosen),
+  );
+  const current = routes[index];
+  const select = (delta: number) =>
+    setChosen(identity(routes[(index + delta + routes.length) % routes.length]));
+  const ready = current?.stops.filter((s) => s.action === 'review') ?? [];
+  const approvals = current?.stops.filter((s) => s.action === 'offer' || s.action === 'sent') ?? [];
+  const pending = approvals.filter((s) => s.action === 'offer');
+  function review() {
+    const seed = ready.find((s) => s.id === current.seed) ?? ready[0];
+    void task.run(
+      () =>
+        reviewPickup(
+          token,
+          seed.id,
+          current.vehicleId,
+          ready.map(({ id, revision }) => ({ id, revision })),
+        ),
+      ({ plan }) => go({ name: 'plan', plan }),
+    );
+  }
+  function send() {
+    confirmAction(
+      pending.length === 1 ? 'Send pickup offer?' : 'Send ' + pending.length + ' pickup offers?',
+      pending.map((s) => s.productName + ' · ' + s.quantityKg + ' kg').join('\n') +
+        '\nEach farmer decides separately. Only approved pickups join the trip.',
+      'Send',
+      () =>
+        task.run(async () => {
+          let sent = 0;
+          try {
+            for (const stop of pending) {
+              await proposePickup(token, stop.id, current.vehicleId, stop.revision);
+              sent++;
+            }
+          } catch (e) {
+            if (!sent) throw e;
+            throw new Error(
+              sent + ' sent. ' + (e instanceof Error ? e.message : 'Refresh the remaining pickups.'),
+            );
+          } finally {
+            reload();
+          }
+        }),
+    );
+  }
+  return (
+    <View style={s.group}>
+      {feed.data && feed.data.pages > 1 ? (
+        <View style={s.between}>
+          <Text style={s.tiny}>
+            Groups · {feed.data.page + 1} / {feed.data.pages}
+          </Text>
+          <Link label="Next groups" disabled={feed.busy} onPress={feed.advance} />
+        </View>
+      ) : null}
+      <Note error message={feed.error} />
+      {feed.data?.unavailable ? <Note message="Some roads are unavailable. Retrying in 20 seconds." /> : null}
+      {!current ? (
+        <Text style={s.body}>
+          {feed.busy ? 'Checking road times…' : 'No shared route fits these pickups yet.'}
+        </Text>
+      ) : (
+        <>
+          {routes.length > 1 ? (
+            <View style={s.between}>
+              <HelpPress
+                title="Sort routes"
+                description="Compare total road distance or distance saved against separate trips."
+                onPress={() => {
+                  sort(!shortest);
+                  setChosen('');
+                }}
+                style={{ paddingVertical: 11 }}
+              >
+                <Text style={[s.label, { color: c.green }]}>
+                  {shortest ? 'Shortest first' : 'Most km saved'} ⇅
+                </Text>
+              </HelpPress>
+              <View style={s.row}>
+                <Round label="Previous route" icon={ChevronLeft} onPress={() => select(-1)} />
+                <Text style={s.label}>
+                  {index + 1} / {routes.length}
+                </Text>
+                <Round label="Next route" icon={ChevronRight} onPress={() => select(1)} />
+              </View>
+            </View>
+          ) : null}
+          <View style={styles.panel}>
+            <View style={styles.head}>
+              <View style={s.between}>
+                <Text style={[s.tiny, styles.light, s.grow]}>
+                  {current.plate} / {current.pickupDate}
+                </Text>
+                <Text
+                  style={[s.tiny, { color: c.lime }]}
+                  {...help(
+                    'Road savings',
+                    'Distance saved compared with sending a separate vehicle from the same start to each pickup.',
+                  )}
+                >
+                  {distance(current.savedMeters)} saved
+                </Text>
+              </View>
+              <Text style={[s.h, { color: c.white, fontSize: 23 }]}>{current.marketName}</Text>
+              <View style={s.between}>
+                <Text
+                  style={[s.label, styles.light, s.grow]}
+                  {...help(
+                    'Trip time',
+                    'Includes driving, waiting for produce and five minutes of loading per stop.',
+                  )}
+                >
+                  {distance(current.distanceMeters)} · {Math.ceil(current.durationSeconds / 60)} min
+                </Text>
+                <Text style={[s.label, { color: c.white }]} {...help('Estimated fare')}>
+                  {npr(current.total)}
+                </Text>
+              </View>
+            </View>
+            <View style={{ padding: 16, gap: 13 }}>
+              <View>
+                <View style={s.between}>
+                  <Text style={[s.label, s.grow]}>
+                    {current.farmerCount} farmers · {words(current.handling)}
+                  </Text>
+                  <Text style={s.tiny}>
+                    {current.weightKg} / {current.capacityKg} kg
+                  </Text>
+                </View>
+                <View style={{ height: 5, borderRadius: 5, backgroundColor: c.line, marginTop: 9 }}>
+                  <View
+                    style={{
+                      height: 5,
+                      borderRadius: 5,
+                      backgroundColor: c.green,
+                      width: ((100 * current.weightKg) / current.capacityKg + '%') as `${number}%`,
+                    }}
+                  />
+                </View>
+              </View>
+              <View>
+                <View style={[s.row, { paddingBottom: 6 }]}>
+                  <View style={styles.dot}>
+                    <Truck size={16} color={c.pine} />
+                  </View>
+                  <Text style={[s.label, s.grow]}>{current.startName}</Text>
+                </View>
+                {current.stops.map((stop, i) => (
+                  <View key={stop.id} style={[s.row, { paddingVertical: 8 }]}>
+                    <View style={styles.rail} />
+                    <View style={[styles.dot, { backgroundColor: c.mint }]}>
+                      <Text style={[s.label, { color: c.green }]}>{i + 1}</Text>
+                    </View>
+                    <View style={s.grow}>
+                      <Text style={s.label}>{stop.pickupName ?? 'Private pickup'}</Text>
+                      <Text style={s.tiny}>
+                        {stop.productName} · {stop.quantityKg} kg · {words(stop.category)}
+                      </Text>
+                      {stop.action !== 'review' ? (
+                        <Text style={[s.tiny, { color: stop.action === 'booked' ? c.green : c.rust }]}>
+                          {stop.action === 'booked'
+                            ? 'Booked'
+                            : stop.action === 'sent'
+                              ? 'Awaiting approval'
+                              : 'Offer needed'}
+                        </Text>
+                      ) : null}
+                    </View>
+                    <Text style={s.tiny} {...help('Road leg', 'Driving distance from the previous stop.')}>
+                      {distance(stop.legMeters)}
+                    </Text>
+                  </View>
+                ))}
+                <View style={[s.row, { paddingTop: 6 }]}>
+                  <View style={styles.dot}>
+                    <Flag size={16} color={c.rust} />
+                  </View>
+                  <Text style={[s.label, s.grow]}>{current.marketName}</Text>
+                  <Text style={s.tiny}>{distance(current.marketLegMeters)}</Text>
+                </View>
+              </View>
+              {pending.length ? (
+                <Button
+                  busy={task.busy}
+                  label={pending.length === 1 ? 'Offer pickup' : 'Offer ' + pending.length + ' pickups'}
+                  description="Send separate offers. Each farmer decides whether to join."
+                  onPress={send}
+                />
+              ) : null}
+              {ready.length ? (
+                <Button
+                  variant={pending.length ? 'secondary' : 'primary'}
+                  busy={task.busy}
+                  label={
+                    approvals.length
+                      ? 'Review ' + ready.length + ' ready to book'
+                      : current.tripId
+                        ? 'Review updated trip'
+                        : 'Review shared route'
+                  }
+                  description="Only ready pickups and previously booked stops appear in the final review."
+                  onPress={review}
+                />
+              ) : null}
+              {approvals.length > 0 ? <Text style={s.tiny}>Total assumes all farmers approve.</Text> : null}
+            </View>
+          </View>
+          <Note error message={task.error} />
+          {task.error ? <Link label="Refresh routes" onPress={reload} /> : null}
+          <Text style={s.tiny}>
+            {feed.data?.limited ? 'Selected combinations · ' : ''}OSRM · © OpenStreetMap contributors
+          </Text>
+        </>
+      )}
+    </View>
+  );
+}
+const styles = StyleSheet.create({
+  panel: {
+    borderRadius: 20,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: c.line,
+    backgroundColor: c.white,
+  },
+  head: { backgroundColor: c.pine, paddingHorizontal: 17, paddingVertical: 16, gap: 7 },
+  light: { color: '#E0F3EC' },
+  dot: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: c.white,
+  },
+  rail: { position: 'absolute', width: 2, left: 13, top: -8, bottom: -8, backgroundColor: c.line },
+});

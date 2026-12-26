@@ -209,6 +209,7 @@ test('board booking and later re-optimization update both farmers and admin with
     startAddress: 'Banepa',
     startCoordinates: point(27.61),
   });
+  assert.deepEqual((await driver.routeOptions(d)).routes, []);
   await assert.rejects(driver.reviewPickup(f1, first.id, vehicle.id), { status: 403 });
   await assert.rejects(driver.reviewPickup(rival, first.id, vehicle.id), { status: 404 });
   const { plan } = await driver.reviewPickup(d, first.id, vehicle.id);
@@ -227,7 +228,11 @@ test('board booking and later re-optimization update both farmers and admin with
   assert.equal(match.extending, true);
   assert.equal(match.remainingKg, 200);
   assert.equal((await farmer.farmerRequestMatches(f2, second.id)).candidates[0].remainingWeightKg, 200);
-  const revised = (await driver.reviewPickup(d, second.id, vehicle.id)).plan;
+  const [suggested] = (await driver.routeOptions(d)).routes;
+  assert.equal(suggested.tripId,trip.id);
+  assert.equal(suggested.total,5000);
+  assert.equal(suggested.stops.find(s=>s.id===first.id).action,'booked');
+  const revised = (await driver.reviewPickup(d, second.id, vehicle.id, [{id:second.id, revision:second.revision}])).plan;
   assert.equal(revised.weightKg, 500);
   assert.equal(revised.savedMeters, 1000);
   assert.equal((await driver.acceptRoute(d, revised.planId)).trip.id, trip.id);

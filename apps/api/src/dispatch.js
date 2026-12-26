@@ -53,16 +53,19 @@ export function board(db, admin, now, driverId, origin) {
       farmerVerified: verified(db.users.find((u) => u.id === r.farmerId)),
       matches: vehicles.map((vehicle) => {
         const { error, ready, offer, declined } = candidate(db, r, vehicle, now);
-        const bid = currentBids(db, r).find((b) => b.driverId === driverId && b.vehicleId === vehicle.id);
+
         const proposal =
           (r.openMatching || r.allowProposals) && r.publishPickup && !declined
             ? offerReadiness(db, r, vehicle.id, now)
             : null;
+        const sent = proposal && !proposal.error && currentBids(db, r).some(
+          b=>b.driverId===driverId && b.vehicleId===vehicle.id && b.shift===shiftKey(proposal.declaration)
+        );
         const info = {
           vehicleId: vehicle.id,
           plate: vehicle.registrationPlate,
           canPropose: !!proposal && !proposal.error && !offer,
-          sent: !!bid && !!proposal && !proposal.error && bid.shift === shiftKey(proposal.declaration),
+          sent: !!sent,
         };
         if (error)
           return {
@@ -274,7 +277,7 @@ function candidate(db, request, vehicle, now, approved = false) {
     (request.openMatching !== true && !(approved && request.allowProposals)) ||
     request.publishPickup !== true
   )
-    return { error: 'Waiting for a farmer invitation.' };
+    return { error: request.allowProposals ? 'Farmer approval required.' : 'Waiting for a farmer invitation.' };
   const ready = offerReadiness(db, request, vehicle.id, now);
   return ready.error ? ready : { request, ready };
 }
@@ -299,7 +302,7 @@ function snapshot(ready) {
 // revisions are chosen by the server. Reviewing a route never reserves produce.
 export function createPlanner(matrixProvider) {
   const plans = new Map();
-  async function review(db, driverId, offerId, now, boardSelection) {
+  async function review(db, driverId, offerId, now, boardSelection, single = false) {
     let first;
     if (boardSelection) {
       const vehicle = db.vehicles?.find((v) => v.id === boardSelection.vehicleId && v.driverId === driverId);
@@ -316,7 +319,7 @@ export function createPlanner(matrixProvider) {
     const { vehicle, declaration, start, end, trip, committed, date, destination } = first.ready;
     const seed = first.request;
     const market = destination ?? seed;
-    const others = boardSelection?.proposal
+    const others = single || boardSelection?.proposal
       ? []
       : (db.requests ?? [])
           .filter(
@@ -337,6 +340,12 @@ export function createPlanner(matrixProvider) {
         .filter((item) => grams(item.request.quantityKg) + grams(seed.quantityKg) <= first.ready.remaining)
         .slice(0, 22 - committed.length),
     ];
+    // The current apps send revisions for every selected stop. Do not silently
+    // shrink a chosen combination or add another public post to a single review.
+    const exact = boardSelection?.exact;
+    if (exact && (group.length !== committed.length + exact.length ||
+      exact.some(ref => !group.some(i => !i.booked && i.request.id === ref.id &&
+        (i.request.revision ?? 1) === ref.revision)))) return conflict;
     const points = [
       declaration.startCoordinates,
       ...group.map((i) => i.request.pickupCoordinates),
@@ -365,7 +374,9 @@ export function createPlanner(matrixProvider) {
       };
     const { improved, ownRoute, separateMeters, problem } = route;
     const selected = improved.order.map((i) => group[i - 1]);
-    if(boardSelection?.include && new Set(selected.map(i=>i.request.farmerId)).size<2)
+    if (exact && selected.length !== group.length)
+      return {status:409,error:'These stops no longer fit together. Refresh routes or review one pickup.'};
+    if(!exact && boardSelection?.include && new Set(selected.map(i=>i.request.farmerId)).size<2)
       return {status:409,error:'No shared route fits these loads and time windows. Review a different pickup.'};
     const expires = Math.min(
       now + 300000,
@@ -402,10 +413,12 @@ export function createPlanner(matrixProvider) {
       savedMeters: Math.max(0, separateMeters - improved.distanceMeters),
       twoOptMeters: Math.max(0, ownRoute.distanceMeters - improved.distanceMeters),
       excludedCount: others.length + committed.length + 1 - selected.length,
+      marketLegMeters: problem.distancesMeters[improved.order.at(-1)].at(-1),
       stops: selected.map((item, i) => ({
         ...listing(item.request),
         booked: !!item.booked,
         quote: quote?.shares[i],
+        legMeters: problem.distancesMeters[improved.order[i-1] ?? 0][improved.order[i]],
         estimatedAt: new Date(start + 1000 * improved.arrivalSeconds[i]).toISOString(),
       })),
     };

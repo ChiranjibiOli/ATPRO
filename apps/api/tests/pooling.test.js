@@ -231,3 +231,61 @@ test('four pickups give measurable savings at both stages and persist the final 
     ['4', '3', '2', '1'],
   );
 });
+
+test('pool search ranks all small subsets on directed roads, checks constraints and isolates road failures', async()=>{
+ const {suggestPools}=await import('../src/suggestions.js');
+ const db=fixture(load('a',150),load('b',150),load('c',200),load('d',400),
+   load('e',10,{handling:'chilled'}),load('f',20,{marketCoordinates:point(27.74)}),
+   load('g',10,{marketName:'Patan'}),load('h',20,{marketName:'Patan'}));
+ const listed=board(db,false,now,'driver').requests;
+ let calls=0;
+ const result=await suggestPools(db,'driver',listed,now,points=>{
+   calls++;
+   if(points.length===4) throw Error('unreachable');
+   const m=matrix(points);
+   m.distancesMeters[2][1]=500;
+   m.distancesMeters[2][3]=2000;
+   return m;
+ });
+ assert.equal(calls,2);
+ assert.equal(result.unavailable,1);
+ assert.equal(result.routes.length,4);
+ const [best]=result.routes;
+ assert.equal(best.weightKg,500);
+ assert.equal(best.savedMeters,2500);
+ assert.equal(best.distanceMeters,3500);
+ assert.ok(best.stops.map(s=>s.id).join('').includes('ba'));
+ assert.deepEqual(result.routes.map(r=>r.savedMeters),[2500,1500,1000,1000]);
+ assert.equal(new Set(result.routes.map(r=>r.stops.map(s=>s.id).sort().join())).size,4);
+});
+
+test('pools exclude incompatible smells, unrelated invitations, expiry and an in-progress trip',async()=>{
+ const {suggestPools}=await import('../src/suggestions.js');
+ const db=fixture(load('a',50,{odor:'strong_odor'}),load('b',50,{odor:'odor_sensitive'}),
+   load('c',100,{openMatching:false}),load('d',80,{deliverBy:new Date(now+300000).toISOString()}));
+ const run=()=>suggestPools(db,'driver',board(db,false,now,'driver').requests,now,matrix);
+ assert.equal((await run()).routes.length,0);
+ db.requests.push(load('e',100));
+ assert.equal((await run()).routes.length,2);
+ db.trips=[{id:'t',driverId:'driver',vehicleId:'truck-driver',status:'in_transit',pickupDate:date}];
+ assert.deepEqual((await run()).routes,[]);
+});
+
+test('later market groups remain reachable and one large group stays within the road table limit', async()=>{
+  const {suggestPools}=await import('../src/suggestions.js');
+  const db=fixture(...Array.from({length:10},(_,i)=>load('a'+i,40,{marketName:'Market '+Math.floor(i/2)})));
+  const run=page=>suggestPools(db,'driver',board(db,false,now,'driver').requests,now,points=>{
+    assert.ok(points.length<=25);
+    return matrix(points);
+  },page);
+  const first=await run(0),next=await run(1);
+  assert.equal(first.pages,2);
+  assert.equal(first.routes.length,4);
+  assert.equal(next.routes.length,1);
+  assert.equal(new Set([...first.routes,...next.routes].map(r=>r.marketName)).size,5);
+  db.requests=Array.from({length:24},(_,i)=>load('b'+i.toString().padStart(2,'0'),220));
+  const result=await run(0);
+  assert.equal(result.limited,true);
+  assert.ok(result.routes.some(r=>r.stops.some(s=>s.id==='b23')));
+  assert.ok(result.routes.every(r=>r.weightKg===440));
+});

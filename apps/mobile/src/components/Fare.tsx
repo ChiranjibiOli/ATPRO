@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text } from 'react-native';
 import type { FareShare, FareTotal } from '../auth/client';
+import {help} from './Help';
 import { c, s, Pair } from './ui';
 export const npr = (value: number) => 'NPR ' + value.toLocaleString('en-NP', { maximumFractionDigits: 2 });
 export function WeightPrice({ kg, capacity = false }: { kg: number; capacity?: boolean }) {
@@ -9,7 +10,7 @@ export function WeightPrice({ kg, capacity = false }: { kg: number; capacity?: b
   const valid = kg >= 0.001 && kg <= 50000;
   return (
     <View style={[s.between, { borderRadius: 12, padding: 14, backgroundColor: c.mint }]}>
-      <Text style={[s.label, s.grow, { color: c.pine }]}>
+      <Text {...help("Estimated fare")} style={[s.label, s.grow, { color: c.pine }]}>
         {capacity ? 'At capacity' : 'Estimated fare'} · NPR 10/kg
       </Text>
       {valid ? <Text style={[s.label, { color: c.green }]}>{npr(grams / 100)}</Text> : null}

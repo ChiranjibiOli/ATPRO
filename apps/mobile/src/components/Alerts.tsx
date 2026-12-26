@@ -1,7 +1,8 @@
+import { HelpPress as Pressable } from './Help';
 import React, { useEffect, useState } from 'react';
 import Constants from 'expo-constants';
-import { Platform, Pressable, Text, View } from 'react-native';
-import { Bell, ChevronRight, PackageCheck, XCircle } from 'lucide-react-native';
+import { Platform, Text, View } from 'react-native';
+import { Bell, ChevronRight, PackageCheck, XCircle, X } from 'lucide-react-native';
 import { useNav, useTask, useFeed, type Screen } from '../navigation';
 import { Button, Note, s, Page, c, statusTone } from './ui';
 import { apiRequest, type HistoryEntry } from '../auth/client';
@@ -10,7 +11,8 @@ const registerAlerts = (token: string, device: string | null) =>
   apiRequest<{ enabled: boolean }>('/api/auth/notifications', 'POST', { token: device }, token);
 type Event = { id: string; title: string; body: string; at: string; data: Record<string, unknown> };
 function destination(data: Record<string, unknown>, app: string): Screen {
-  if(app==='driver'&&data.screen==='pickup'&&typeof data.id==='string')return {name:'pickup',id:data.id};
+  if (app === 'driver' && data.screen === 'pickup' && typeof data.id === 'string')
+    return { name: 'pickup', id: data.id };
   if (app === 'driver' && data.screen === 'invitation' && typeof data.id === 'string')
     return { name: 'invitation', id: data.id };
   if (app === 'farmer' && data.screen === 'detail' && typeof data.id === 'string')
@@ -61,6 +63,8 @@ export function EventsScreen() {
           ).map(([value, label]) => (
             <Pressable
               key={value}
+              title={label}
+              description={'Show ' + label.toLowerCase() + ' in your alerts.'}
               accessibilityRole="button"
               accessibilityState={{ selected: filter === value }}
               onPress={() => setFilter(value)}
@@ -90,6 +94,7 @@ export function EventsScreen() {
           return (
             <Pressable
               key={'history-' + row.key}
+              description={'View the final status and details for ' + h.productName + '.'}
               accessibilityRole="button"
               accessibilityLabel={h.status + ' ' + h.productName + ', view details'}
               onPress={() => go({ name: 'detail', id: h.id, source: 'events' })}
@@ -117,6 +122,8 @@ export function EventsScreen() {
         return (
           <Pressable
             key={'event-' + row.key}
+            title={e.title}
+            description={'Open the update for this request. ' + e.body}
             accessibilityRole="button"
             style={s.card}
             onPress={() => go(destination(e.data, app))}
@@ -149,7 +156,38 @@ push?.setNotificationHandler({
 });
 
 export function AlertListener() {
-  const { go, page, app } = useNav();
+  const { go, page, app, token } = useNav();
+  const [banner, setBanner] = useState<Event>();
+  const seen = React.useRef<Set<string> | null>(null);
+  const feed = useFeed(
+    () =>
+      apiRequest<{ events: Event[]; alertsEnabled: boolean }>(
+        '/api/auth/notifications',
+        'GET',
+        undefined,
+        token,
+      ),
+    20_000,
+  );
+  // Signed-in fallback for Expo Go and phones without a push token. On launch
+  // establish a baseline instead of replaying old alerts or expired requests.
+  useEffect(() => {
+    if (!feed.data) return;
+    const { events, alertsEnabled } = feed.data;
+    const previous = seen.current;
+    seen.current = new Set(events.map((e) => e.id));
+    if (!previous || (push && alertsEnabled) || page.name === 'events') return;
+    const entry = events.find(
+      (e) =>
+        !previous.has(e.id) && ['pickup', 'invitation', 'detail', 'trips'].includes(String(e.data.screen)),
+    );
+    if (entry && !('id' in page && page.id === entry.data.id)) setBanner(entry);
+  }, [feed.data]);
+  useEffect(() => {
+    if (!banner) return;
+    const timer = setTimeout(() => setBanner(undefined), 10000);
+    return () => clearTimeout(timer);
+  }, [banner]);
   const current = React.useRef({ go, page });
   current.current = { go, page };
   useEffect(() => {
@@ -163,7 +201,52 @@ export function AlertListener() {
     open(push.getLastNotificationResponse());
     return () => sub.remove();
   }, []);
-  return null;
+  if (!banner || page.name === 'events') return null;
+  return (
+    <View
+      style={[
+        s.row,
+        {
+          position: 'absolute',
+          top: 6,
+          left: 12,
+          right: 12,
+          zIndex: 10,
+          elevation: 10,
+          backgroundColor: c.pine,
+          paddingHorizontal: 14,
+          borderRadius: 16,
+        },
+      ]}
+    >
+      <Bell size={20} color={c.lime} />
+      <Pressable
+        title={banner.title}
+        description="Open the latest details for this update."
+        accessibilityRole="button"
+        style={[s.grow, { paddingVertical: 12 }]}
+        onPress={() => {
+          setBanner(undefined);
+          go(destination(banner.data, app));
+        }}
+      >
+        <Text accessibilityLiveRegion="polite" style={[s.label, { color: c.white }]}>
+          {banner.title}
+        </Text>
+        <Text style={[s.tiny, { color: c.mint }]} numberOfLines={4}>
+          {banner.body}
+        </Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Dismiss alert"
+        style={{ paddingVertical: 12, paddingLeft: 6 }}
+        onPress={() => setBanner(undefined)}
+      >
+        <X size={20} color={c.white} />
+      </Pressable>
+    </View>
+  );
 }
 
 export function AlertControl({ enabled, reload }: { enabled: boolean; reload: () => void }) {

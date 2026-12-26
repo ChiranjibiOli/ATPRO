@@ -1,10 +1,12 @@
+import { HelpPress as Pressable } from './Help';
 import React from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Text, View } from 'react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { c, font } from '../theme/palette';
 
 export function ActionButton({
   label,
+  description,
   onPress,
   icon: Icon,
   variant = 'primary',
@@ -12,6 +14,7 @@ export function ActionButton({
   busy = false,
 }: {
   label: string;
+  description?: string;
   onPress: () => void;
   icon?: LucideIcon;
   variant?: 'primary' | 'secondary' | 'danger' | 'lime';
@@ -24,17 +27,18 @@ export function ActionButton({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      description={description}
       accessibilityState={{ busy, disabled: disabled || busy }}
       disabled={disabled || busy}
       onPress={onPress}
       style={({ pressed }) => ({
         opacity: disabled || busy ? 0.55 : pressed ? 0.8 : 1,
         backgroundColor,
-        borderRadius: 17,
+        borderRadius: 14,
         borderColor: variant === 'secondary' || variant === 'danger' ? c.line : backgroundColor,
         borderWidth: 1,
         paddingHorizontal: 18,
-        minHeight: 54,
+        minHeight: 50,
         justifyContent: 'center',
       })}
     >

@@ -944,3 +944,55 @@ test('role-specific review images are admin only, never listed and removed after
     assert.ok(!JSON.stringify(await store.read()).includes(photo));
   }
 });
+
+test('live suggestions are driver-scoped, ordered and read-only, with separate consent for each farmer', async t=>{
+  const {api,request,vehicleId,store,url}=await fixture(t);
+  const live=()=>api('Hari','driver/pools',200,{});
+  await api('Sita','driver/pools',403,{});
+  assert.deepEqual((await live()).routes,[]);
+  await api('Hari','driver/vehicles/'+vehicleId+'/availability',200,shift);
+  const post={...load,openMatching:false,allowProposals:true,quantityKg:125,pickupCoordinates:point(27.66)};
+  const second=(await api('Rita','farmer/requests',201,post)).request;
+  const before=await store.read();
+  const {routes:[route]}=await live();
+  assert.equal(route.weightKg,425);
+  assert.equal(route.savedMeters,1000);
+  assert.equal(route.total,4250);
+  assert.deepEqual(route.stops.map(s=>s.action).sort(),['offer','review']);
+  assert.doesNotMatch(JSON.stringify(route),/latitude|longitude|farmerId|planId|email/);
+  assert.deepEqual(await store.read(),before);
+  const path='driver/requests/'+request.id+'/vehicles/'+vehicleId+'/route';
+  const selected=route.stops.map(({id,revision})=>({id,revision}));
+  await api('Hari',path,409,{selected});
+  const bid=await api('Hari','driver/requests/'+second.id+'/propose',201,{vehicleId,revision:1});
+  assert.ok((await live()).routes[0].stops.some(s=>s.action==='sent'));
+  await api('Rita','farmer/proposals/'+bid.id+'/accept',200,{});
+  const [addition]=(await live()).routes;
+  assert.equal(addition.stops.find(s=>s.id===second.id).action,'booked');
+  assert.equal((await api('Sita',url)).request.status,'pending');
+  const {plan}=await api('Hari',path,200,{selected:[{id:request.id,revision:1}]});
+  assert.equal(plan.existingCount,1);
+  assert.equal(plan.marketLegMeters,1000);
+  const {trip}=await api('Hari','driver/plans/'+plan.planId+'/accept',200,{});
+  assert.equal(trip.id,addition.tripId);
+  assert.deepEqual((await live()).routes,[]);
+  assert.equal((await api('Sita',url)).progress.estimatedAt,undefined);
+});
+
+test('exact review never adds unselected pickups or silently drops edits, and a direct review can be solo',async t=>{
+  const {api,url,request,vehicleId}=await fixture(t);
+  await api('Hari','driver/vehicles/'+vehicleId+'/availability',200,shift);
+  const post={...load,quantityKg:50};
+  const second=(await api('Rita','farmer/requests',201,post)).request;
+  const path='driver/requests/'+request.id+'/vehicles/'+vehicleId+'/route';
+  const one={id:request.id,revision:1};
+  const selected=[one,{id:second.id,revision:1}];
+  await api('Hari',path,400,{selected:[one,one]});
+  assert.equal((await api('Hari',path,200,{selected:[one]})).plan.stops.length,1);
+  assert.equal((await api('Hari',path,200,{selected})).plan.stops.length,2);
+  await api('Rita','farmer/requests/'+second.id,200,{...post,revision:1,quantityKg:51},'PATCH');
+  await api('Hari',path,409,{selected});
+  const {offer}=await api('Sita',url+'/direct',201,{vehicleId,revision:1});
+  const solo=await api('Hari','driver/offers/'+offer.id+'/route?single=1',200,{});
+  assert.deepEqual(solo.plan.stops.map(s=>s.id),[request.id]);
+});

@@ -54,6 +54,7 @@ export function publishPickup(db, r, now, announce) {
     (n) => n.data?.screen !== 'pickup' || n.data.id !== r.id,
   );
   if (!openPickup(r, now) || !r.publishPickup || !(r.openMatching || r.allowProposals)) return;
+  if (!validateCoordinates(r.pickupCoordinates).valid || !validateCoordinates(r.marketCoordinates).valid) return;
   const drivers = new Map(db.users.filter((u) => u.role === 'driver').map((u) => [u.id, u]));
   const sent = new Set();
   for (const v of db.vehicles ?? []) {

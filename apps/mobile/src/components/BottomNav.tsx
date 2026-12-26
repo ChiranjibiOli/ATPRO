@@ -1,5 +1,6 @@
+import { HelpPress as Pressable } from './Help';
 import React from 'react';
-import { Keyboard, Pressable, View, Text } from 'react-native';
+import { AccessibilityInfo, Animated, Keyboard, Platform, View, Text } from 'react-native';
 import {
   House,
   Settings,
@@ -41,7 +42,7 @@ export function BottomNav({ select }: { select: (target: Screen) => void }) {
       close.remove();
     };
   }, []);
-  if (hidden) return null;
+
   const items: Tab[] = [
     [{ name: 'dashboard' }, 'Home', House],
     ...tabs[app],
@@ -63,9 +64,51 @@ export function BottomNav({ select }: { select: (target: Screen) => void }) {
               : page.name === 'pickup' || page.name === 'detail'
                 ? 'dashboard'
                 : page.name;
+  const index = Math.max(
+    0,
+    items.findIndex(([item]) => item.name === current),
+  );
+  const [width, measure] = React.useState(0);
+  const [hover, setHover] = React.useState('');
+  const [reduced, setReduced] = React.useState(true);
+  const motion = React.useRef(new Animated.Value(0)).current;
+  const step = width / items.length;
+  React.useEffect(() => {
+    let active = true;
+    void AccessibilityInfo.isReduceMotionEnabled()
+      .then((v) => {
+        if (active) setReduced(v);
+      })
+      .catch(() => {});
+    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduced);
+    return () => {
+      active = false;
+      sub?.remove();
+    };
+  }, []);
+  React.useEffect(() => {
+    const toValue = step * index;
+    if (reduced) {
+      motion.setValue(toValue);
+      return;
+    }
+    const shift = Animated.spring(motion, {
+      toValue,
+      damping: 24,
+      stiffness: 280,
+      mass: 0.8,
+      useNativeDriver: Platform.OS !== 'web',
+    });
+    shift.start();
+    return () => shift.stop();
+  }, [index, step, reduced, motion]);
+  if (hidden) return null;
   return (
     <View
+      onLayout={(e) => measure(Math.max(0, e.nativeEvent.layout.width - 12))}
       style={{
+        borderWidth: 1,
+        borderColor: c.line,
         flexDirection: 'row',
         marginHorizontal: 12,
         marginTop: 3,
@@ -80,25 +123,44 @@ export function BottomNav({ select }: { select: (target: Screen) => void }) {
         shadowOffset: { width: 0, height: 3 },
       }}
     >
+      {step > 0 ? (
+        <Animated.View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            left: 5,
+            top: 5,
+            bottom: 5,
+            width: step,
+            borderRadius: 26,
+            backgroundColor: app === 'admin' ? '#DFEEFD' : c.mint,
+            transform: [{ translateX: motion }],
+          }}
+        />
+      ) : null}
       {items.map(([target, label, Icon]) => {
-        const selected = target.name === current;
-        const color = selected ? c.white : c.muted;
+        const selected = items[index][0].name === target.name;
+        const color = selected ? (app === 'admin' ? c.blue : c.pine) : c.muted;
         return (
           <Pressable
             key={label}
+            title={label}
+            onHoverIn={() => setHover(label)}
+            onHoverOut={() => setHover('')}
             accessibilityRole="tab"
             accessibilityState={{ selected }}
             onPress={() => select(target)}
             style={({ pressed }) => ({
               flex: 1,
-              backgroundColor: selected ? (app === 'admin' ? c.blue : c.pine) : pressed ? c.mint : c.white,
+              backgroundColor: pressed || (!selected && hover === label) ? '#EAF2EF' : 'transparent',
+              transform: [{ scale: pressed && !reduced ? 0.94 : 1 }],
               alignItems: 'center',
               paddingVertical: 7,
               borderRadius: 27,
               gap: 2,
             })}
           >
-            <Icon color={color} size={21} />
+            <Icon color={color} strokeWidth={selected ? 2.5 : 1.8} size={21} />
             <Text style={[s.tiny, { color, fontSize: 11, lineHeight: 15 }]}>{label}</Text>
           </Pressable>
         );

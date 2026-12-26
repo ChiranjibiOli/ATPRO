@@ -1,9 +1,9 @@
+import { HelpPress as Pressable } from '../../src/components/Help';
 import React, { useState } from 'react';
-import { Text, View, Pressable } from 'react-native';
-import { Plus, ChevronRight } from 'lucide-react-native';
+import { Text, View } from 'react-native';
 import { farmerRequests } from '../api';
 import { useFeed, useNav } from '../../src/navigation';
-import { Button, c, LoadCard, Page, s } from '../../src/components/ui';
+import { c, LoadCard, Page, s } from '../../src/components/ui';
 
 const updates = {
   accepted: 'Driver booked',
@@ -29,7 +29,6 @@ export function FarmerDashboardScreen() {
   const rows = requests.filter((r) => filter === 'all' || state(r) === filter);
   return (
     <Page root title="My harvest" feed={feed}>
-      <Button icon={Plus} label="New pickup" onPress={() => go({ name: 'form' })} />
       <View
         style={[
           s.wrap,
@@ -47,7 +46,7 @@ export function FarmerDashboardScreen() {
           const selected = filter === value;
           return (
             <Pressable
-              key={value}
+              key={value} title={label} description={"Show "+label.toLowerCase()+" pickups."}
               accessibilityRole="tab"
               accessibilityState={{ selected }}
               onPress={() => setFilter(value)}
@@ -71,7 +70,7 @@ export function FarmerDashboardScreen() {
           <Text style={s.body}>
             {requests.length
               ? 'Choose another status above.'
-              : 'Create a pickup to arrange transport for your produce.'}
+              : 'Tap New to arrange transport for your produce. Completed pickups are in Alerts.'}
           </Text>
         </View>
       ) : null}
@@ -102,17 +101,6 @@ export function FarmerDashboardScreen() {
           ) : null}
         </LoadCard>
       ))}
-      <Pressable
-        style={[s.between, { paddingVertical: 8 }]}
-        accessibilityRole="button"
-        onPress={() => go({ name: 'events' })}
-      >
-        <View style={s.grow}>
-          <Text style={s.label}>Delivery history</Text>
-          <Text style={s.tiny}>Completed and cancelled pickups</Text>
-        </View>
-        <ChevronRight color={c.green} size={20} />
-      </Pressable>
     </Page>
   );
 }

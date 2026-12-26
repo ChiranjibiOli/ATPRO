@@ -25,6 +25,7 @@ export function visibleBids(db, r, now) {
     return [
       {
         id: b.id,
+        vehicleId: v.id,
         verified: verified(
           db.users.find((u) => u.id === v.driverId),
           v.id,
@@ -43,7 +44,7 @@ export function storeBid(db, userId, requestId, input, now, shift, quote) {
   const target = proposalTarget(db, userId, requestId, input.vehicleId, now);
   if (!target || target.shift !== shift || (target.r.revision ?? 1) !== input.revision)
     return { status: 409, error: 'Pickup changed. Refresh the board.' };
-  if (currentBids(db, target.r).some((b) => b.driverId === userId && b.shift === shift))
+  if (currentBids(db, target.r).some((b) => b.driverId === userId && b.vehicleId === input.vehicleId && b.shift === shift))
     return { status: 409, error: 'Pickup offer already sent.' };
   const bid = {
     id: randomUUID(),

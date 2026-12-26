@@ -26,10 +26,10 @@ export type Screen =
         | 'reviews'
         | 'rides';
     }
-  | { name:'users'; role:'farmer'|'driver' }
-  | { name:'member'; id:string }
-  | { name:'activity'; id:string; kind:import('../admin/api').WorkKind }
-  | { name:'record'; id:string; kind:import('../admin/api').WorkKind; recordId:string }
+  | { name: 'users'; role: 'farmer' | 'driver' }
+  | { name: 'member'; id: string }
+  | { name: 'activity'; id: string; kind: import('../admin/api').WorkKind }
+  | { name: 'record'; id: string; kind: import('../admin/api').WorkKind; recordId: string }
   | { name: 'shift'; vehicleId?: string; date?: string }
   | { name: 'login'; email?: string }
   | { name: 'form'; existing?: TransportRequest }
@@ -44,7 +44,7 @@ export type Navigation = {
   app: UserRole;
   user: AuthUser | null;
   token: string;
-  login: (data: LoginResult, onboarding?:boolean) => Promise<void>;
+  login: (data: LoginResult, onboarding?: boolean) => Promise<void>;
   signOut: () => Promise<void>;
   expired: () => void;
   notice: string;
@@ -89,16 +89,41 @@ export function useTask() {
   return { run, busy, error, fields, setFields, setError };
 }
 // Each page mounts for one route and session. Serialize refreshes and pause in background.
-export function useFeed<T>(load: () => Promise<T>, poll = true) {
+export function useFeed<T>(load: () => Promise<T>, poll: boolean | number = true) {
   const [data, setData] = useState<T>();
   const task = useTask();
-  const refresh = () => task.run(load, setData);
+  const latest = useRef(load);
+  latest.current = load;
+  const waiting = useRef(false);
+  const inFlight = useRef(false);
+  // A post/accept can finish during a poll. Queue one fresh read after that
+  // response instead of leaving the previous action enabled until the next tick.
+  const refresh = async () => {
+    if (inFlight.current) {
+      waiting.current = true;
+      return;
+    }
+    inFlight.current = true;
+    do {
+      waiting.current = false;
+      await task.run(
+        () => latest.current(),
+        (value) => {
+          if (!waiting.current) setData(value);
+        },
+      );
+    } while (waiting.current);
+    inFlight.current = false;
+  };
   useEffect(() => {
     void refresh();
     if (!poll) return;
-    const timer = setInterval(() => {
-      if (AppState.currentState === 'active') void refresh();
-    }, 15000);
+    const timer = setInterval(
+      () => {
+        if (AppState.currentState === 'active' && !inFlight.current) void refresh();
+      },
+      typeof poll === 'number' ? poll : 15000,
+    );
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'active') void refresh();
     });

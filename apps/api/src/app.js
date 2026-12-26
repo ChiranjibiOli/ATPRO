@@ -1,3 +1,4 @@
+import { suggestPools } from './suggestions.js';
 import { pendingPrices } from './fare-preview.js';
 import { publishPickup } from './discovery.js';
 import { validateCoordinates } from './geo.js';
@@ -326,13 +327,14 @@ export function createApp({
         }
       }
       const review = /^\/api\/driver\/offers\/([0-9a-f-]{36})\/route$/.exec(path);
+      const pools=path==='/api/driver/pools';
       const nearby=path==='/api/driver/requests/nearby';
       const boardReview = /^\/api\/driver\/requests\/([0-9a-f-]{36})\/vehicles\/([0-9a-f-]{36})\/route$/.exec(path);
       const confirm = /^\/api\/driver\/plans\/([0-9a-f-]{36})\/accept$/.exec(path);
       const trips = /^\/api\/driver\/trips(?:\/([0-9a-f-]{36}))?$/.exec(path);
       const admin = path === '/api/admin/requests';
       if ((req.method === 'GET' && (admin || path === '/api/driver/requests' || trips)) ||
-          (req.method === 'POST' && (review || boardReview || confirm || nearby))) {
+          (req.method === 'POST' && (review || boardReview || confirm || nearby || pools))) {
         const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? '')?.[1];
         if (!token) return respond(res,401,{error:'Authentication required.'});
         const currentUser = data => {
@@ -349,6 +351,14 @@ export function createApp({
           const trip = list.find(t => t.id === trips[1]);
           return trip ? respond(res,200,{trip}) : respond(res,404,{error:'Trip not found.'});
         }
+        if (pools) {
+          if (!limiter('pool-board:'+user.id)) return respond(res,429,{error:'Wait a minute before refreshing routes.'});
+          const page=Number(new URL(req.url,'http://localhost').searchParams.get('page')??0);
+          if(!Number.isSafeInteger(page)||page<0)return respond(res,400,{error:'Invalid route page.'});
+          const at = now();
+          const { requests } = board(db,false,at,user.id);
+          return respond(res,200,await suggestPools(db,user.id,requests,at,matrixProvider,page));
+        }
         if(nearby){
           const origin=validateCoordinates((await bodyJson(req))?.origin);
           if(!origin.valid)return respond(res,400,{error:'Select a valid location.'});
@@ -356,11 +366,18 @@ export function createApp({
         }
         if (!review && !boardReview && !confirm) return respond(res,200,board(db,admin,now(),user.id));
         if ((review || boardReview) && !limiter('route-review:'+user.id)) return respond(res,429,{error:'Try again in one minute.'});
-        const selection = boardReview ? (await bodyJson(req))?.include : undefined;
+        const input = boardReview ? await bodyJson(req) : null;
+        const exact = input?.selected;
+        if (exact!==undefined && (!Array.isArray(exact) || !exact.length || exact.length>23 ||
+            exact.some(r=>!Number.isSafeInteger(r?.revision)||r.revision<1||typeof r.id!=='string') ||
+            new Set(exact.map(r=>r.id)).size!==exact.length))
+          return respond(res,400,{error:'Check the selected pickups.'});
+        const selection = exact?.map(r=>r.id) ?? input?.include;
         if(selection!==undefined&&(!Array.isArray(selection)||selection.length>100||!selection.includes(boardReview[1])||
           selection.some(id=>typeof id!=='string'||id.length!==36)))return respond(res,400,{error:'Check the selected pickups.'});
         const outcome = (review || boardReview) ? await planner.review(db,user.id,review?.[1],now(),
-          boardReview && {requestId:boardReview[1],vehicleId:boardReview[2],include:selection&&new Set(selection)}) :
+          boardReview && {requestId:boardReview[1],vehicleId:boardReview[2],include:selection&&new Set(selection),exact},
+          !!review && new URL(req.url,'http://localhost').searchParams.get('single')==='1') :
           await ops.commit(data => {
             const driver = currentUser(data);
             if (driver?.id !== user.id || driver.role !== 'driver')

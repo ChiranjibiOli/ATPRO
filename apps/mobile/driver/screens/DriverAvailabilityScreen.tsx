@@ -48,6 +48,10 @@ function ShiftForm({
   };
   const save = () => {
     setNotice('');
+    if (!place.point) {
+      task.setError('Use Find on map or Use my location to pin your start.');
+      return;
+    }
     void task.run(
       () =>
         saveDriverAvailability(token, vehicle.id, {
@@ -161,7 +165,7 @@ export function DriverAvailabilityScreen({ vehicleId, date }: { vehicleId?: stri
           />
           <ShiftForm
             key={vehicle.id}
-            initial={vehicleId === vehicle.id ? date : undefined}
+            initial={date}
             vehicle={vehicle}
             entries={feed.data?.availability.filter((a) => a.vehicleId === vehicle.id) ?? []}
             reload={feed.refresh}

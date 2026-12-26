@@ -10,15 +10,17 @@ Open **Settings → Users → Farmers or Drivers**. Select a person to inspect a
 
 ## Book a driver
 
-**NPR 10/kg** applies to every new pickup. A 100 kg pickup costs NPR 1,000. With **Open matching**, post two loads for the same date and market pin, then choose **Driver → Build shared route**. **Review offers** lets the farmer decide on each driver first.
+**NPR 10/kg** applies to every new pickup. A 100 kg pickup costs NPR 1,000. With **Open matching**, post two loads for the same date and market pin, then choose **Driver → Home → Routes → Review shared route**. **Review offers** lets the farmer decide on each driver first.
 
-[Driver board](docs/screens/driver-board.png) · [Pickup filters](docs/screens/driver-filters.png) · [Verification](docs/screens/driver-documents.png) · [Fare breakdown](docs/screens/fare-breakdown.png)
+[Driver board](docs/screens/driver-board.png) · [Pickup filters](docs/screens/driver-filters.png) · [Verification](docs/screens/driver-documents.png) · [Route review](docs/screens/route-review.png)
 
 [Ride walkthrough, screenshots, cost example and verification setup](docs/RIDES.md)
 
-[Active pickups](docs/screens/active-pickups.png) · [Delivery history](docs/screens/delivery-history.png) · [Offer pickup](docs/screens/pickup-screen.png) · [Route review](docs/screens/route-review.png) · [Farmer fare](docs/screens/shared-fare.png)
+[Active pickups](docs/screens/active-pickups.png) · [Delivery history](docs/screens/delivery-history.png) · [Offer pickup](docs/screens/offer-combination.png) · [Receive an alert](docs/screens/live-banner.png) · [Farmer fare](docs/screens/shared-fare.png)
 
-**Review offers** lets the farmer approve a driver's proposal. **Accept** reserves payload. **Find more pickups** adds compatible farmers to an unstarted trip. **Review route** shows feasibility, distance saved and estimated fares. **Start ride** recalculates the order, sends ETAs and opens the driver’s next stop. Farmer Home shows active pickups by status; Alerts contains clickable delivery history. Farmers can cancel before departure or remove a closed record from their history. Admins can still view or delete that record. Use **Admin → Live** to follow active rides and **Admin → Reviews** for document checks.
+The driver board checks for new pickups and shared routes every 20 seconds while open. Compare **Most km saved** and **Shortest first**, or open **Pickups** for a single request. Hold a tab, action or pickup card for help. See [how ATPRO compares alternatives](docs/DISPATCH.md#compare-shared-routes).
+
+**Accept** reserves payload. **Find more pickups** adds compatible farmers to an unstarted trip. **Review route** shows feasibility, distance saved and estimated fares. **Start ride** recalculates the order, sends ETAs and opens the driver’s next stop. Farmer Home shows active pickups by status. Alerts contains clickable delivery history. Farmers can cancel before departure or remove a closed record from their history. Admins can still view or delete that record. Use **Admin → Live** to follow active rides and **Admin → Reviews** for document checks.
 
 Choose a pickup date in AD or BS and select a driver, even if they have no shift yet. The driver can set a shift, decline, or review and accept a pooled route. On the delivery day, booked farmers can follow the driver when location sharing is on.
 
@@ -101,7 +103,7 @@ npm run android --workspace @atpro/admin
 See the [step-by-step pooling demo and algorithm walkthrough](docs/DISPATCH.md) for screenshots, order calculations and the four-stop test.
 
 1. In Driver, add a covered 500 kg mini truck. Set tomorrow’s shift from 08:30 to 17:00 and pin its starting place.
-2. In Farmer, post 300 kg of tomatoes with **Open matching**, a public pickup place and a market. Pin both. Open **Driver → Pickup board → All loads** and refresh. **Inbox** contains requests sent to a specific driver.
+2. In Farmer, post 300 kg of tomatoes with **Open matching**, a public pickup place and a market. Pin both. Open **Driver → Home → Pickups** and refresh. **Inbox** contains requests sent to a specific driver.
 3. Review and accept the route. Before starting the ride, post 200 kg of compatible carrots from a second account. Use the same date, destination name and pin.
 4. Open **Trips → View booking → Find more pickups**, then **Review updated trip → Update trip**. Check the estimated share for both farms before starting. On the trip day, open **Trips**, start during your shift and confirm arrival and weight at both pickups before delivery. Check the new status in Farmer and Admin.
 

@@ -63,7 +63,7 @@ test('authenticated screens send server IDs and bearer session to their own endp
       'auth/register',
       'admin/requests',
       'driver/requests',
-      'driver/offers/offer/route',
+      'driver/offers/offer/route?single=1',
       'driver/plans/plan/accept',
       'driver/trips/trip/pickups/request/confirm',
       'driver/trips/trip/deliver',
