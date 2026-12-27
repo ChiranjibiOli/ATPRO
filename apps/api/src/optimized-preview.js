@@ -1,10 +1,10 @@
 import { farePreview } from './fare-preview.js';
 import { validateCoordinates, samePoint, marketKey } from './geo.js';
 import { compatibleHandlingLoad, compatibleHandlingPair } from './product-compatibility.js';
-import { routeStop, vehicleMatch, grams } from './pooling.js';
+import { departureTime, routeStop, vehicleMatch, grams } from './pooling.js';
 import { openPickup } from './requests.js';
 import { previewRequestMatches } from './matching.js';
-import { clarkeWrightOpenRoutes, improveFixedEndpointTwoOpt } from './optimization.js';
+import { bestSmallOrder, clarkeWrightOpenRoutes, improveFixedEndpointTwoOpt } from './optimization.js';
 
 const nepalDate = (iso) => new Date(Date.parse(iso) + 345 * 60000).toISOString().slice(0, 10);
 export function priority(a, b) {
@@ -46,12 +46,8 @@ export async function optimizedFarmerPreview(
     );
   if (reasons.length) return { ready: false, reasons, vehicleId: selected?.vehicleId ?? null };
   const vehicle = db.vehicles.find((v) => v.id === selected.vehicleId);
-  const { declaration, start, end, committed, destination, remaining } = vehicleMatch(
-    db,
-    request,
-    vehicle,
-    now,
-  );
+  const match = vehicleMatch(db, request, vehicle, now);
+  const { origin, start, end, committed, destination, remaining } = match;
   const market = destination ?? request;
   const group = (db.requests ?? [])
     .filter(
@@ -67,14 +63,10 @@ export async function optimizedFarmerPreview(
         !vehicleMatch(db, r, vehicle, now).reasons.length,
     )
     .sort(priority);
-  const selectedRequests = [...committed, request, ...group].slice(0, 23);
-  const points = [
-    declaration.startCoordinates,
-    ...selectedRequests.map((r) => r.pickupCoordinates),
-    market.marketCoordinates,
-  ];
+  const selectedRequests = [...committed, request, ...group].slice(0, 23 - (match.onboard?.length ?? 0));
+  const points = [origin, ...selectedRequests.map((r) => r.pickupCoordinates), market.marketCoordinates];
   const matrix = await matrixProvider(points);
-  const route = optimizePickups(selectedRequests, vehicle, start, end, matrix, committed.length);
+  const route = optimizePickups(selectedRequests, vehicle, start, end, matrix, committed.length, match);
   if (!route) return { ready: false, reasons: ['no_feasible_route'], vehicleId: vehicle.id };
   const { improved, ownRoute } = route;
   const ownIndex = committed.length + 1;
@@ -91,33 +83,88 @@ export async function optimizedFarmerPreview(
       0,
       matches.group.pendingRequestCount + committed.length - improved.order.length,
     ),
-    totalWeightKg: improved.weightKg,
+    totalWeightKg: (grams(improved.weightKg) + (match.loadedGrams ?? 0)) / 1000,
     totalDistanceMeters: improved.distanceMeters,
     totalDurationSeconds: improved.durationSeconds,
     distanceSavedMeters: Math.max(0, ownRoute.distanceMeters - improved.distanceMeters),
-    note: 'Read-only heuristic estimate. No route, capacity or pickup is reserved. Includes five minutes of loading per stop. Other pickups may not be booked. Actual traffic, volume and driver acceptance are not verified.',
+    note:
+      'Estimate only. Includes ' +
+      match.serviceSeconds / 60 +
+      ' minutes of loading per stop. Other pickups may change. Traffic, volume and driver acceptance are unverified.',
   };
 }
 
 // Input order is existing bookings, required new request, optional candidates.
-export function optimizePickups(selectedRequests, vehicle, start, end, matrix, committedCount = 0) {
+export function optimizePickups(
+  selectedRequests,
+  vehicle,
+  start,
+  end,
+  matrix,
+  committedCount = 0,
+  context = {},
+) {
+  const departure = departureTime(selectedRequests, start, context.live);
+  if (!(departure < end)) return null;
   const problem = {
-    pickups: selectedRequests.map((r) => ({ ...routeStop(r, start), serviceSeconds: 300 })),
+    pickups: selectedRequests.map((r) => ({
+      ...routeStop(r, departure),
+      serviceSeconds: context.serviceSeconds ?? 300,
+    })),
     distancesMeters: matrix.distancesMeters,
     durationsSeconds: matrix.durationsSeconds,
-    vehicleCapacityKg: vehicle.maximumWeightKg,
-    maxRouteSeconds: (end - start) / 1000,
+    vehicleCapacityKg:
+      (Math.floor(vehicle.maximumWeightKg * 1000 + 1e-7) - (context.loadedGrams ?? 0)) / 1000,
+    maxRouteSeconds: (end - departure) / 1000,
   };
+  // A candidate omitted from a previous pass may already be closed by the
+  // true departure. Exclude it without passing a negative window to the solver.
+  for (const stop of problem.pickups) {
+    if (stop.latestArrivalSeconds < 0 || stop.deliveryDeadlineSeconds < 0) {
+      stop.latestArrivalSeconds = Math.max(0, stop.latestArrivalSeconds);
+      stop.deliveryDeadlineSeconds = 0;
+    }
+  }
   const byId = new Map(selectedRequests.map((r) => [r.id, r]));
   const compatible = (pickups) => compatibleHandlingLoad(pickups.map((p) => byId.get(p.id)));
   const initial = clarkeWrightOpenRoutes(problem, compatible, committedCount);
-  const ownRoute = initial.routes[0];
-  if (!ownRoute?.order.includes(committedCount + 1)) return null;
-  const improved = improveFixedEndpointTwoOpt(problem, ownRoute.order, compatible);
+  let ownRoute = initial.routes[0];
+  const local = ownRoute?.order.includes(committedCount + 1)
+    ? improveFixedEndpointTwoOpt(problem, ownRoute.order, compatible)
+    : null;
+  const allSelected = local?.order.length === selectedRequests.length;
+  let improved = local,
+    exactFallback = false;
+  if (selectedRequests.length <= 6 && compatibleHandlingLoad(selectedRequests)) {
+    const checked = bestSmallOrder(problem, compatible, allSelected ? local : null);
+    if (checked) {
+      const solo = checked.order.reduce(
+        (total, i) => total + matrix.distancesMeters[0][i] + matrix.distancesMeters[i].at(-1),
+        0,
+      );
+      if (allSelected || context.exact || checked.order.length === 1 || checked.distanceMeters < solo) {
+        improved = checked;
+        if (!allSelected) {
+          ownRoute = checked;
+          exactFallback = true;
+        }
+      }
+    }
+  }
+  if (!improved) return null;
+  const twoOptMeters = allSelected ? ownRoute.distanceMeters - local.distanceMeters : 0;
   const market = selectedRequests.length + 1;
   const separateMeters = improved.order.reduce(
     (sum, i) => sum + matrix.distancesMeters[0][i] + matrix.distancesMeters[i][market],
     0,
   );
-  return { problem, ownRoute, improved, separateMeters };
+  const selectedTime = departureTime(
+    improved.order.map((i) => selectedRequests[i - 1]),
+    start,
+    context.live,
+  );
+  // An earlier unselected candidate must not advance a trip's departure.
+  if (selectedTime > departure)
+    return optimizePickups(selectedRequests, vehicle, selectedTime, end, matrix, committedCount, context);
+  return { problem, ownRoute, improved, separateMeters, departure, twoOptMeters, exactFallback };
 }

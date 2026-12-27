@@ -1,8 +1,8 @@
 import React from 'react';
 import { Text, View, StyleSheet } from 'react-native';
 import { ChevronLeft, ChevronRight, Flag, Truck } from 'lucide-react-native';
-import type { Listing } from '../../src/auth/client';
-import { km, words } from '../../src/domain/forms';
+import type { Listing, Vehicle } from '../../src/auth/client';
+import { km, words, nepal } from '../../src/domain/forms';
 import { Button, c, confirmAction, Link, Note, Round, s } from '../../src/components/ui';
 import { HelpPress, help } from '../../src/components/Help';
 import { npr } from '../../src/components/Fare';
@@ -10,10 +10,17 @@ import { useFeed, useNav, useTask } from '../../src/navigation';
 import { proposePickup, reviewPickup, routeOptions, type RouteOption } from '../api';
 import { visibleRoutes, visiblePendingLoads, refreshMs } from '../discovery';
 
-export function useRoutes(rows: Listing[], tripId?: string) {
+export function useRoutes(rows: Listing[], tripId?: string, vehicleType?: Vehicle['vehicleType']) {
   const { token } = useNav();
   const page = React.useRef(0);
-  const feed = useFeed(() => routeOptions(token, page.current), refreshMs);
+  const feed = useFeed(() => routeOptions(token, page.current, undefined, vehicleType), refreshMs);
+  const previous = React.useRef(vehicleType);
+  React.useEffect(() => {
+    if (previous.current === vehicleType) return;
+    previous.current = vehicleType;
+    page.current = 0;
+    void feed.refresh();
+  }, [vehicleType]);
   const advance = () => {
     page.current = ((feed.data?.page ?? 0) + 1) % (feed.data?.pages ?? 1);
     void feed.refresh();
@@ -30,7 +37,13 @@ const identity = (r: RouteOption) =>
     .sort()
     .join('/');
 const distance = (m: number) => (m < 1000 ? Math.round(m) + ' m' : km(m));
-export function RouteChoices({ feed, reload }: { feed: ReturnType<typeof useRoutes>; reload: () => void }) {
+export function RouteChoices({
+  feed,
+  reload,
+}: {
+  feed: Pick<ReturnType<typeof useRoutes>, 'routes' | 'pending' | 'error' | 'data' | 'busy' | 'advance'>;
+  reload: () => void;
+}) {
   const { token, go } = useNav();
   const task = useTask();
   const [chosen, setChosen] = React.useState('');
@@ -101,7 +114,7 @@ export function RouteChoices({ feed, reload }: { feed: ReturnType<typeof useRout
       {!current ? (
         feed.pending.length ? null : (
           <Text style={s.body}>
-            {feed.busy ? 'Checking road times…' : 'No shared route fits these pickups yet.'}
+            {feed.busy ? 'Checking road times…' : 'No route fits these pickups yet.'}
           </Text>
         )
       ) : (
@@ -134,7 +147,7 @@ export function RouteChoices({ feed, reload }: { feed: ReturnType<typeof useRout
             <View style={styles.head}>
               <View style={s.between}>
                 <Text style={[s.tiny, styles.light, s.grow]}>
-                  {current.plate} / {current.pickupDate}
+                  {current.plate} · {current.pickupDate}
                 </Text>
                 <Text
                   style={[s.tiny, { color: c.lime }]}
@@ -143,17 +156,25 @@ export function RouteChoices({ feed, reload }: { feed: ReturnType<typeof useRout
                     'Distance saved compared with sending a separate vehicle from the same start to each pickup.',
                   )}
                 >
-                  {distance(current.savedMeters)} saved
+                  {current.stops.length === 1
+                    ? current.loadedCount
+                      ? 'Next stop'
+                      : 'Direct'
+                    : current.savedMeters > 0
+                      ? distance(current.savedMeters) + ' saved'
+                      : 'Shared'}
                 </Text>
               </View>
+              {current.vehicleType && current.bodyType ? (
+                <Text style={[s.tiny, styles.light]}>
+                  {words(current.vehicleType)} · {words(current.bodyType)}
+                </Text>
+              ) : null}
               <Text style={[s.h, { color: c.white, fontSize: 23 }]}>{current.marketName}</Text>
               <View style={s.between}>
                 <Text
                   style={[s.label, styles.light, s.grow]}
-                  {...help(
-                    'Trip time',
-                    'Includes driving, waiting for produce and five minutes of loading per stop.',
-                  )}
+                  {...help('Trip time', 'Includes driving, waiting for produce and loading at each stop.')}
                 >
                   {distance(current.distanceMeters)} · {Math.ceil(current.durationSeconds / 60)} min
                 </Text>
@@ -167,7 +188,9 @@ export function RouteChoices({ feed, reload }: { feed: ReturnType<typeof useRout
                 <View style={s.between}>
                   <Text style={[s.label, s.grow]}>
                     {current.farmerCount === 1
-                      ? current.stops.length + ' pickups'
+                      ? current.stops.length === 1
+                        ? '1 pickup'
+                        : current.stops.length + ' pickups'
                       : current.farmerCount + ' farmers'}{' '}
                     · {words(current.handling)}
                   </Text>
@@ -197,13 +220,18 @@ export function RouteChoices({ feed, reload }: { feed: ReturnType<typeof useRout
                   <View key={stop.id} style={[s.row, { paddingVertical: 8 }]}>
                     <View style={styles.rail} />
                     <View style={[styles.dot, { backgroundColor: c.mint }]}>
-                      <Text style={[s.label, { color: c.green }]}>{i + 1}</Text>
+                      <Text style={[s.label, { color: c.green }]}>{(current.loadedCount ?? 0) + i + 1}</Text>
                     </View>
                     <View style={s.grow}>
                       <Text style={s.label}>{stop.pickupName ?? 'Private pickup'}</Text>
                       <Text style={s.tiny}>
                         {stop.productName} · {stop.quantityKg} kg · {words(stop.category)}
                       </Text>
+                      {stop.suggestedAt ? (
+                        <Text style={[s.tiny, { color: c.green }]}>
+                          {current.live ? 'ETA' : 'Suggested'} · {nepal(stop.suggestedAt).slice(11, 16)} NPT
+                        </Text>
+                      ) : null}
                       {stop.action !== 'review' ? (
                         <Text style={[s.tiny, { color: stop.action === 'booked' ? c.green : c.rust }]}>
                           {stop.action === 'booked'
@@ -244,7 +272,9 @@ export function RouteChoices({ feed, reload }: { feed: ReturnType<typeof useRout
                       ? 'Review ' + ready.length + ' ready to book'
                       : current.tripId
                         ? 'Review updated trip'
-                        : 'Review shared route'
+                        : current.stops.length === 1
+                          ? 'Review pickup'
+                          : 'Review shared route'
                   }
                   description="Only ready pickups and previously booked stops appear in the final review."
                   onPress={review}

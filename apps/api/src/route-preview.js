@@ -1,4 +1,5 @@
 import { validateCoordinates } from './geo.js';
+import { vehicleMatch } from './pooling.js';
 import { previewRequestMatches } from './matching.js';
 
 /** A single Farmer's fixed-endpoint, read-only road preview; no other Farmer locations are exposed. */
@@ -16,12 +17,13 @@ export function routeReadiness(db, request, { vehicleId = null, now = Date.now()
     a.vehicleId === selected.vehicleId && a.date === pickupDate);
   if (selected && !validateCoordinates(declaration?.startCoordinates).valid)
     reasons.push('missing_driver_start_coordinates');
+  const origin=selected&&vehicleMatch(db,request,db.vehicles.find(v=>v.id===selected.vehicleId),now).origin;
   return {
     ready: reasons.length === 0,
     reasons,
     vehicleId: selected?.vehicleId ?? null,
     vehicleType: selected?.vehicleType ?? null,
-    points: reasons.length ? null : [declaration.startCoordinates, request.pickupCoordinates, request.marketCoordinates],
+    points: reasons.length ? null : [origin, request.pickupCoordinates, request.marketCoordinates],
   };
 }
 

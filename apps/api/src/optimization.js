@@ -239,3 +239,36 @@ export function improveFixedEndpointTwoOpt(problem, initialOrder, compatible = (
     note: 'Read-only local improvement, not a globally optimal or accepted trip.',
   };
 }
+
+// Exhaustively verify a fixed set of up to six stops. The endpoints never
+// move. Distances are directed and the elapsed time includes service and waits.
+export function bestSmallOrder(problem, compatible = () => true, incumbent = null) {
+  const n = validateRoutingProblem(problem) - 2;
+  if (n > 6) return incumbent;
+  const used = new Set(),
+    order = [];
+  let best = incumbent;
+  function walk() {
+    if (order.length === n) {
+      const trial = evaluateValidated(problem, order, compatible);
+      if (
+        trial.feasible &&
+        (!best ||
+          trial.distanceMeters < best.distanceMeters ||
+          (trial.distanceMeters === best.distanceMeters && trial.durationSeconds < best.durationSeconds))
+      )
+        best = trial;
+      return;
+    }
+    for (let i = 1; i <= n; i++) {
+      if (used.has(i)) continue;
+      order.push(i);
+      used.add(i);
+      walk();
+      used.delete(i);
+      order.pop();
+    }
+  }
+  walk();
+  return best;
+}

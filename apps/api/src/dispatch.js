@@ -1,15 +1,16 @@
 import { missingPins } from './geo.js';
-import {approvedVehicle,proximity} from './discovery.js';
+import { approvedVehicle, proximity } from './discovery.js';
 import { farePreview, vehiclePrice } from './fare-preview.js';
 import { verified } from './verification.js';
-import { currentBids, visibleBids } from './proposals.js';
+import { allocate } from './ride.js';
+import { bidKey, currentBids, visibleBids } from './proposals.js';
 import { activeDirect } from './direct.js';
 import { randomUUID } from 'node:crypto';
 import { offerPublic, offerReadiness, shiftKey } from './offers.js';
 import { optimizePickups, priority } from './optimized-preview.js';
-import { localDate, sameDestination, routeStop, grams, capacity } from './pooling.js';
+import { departureTime, localDate, sameDestination, routeStop, grams, capacity } from './pooling.js';
 import { compatibleHandlingLoad, compatibleHandlingPair } from './product-compatibility.js';
-import { openPickup, pickupWindowEnd } from './requests.js';
+import { nepalPickupAt, openPickup, pickupWindowEnd } from './requests.js';
 import { evaluatePickupRoute } from './optimization.js';
 
 function listing(request) {
@@ -46,11 +47,11 @@ export function board(db, admin, now, driverId, origin) {
       .map((o) => offerView(db, o, now))
       .filter((o) => o.status === 'proposed');
     const vehicles = (db.vehicles ?? []).filter((v) => v.driverId === driverId);
-    const driver=db.users.find(u=>u.id===driverId);
-    const readyForAlerts=vehicles.some(v=>approvedVehicle(db,driver,v));
-    const visible=db.strictVerification&&!readyForAlerts?[]:rows;
+    const driver = db.users.find((u) => u.id === driverId);
+    const readyForAlerts = vehicles.some((v) => approvedVehicle(db, driver, v));
+    const visible = db.strictVerification && !readyForAlerts ? [] : rows;
     const requests = visible.sort(priority).map((r) => ({
-      ...proximity(db,driver,vehicles,r,origin),
+      ...proximity(db, driver, vehicles, r, origin),
       ...listing(r),
       farmerVerified: verified(db.users.find((u) => u.id === r.farmerId)),
       matches: vehicles.map((vehicle) => {
@@ -60,9 +61,12 @@ export function board(db, admin, now, driverId, origin) {
           (r.openMatching || r.allowProposals) && r.publishPickup && !declined
             ? offerReadiness(db, r, vehicle.id, now, { provisional: true })
             : null;
-        const sent = proposal && !proposal.error && currentBids(db, r).some(
-          b=>b.driverId===driverId && b.vehicleId===vehicle.id && b.shift===shiftKey(proposal.declaration)
-        );
+        const sent =
+          proposal &&
+          !proposal.error &&
+          currentBids(db, r).some(
+            (b) => b.driverId === driverId && b.vehicleId === vehicle.id && b.shift === bidKey(proposal),
+          );
         const info = {
           vehicleId: vehicle.id,
           plate: vehicle.registrationPlate,
@@ -77,12 +81,25 @@ export function board(db, admin, now, driverId, origin) {
             extendingTripId: info.canPropose ? proposal.trip?.id : undefined,
             reason: proposal?.error ?? error,
           };
-        return { ...info, remainingKg: ready.remaining / 1000, extending: !!ready.trip, extendingTripId: ready.trip?.id, invited: !!offer };
+        return {
+          ...info,
+          remainingKg: ready.remaining / 1000,
+          extending: !!ready.trip,
+          extendingTripId: ready.trip?.id,
+          invited: !!offer,
+        };
       }),
     }));
     return {
       requests,
       readyForAlerts,
+      vehicles: vehicles.map(({ id, registrationPlate, vehicleType, bodyType, maximumWeightKg }) => ({
+        id,
+        registrationPlate,
+        vehicleType,
+        bodyType,
+        maximumWeightKg,
+      })),
       vehicleCount: vehicles.length,
       invitationCount: inbox.length,
       latestRequest: inbox.at(-1) ?? null,
@@ -176,7 +193,7 @@ export function offerView(db, offer, now) {
   };
 }
 
-export function tripsFor(db, driverId) {
+export function tripsFor(db, driverId, now = Date.now()) {
   const names = new Map(db.users.map((u) => [u.id, u.name]));
   const requests = new Map((db.requests ?? []).map((r) => [r.id, r]));
   return (db.trips ?? [])
@@ -188,6 +205,7 @@ export function tripsFor(db, driverId) {
     )
     .map((t) => {
       const { id, vehicleId, pickupDate, marketName, status, distanceMeters, durationSeconds } = t;
+      const shift = db.availability?.find((a) => a.vehicleId === vehicleId && a.date === pickupDate);
       const stops = (db.tripAssignments ?? [])
         .filter((a) => a.tripId === id)
         .sort((a, b) => a.sequence - b.sequence)
@@ -198,12 +216,14 @@ export function tripsFor(db, driverId) {
             sequence: a.sequence,
             status: a.status,
             weightKg: a.weightKg,
+            suggestedAt: status === 'accepted' && !t.needsReplan ? a.estimatedAt : undefined,
             estimatedAt: status === 'accepted' ? undefined : a.estimatedAt,
             arrivedAt: a.arrivedAt,
             actualKg: a.actualKg,
             share: a.share,
-            loadCost:a.loadCost, distanceCost:a.distanceCost,
-            plannedShare:a.plannedShare,
+            loadCost: a.loadCost,
+            distanceCost: a.distanceCost,
+            plannedShare: a.plannedShare,
             pickedUpAt: a.pickedUpAt,
             farmerName: status === 'completed' ? undefined : names.get(request?.farmerId),
             productName: request?.productName ?? 'Missing request',
@@ -213,15 +233,32 @@ export function tripsFor(db, driverId) {
             point: status === 'completed' ? null : request?.pickupCoordinates,
           };
         });
+      const gate = shift && departureTime(stops, Date.parse(nepalPickupAt(pickupDate, shift.startTime)));
       return {
         id,
         vehicleId,
         pickupDate,
+        departAt: Number.isFinite(gate) ? new Date(gate).toISOString() : undefined,
         marketName,
         status,
         distanceMeters,
         durationSeconds,
-        startName: t.startName,
+        shiftStart: shift?.startTime,
+        shiftEnd: shift?.endTime,
+        departure:
+          status !== 'accepted'
+            ? undefined
+            : !shift
+              ? 'missing'
+              : now >= Date.parse(nepalPickupAt(pickupDate, shift.endTime)) ||
+                  stops.some((s) => Date.parse(s.pickupAt) + 3600000 <= now)
+                ? 'expired'
+                : now < gate
+                  ? 'later'
+                  : db.trips.some((x) => x.driverId === driverId && x.status === 'in_transit')
+                    ? 'busy'
+                    : 'ready',
+        startName: t.startName ?? shift?.startAddress,
         revision: t.revision ?? 1,
         startPoint:
           status === 'completed'
@@ -230,15 +267,22 @@ export function tripsFor(db, driverId) {
               db.availability?.find((a) => a.vehicleId === vehicleId && a.date === pickupDate)
                 ?.startCoordinates),
         estimatedDelivery: status === 'accepted' ? undefined : t.estimatedDelivery,
+        suggestedDelivery: status === 'accepted' && !t.needsReplan ? t.estimatedDelivery : undefined,
         needsReplan: t.needsReplan,
-        farmerCount:new Set((db.tripAssignments??[]).filter(a=>a.tripId===id).map(a=>requests.get(a.requestId)?.farmerId)).size,
-        plannedFare:t.plannedFare,plannedLoadMinutes:t.plannedLoadMinutes,
+        replannedAt: t.replannedAt,
+        farmerCount: new Set(
+          (db.tripAssignments ?? [])
+            .filter((a) => a.tripId === id)
+            .map((a) => requests.get(a.requestId)?.farmerId),
+        ).size,
+        plannedFare: t.plannedFare,
+        plannedLoadMinutes: t.plannedLoadMinutes,
         startedAt: t.startedAt,
         capacityKg: t.capacityKg ?? db.vehicles?.find((v) => v.id === vehicleId)?.maximumWeightKg,
         drivingSeconds: t.drivingSeconds,
         loadedKg: t.loadedKg,
-        perKg:t.perKg,
-        fullLoad:t.fullLoad,
+        perKg: t.perKg,
+        fullLoad: t.fullLoad,
         cost: t.cost,
         historyEdited: t.historyEdited,
         loadMinutes: t.loadMinutes,
@@ -272,15 +316,16 @@ function candidate(db, request, vehicle, now, approved = false) {
   if (direct) return direct;
   if (offer?.status === 'declined') return { error: 'You declined this invitation.', declined: true };
   const missing = missingPins(request);
-  if (missing.length)
-    return { error: 'The farmer needs to pin the ' + missing.join(' and ') + '.' };
+  if (missing.length) return { error: 'The farmer needs to pin the ' + missing.join(' and ') + '.' };
   if (offer?.direct && offer.status === 'proposed')
     return { error: offerReadiness(db, request, vehicle.id, now).error ?? 'Review this request in Inbox.' };
   if (
     (request.openMatching !== true && !(approved && request.allowProposals)) ||
     request.publishPickup !== true
   )
-    return { error: request.allowProposals ? 'Farmer approval required.' : 'Waiting for a farmer invitation.' };
+    return {
+      error: request.allowProposals ? 'Farmer approval required.' : 'Waiting for a farmer invitation.',
+    };
   const ready = offerReadiness(db, request, vehicle.id, now);
   return ready.error ? ready : { request, ready };
 }
@@ -297,6 +342,9 @@ function snapshot(ready) {
     ready.vehicle.bodyType,
     ready.trip?.id,
     ready.trip?.revision,
+    ready.anchor?.point,
+    ready.anchor?.expires,
+    ready.onboard?.map((r) => [r.id, r.revision, r.quantityKg]),
     ready.committed.map((r) => [r.id, r.revision]),
   ]);
 }
@@ -319,41 +367,62 @@ export function createPlanner(matrixProvider) {
       first = liveInvitation(db, target, now);
       if (!first) return conflict;
     }
-    const { vehicle, declaration, start, end, trip, committed, date, destination } = first.ready;
+    const {
+      vehicle,
+      declaration,
+      start,
+      end,
+      trip,
+      committed,
+      date,
+      destination,
+      live,
+      origin,
+      onboard = [],
+      loadedGrams = 0,
+      serviceSeconds,
+      anchor,
+    } = first.ready;
     const seed = first.request;
     const market = destination ?? seed;
-    const others = single || boardSelection?.proposal
-      ? []
-      : (db.requests ?? [])
-          .filter(
-            (r) =>
-              r.id !== seed.id && (!boardSelection?.include || boardSelection.include.has(r.id)) &&
-              openPickup(r, now) &&
-              localDate(r.pickupAt) === date &&
-              sameDestination(r, market) &&
-              compatibleHandlingPair(r, seed),
-          )
-          .map((r) => candidate(db, r, vehicle, now))
-          .filter((item) => !item.error)
-          .sort((a, b) => priority(a.request, b.request));
+    const others =
+      single || boardSelection?.proposal
+        ? []
+        : (db.requests ?? [])
+            .filter(
+              (r) =>
+                r.id !== seed.id &&
+                (!boardSelection?.include || boardSelection.include.has(r.id)) &&
+                openPickup(r, now) &&
+                localDate(r.pickupAt) === date &&
+                sameDestination(r, market) &&
+                compatibleHandlingPair(r, seed),
+            )
+            .map((r) => candidate(db, r, vehicle, now))
+            .filter((item) => !item.error)
+            .sort((a, b) => priority(a.request, b.request));
     const group = [
       ...committed.map((request) => ({ request, booked: true })),
       first,
       ...others
         .filter((item) => grams(item.request.quantityKg) + grams(seed.quantityKg) <= first.ready.remaining)
-        .slice(0, 22 - committed.length),
+        .slice(0, 22 - committed.length - onboard.length),
     ];
     // The current apps send revisions for every selected stop. Do not silently
     // shrink a chosen combination or add another public post to a single review.
     const exact = boardSelection?.exact;
-    if (exact && (group.length !== committed.length + exact.length ||
-      exact.some(ref => !group.some(i => !i.booked && i.request.id === ref.id &&
-        (i.request.revision ?? 1) === ref.revision)))) return conflict;
-    const points = [
-      declaration.startCoordinates,
-      ...group.map((i) => i.request.pickupCoordinates),
-      market.marketCoordinates,
-    ];
+    if (
+      exact &&
+      (group.length !== committed.length + exact.length ||
+        exact.some(
+          (ref) =>
+            !group.some(
+              (i) => !i.booked && i.request.id === ref.id && (i.request.revision ?? 1) === ref.revision,
+            ),
+        ))
+    )
+      return conflict;
+    const points = [origin, ...group.map((i) => i.request.pickupCoordinates), market.marketCoordinates];
     let route;
     try {
       const matrix = await matrixProvider(points);
@@ -364,6 +433,7 @@ export function createPlanner(matrixProvider) {
         end,
         matrix,
         committed.length,
+        { ...first.ready, exact: !!exact },
       );
     } catch {
       return { status: 503, error: 'Road routing is unavailable. Try again later.' };
@@ -378,11 +448,18 @@ export function createPlanner(matrixProvider) {
     const { improved, ownRoute, separateMeters, problem } = route;
     const selected = improved.order.map((i) => group[i - 1]);
     if (exact && selected.length !== group.length)
-      return {status:409,error:'These stops no longer fit together. Refresh routes or review one pickup.'};
-    if(!exact && boardSelection?.include && selected.length<2)
-      return {status:409,error:'No shared route fits these loads and time windows. Review a different pickup.'};
+      return {
+        status: 409,
+        error: 'These stops no longer fit together. Refresh routes or review one pickup.',
+      };
+    if (!exact && boardSelection?.include && selected.length < 2)
+      return {
+        status: 409,
+        error: 'No shared route fits these loads and time windows. Review a different pickup.',
+      };
     const expires = Math.min(
       now + 300000,
+      anchor?.expires ?? Infinity,
       end,
       ...selected.map((i) =>
         Math.min(pickupWindowEnd(i.request), i.offer ? Date.parse(i.offer.expiresAt) : Infinity),
@@ -391,38 +468,47 @@ export function createPlanner(matrixProvider) {
     for (const [id, p] of plans) if (p.expires <= now) plans.delete(id);
     if (plans.size >= 100) plans.delete(plans.keys().next().value);
     const planId = randomUUID();
-    const quote = farePreview(vehicle, group.map(i=>i.request), improved.order);
+    const quote = farePreview(
+      vehicle,
+      group.map((i) => i.request),
+      improved.order,
+    );
     const plan = {
       planId,
-      farmerCount: new Set(selected.map(i=>i.request.farmerId)).size,
-      plannedLoadMinutes: 5,
-      fare: {total:quote.total,...vehiclePrice(vehicle)},
+      live: !!live,
+      loadedKg: loadedGrams / 1000,
+      loadedCount: onboard.length,
+      farmerCount: new Set([...onboard, ...selected.map((i) => i.request)].map((r) => r.farmerId)).size,
+      plannedLoadMinutes: serviceSeconds / 60,
+      fare: { total: Math.round(quote.total * 100 + loadedGrams) / 100, ...vehiclePrice(vehicle) },
       expiresAt: new Date(expires).toISOString(),
       marketName: market.marketName,
-      startName: declaration.startAddress,
+      startName: live ? 'Current position' : declaration.startAddress,
       pickupDate: date,
       vehicleId: vehicle.id,
       plate: vehicle.registrationPlate,
       existingCount: committed.length,
       distanceMeters: improved.distanceMeters,
       durationSeconds: improved.durationSeconds,
-      weightKg: improved.weightKg,
+      weightKg: (grams(improved.weightKg) + loadedGrams) / 1000,
       capacityKg: vehicle.maximumWeightKg,
       drivingSeconds: improved.drivingSeconds,
-      remainingKg: (capacity(vehicle) - grams(improved.weightKg)) / 1000,
-      estimatedDelivery: new Date(start + 1000 * improved.durationSeconds).toISOString(),
+      remainingKg: (capacity(vehicle) - loadedGrams - grams(improved.weightKg)) / 1000,
+      estimatedDelivery: new Date(route.departure + 1000 * improved.durationSeconds).toISOString(),
       separateMeters,
       mergedMeters: ownRoute.distanceMeters,
       savedMeters: Math.max(0, separateMeters - improved.distanceMeters),
-      twoOptMeters: Math.max(0, ownRoute.distanceMeters - improved.distanceMeters),
+      twoOptMeters: route.twoOptMeters,
+      exactFallback: route.exactFallback,
+      checkedAll: group.length <= 6 && group.length === selected.length,
       excludedCount: others.length + committed.length + 1 - selected.length,
       marketLegMeters: problem.distancesMeters[improved.order.at(-1)].at(-1),
       stops: selected.map((item, i) => ({
         ...listing(item.request),
         booked: !!item.booked,
         quote: quote?.shares[i],
-        legMeters: problem.distancesMeters[improved.order[i-1] ?? 0][improved.order[i]],
-        estimatedAt: new Date(start + 1000 * improved.arrivalSeconds[i]).toISOString(),
+        legMeters: problem.distancesMeters[improved.order[i - 1] ?? 0][improved.order[i]],
+        estimatedAt: new Date(route.departure + 1000 * improved.arrivalSeconds[i]).toISOString(),
       })),
     };
     plans.set(planId, {
@@ -462,11 +548,25 @@ export function createPlanner(matrixProvider) {
         return conflict;
       selected.push(item);
     }
-    const { start, end, trip: existing, committed, destination } = selected.find((i) => !i.booked).ready;
+    const {
+      start: earliest,
+      end,
+      trip: existing,
+      committed,
+      destination,
+      live,
+      onboard = [],
+    } = selected.find((i) => !i.booked).ready;
+    const start = departureTime(
+      selected.map((i) => i.request),
+      earliest,
+      live,
+    );
+    if (!(start < end)) return conflict;
     const market = destination ?? db.requests.find((r) => r.id === problem.pickups[0].id);
     if (
       committed.length !== plan.existingCount ||
-      !compatibleHandlingLoad(selected.map((i) => i.request)) ||
+      !compatibleHandlingLoad([...onboard, ...selected.map((i) => i.request)]) ||
       selected.some(
         (i) =>
           !sameDestination(i.request, market) ||
@@ -480,7 +580,10 @@ export function createPlanner(matrixProvider) {
     // Unselected stops never participate in the final evaluation.
     const pickups = [...problem.pickups];
     selected.forEach(({ request }, i) => {
-      pickups[order[i] - 1] = {...routeStop(request, start), serviceSeconds:problem.pickups[order[i]-1].serviceSeconds};
+      pickups[order[i] - 1] = {
+        ...routeStop(request, start),
+        serviceSeconds: problem.pickups[order[i] - 1].serviceSeconds,
+      };
     });
     const result = evaluatePickupRoute({ ...problem, pickups, maxRouteSeconds: (end - start) / 1000 }, order);
     if (!result.feasible) return conflict;
@@ -501,38 +604,57 @@ export function createPlanner(matrixProvider) {
       capacityKg: vehicle.maximumWeightKg,
       revision: (trip.revision ?? 0) + 1,
       updatedAt: stamp,
-      startPoint: selected.find((i) => !i.booked).ready.declaration.startCoordinates,
       marketPoint: market.marketCoordinates,
       distanceMeters: result.distanceMeters,
       durationSeconds: result.durationSeconds,
       estimatedDelivery: new Date(start + 1000 * result.durationSeconds).toISOString(),
-      weightKg: result.weightKg,
+      weightKg: plan.weightKg,
       remainingKg: plan.remainingKg,
-      stopCount: selected.length,
-      plannedFare: plan.fare,
+      stopCount: onboard.length + selected.length,
       ...vehiclePrice(vehicle),
-      plannedLoadMinutes:plan.plannedLoadMinutes,
-      drivingSeconds:result.drivingSeconds,
+      drivingSeconds: result.drivingSeconds,
       savedMeters: plan.savedMeters,
       twoOptMeters: plan.twoOptMeters,
     });
     if (!existing) (db.trips ??= []).push(trip);
-    // No collection is in progress. Rewrite just this trip's pending stop order.
-    db.tripAssignments = (db.tripAssignments ?? []).filter((a) => a.tripId !== trip.id);
+    if (!live) {
+      trip.startPoint = selected.find((i) => !i.booked).ready.origin;
+      trip.plannedFare = plan.fare;
+      trip.plannedLoadMinutes = plan.plannedLoadMinutes;
+    } else {
+      // Active metrics describe the remaining legs at the last replan.
+      trip.replannedAt = stamp;
+      trip.marketSeconds = problem.durationsSeconds[order.at(-1)].at(-1);
+    }
+    // A loaded stop and its actual weight can never be rewritten by a plan.
+    db.tripAssignments = (db.tripAssignments ?? []).filter(
+      (a) => a.tripId !== trip.id || a.status === 'picked_up',
+    );
     selected.forEach(({ request, offer, booked }, index) => {
       db.tripAssignments.push({
         tripId: trip.id,
         requestId: request.id,
-        sequence: index + 1,
+        sequence: onboard.length + index + 1,
         estimatedAt: new Date(start + 1000 * result.arrivalSeconds[index]).toISOString(),
         weightKg: request.quantityKg,
-        plannedShare:plan.stops[index].quote,
+        ...(live
+          ? {
+              legSeconds: problem.durationsSeconds[order[index - 1] ?? 0][order[index]],
+              outMeters:
+                problem.distancesMeters[order[index]][order[index + 1] ?? problem.pickups.length + 1],
+            }
+          : { plannedShare: plan.stops[index].quote }),
         status: 'pending_pickup',
       });
       if (booked) return;
       Object.assign(request, { status: 'assigned', revision: (request.revision ?? 1) + 1, updatedAt: stamp });
       if (offer) Object.assign(offer, { status: 'accepted', tripId: trip.id, updatedAt: stamp });
     });
+    if (live)
+      allocate(
+        trip,
+        db.tripAssignments.filter((a) => a.tripId === trip.id),
+      );
     plans.delete(id);
     return { status: 200, trip: { id: trip.id, status: trip.status } };
   }

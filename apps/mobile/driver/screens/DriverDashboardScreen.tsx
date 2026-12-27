@@ -4,10 +4,10 @@ import { HelpPress as Pressable } from '../../src/components/Help';
 import { RouteChoices, useRoutes } from './RouteChoices';
 import { CalendarDays, Route, Truck, type LucideIcon } from 'lucide-react-native';
 import { requestBoard, reviewPickup, proposePickup, ownTrip } from '../api';
-import type { Listing } from '../../src/auth/client';
+import type { Listing, Vehicle } from '../../src/auth/client';
 import { WeightPrice } from '../../src/components/Fare';
 import { DateField } from '../../src/components/Schedule';
-import { nepal } from '../../src/domain/forms';
+import { nepal, words } from '../../src/domain/forms';
 import * as Location from 'expo-location';
 import type { Coordinates } from '../../src/auth/client';
 import { pickupsFor, refreshMs } from '../discovery';
@@ -47,7 +47,7 @@ export function PickupScreen({ id }: { id: string }) {
           {item.missingPins?.length ? (
             <Note message={'Waiting for the farmer to pin the ' + item.missingPins.join(' and ') + '.'} />
           ) : item.allowProposals ? (
-            <Text style={s.body}>Approved pickups can join your trip before departure.</Text>
+            <Text style={s.body}>Each farmer confirms their own offer.</Text>
           ) : null}
           <MatchActions item={item} reload={feed.refresh} />
           {!item.matches?.length ? (
@@ -183,8 +183,19 @@ export function PoolScreen({ id }: { id: string }) {
           </Text>
         </View>
       ) : null}
-      {trip && trip.status !== 'accepted' ? (
-        <Note message="This trip is closed to new loads." />
+      {trip?.status === 'in_transit' && trip.searchUntil ? (
+        <Note
+          message={
+            'Parked search ends at ' +
+            nepal(trip.searchUntil).slice(11, 16) +
+            ' NPT. Stay parked while adding stops.'
+          }
+        />
+      ) : null}
+      {trip?.status === 'in_transit' && !trip.searchUntil ? (
+        <Note message="Search ended. Reopen the trip to refresh your position." />
+      ) : trip && trip.status === 'completed' ? (
+        <Note message="Delivered. This trip is closed." />
       ) : candidates.length ? (
         <>
           <Tabs
@@ -192,6 +203,11 @@ export function PoolScreen({ id }: { id: string }) {
             pickups={candidates.length}
             combined={combined}
             change={switchTo}
+          />
+          <Button
+            variant="secondary"
+            label="Choose pickups"
+            onPress={() => go({ name: 'choose', tripId: id })}
           />
           {combined ? (
             <RouteChoices feed={routes} reload={reload} />
@@ -206,7 +222,11 @@ export function PoolScreen({ id }: { id: string }) {
       ) : trip ? (
         <Note message="No compatible pickups at the moment. Refresh when farmers post new requests." />
       ) : null}
-      <Button variant="secondary" label="View booked trip" onPress={() => go({ name: 'ride', id })} />
+      <Button
+        variant="secondary"
+        label={trip?.status === 'in_transit' ? 'Back to trip' : 'View booked trip'}
+        onPress={() => go({ name: 'ride', id })}
+      />
     </Page>
   );
 }
@@ -228,10 +248,10 @@ function Tabs({
         return (
           <Pressable
             key={key}
-            title={key === 'routes' ? 'Routes' : 'Pickups'}
+            title={key === 'routes' ? 'Auto' : 'Pickups'}
             description={
               key === 'routes'
-                ? 'Compare shared trips that fit the vehicle and schedule.'
+                ? 'Compare direct and shared routes for your vehicles.'
                 : 'See individual pickups, offer transport or review one load.'
             }
             accessibilityRole="tab"
@@ -247,7 +267,7 @@ function Tabs({
             }}
           >
             <Text style={[s.label, { color: active ? c.pine : c.muted }]}>
-              {key === 'routes' ? 'Routes  ' + routes : 'Pickups  ' + pickups}
+              {key === 'routes' ? 'Auto  ' + routes : 'Pickups  ' + pickups}
             </Text>
           </Pressable>
         );
@@ -281,7 +301,18 @@ export function DriverDashboardScreen() {
       sort,
     },
   );
-  const routes = useRoutes(rows);
+  const [category, setCategory] = React.useState<Vehicle['vehicleType'] | 'all'>('all');
+  const types = [...new Set((feed.data?.vehicles ?? []).map((v) => v.vehicleType))];
+  const activeType = category !== 'all' && types.includes(category) ? category : undefined;
+  const autoRows = activeType
+    ? rows.map((row) => ({
+        ...row,
+        matches: row.matches?.filter((m) =>
+          feed.data?.vehicles?.some((v) => v.id === m.vehicleId && v.vehicleType === activeType),
+        ),
+      }))
+    : rows;
+  const routes = useRoutes(autoRows, undefined, activeType);
   const combined = view === 'routes' || (!view && (routes.routes.length > 0 || routes.pending.length > 0));
   const reload = () => {
     void feed.refresh();
@@ -409,10 +440,22 @@ export function DriverDashboardScreen() {
               value={filter}
               onChange={setFilter}
             />
+            {types.length > 1 ? (
+              <Choices
+                label="Vehicle for Auto"
+                choices={['all' as const, ...types]}
+                value={category}
+                onChange={(v) => {
+                  setCategory(v);
+                  switchTo('routes');
+                }}
+              />
+            ) : null}
             <DateField label="Pickup date" optional value={date} onChange={setDate} />
             <Link
               label="Clear filters"
               onPress={() => {
+                setCategory('all');
                 setFilter('all_loads');
                 setRange('any');
                 setDate('');
@@ -422,10 +465,12 @@ export function DriverDashboardScreen() {
             />
           </>
         ) : null}
-        {!expanded && (query || range !== 'any' || date || filter !== 'all_loads' || sort !== 'nearest') ? (
+        {!expanded &&
+        (activeType || query || range !== 'any' || date || filter !== 'all_loads' || sort !== 'nearest') ? (
           <Text style={s.tiny}>
             {[
               query,
+              activeType ? 'Auto · ' + words(activeType) : '',
               sort,
               range !== 'any' ? range + ' km' : '',
               date,
@@ -441,6 +486,12 @@ export function DriverDashboardScreen() {
         pickups={rows.length}
         combined={combined}
         change={switchTo}
+      />
+      <Button
+        variant="secondary"
+        label="Choose pickups"
+        description="Select a vehicle and one or more farmer posts. Check the route before booking."
+        onPress={() => go({ name: 'choose' })}
       />
       {combined ? (
         <RouteChoices feed={routes} reload={reload} />

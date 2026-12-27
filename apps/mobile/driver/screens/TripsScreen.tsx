@@ -1,44 +1,74 @@
 import React, { useState } from 'react';
-import { View, Text } from 'react-native';
+import { Text, View, Linking, StyleSheet } from 'react-native';
 import * as Location from 'expo-location';
-import { Navigation, CircleCheck } from 'lucide-react-native';
-import { Badge, Button, confirmAction, Field, Pair, Note, Page, s, c } from '../../src/components/ui';
-import {FareSummary, FareShareDetails} from '../../src/components/Fare';
+import { Navigation, CircleCheck, Flag, Play, Plus, Truck } from 'lucide-react-native';
+import { Badge, Button, confirmAction, Field, Link, Note, Page, s, c } from '../../src/components/ui';
+import { npr } from '../../src/components/Fare';
 import { TripMap } from './TripMap';
-import { MapLink } from '../../src/components/PlaceField';
-import { driverTrips, confirmStop, ownTrip, startRide, arriveAt, type Trip } from '../api';
-import { dateAhead, km, when } from '../../src/domain/forms';
+import {
+  driverTrips,
+  confirmStop,
+  ownTrip,
+  startRide,
+  arriveAt,
+  findMore,
+  updateSchedule,
+  previewRide,
+  type PracticeTrip,
+  type Trip,
+} from '../api';
+import { km, when } from '../../src/domain/forms';
 import { useFeed, useNav, useTask } from '../../src/navigation';
+
+type Stop = Trip['stops'][number];
+const time = (stamp: string) => when(stamp).slice(-5);
+const minutes = (seconds: number) => Math.ceil(seconds / 60) + ' min';
+const count = (n: number) => n + (n === 1 ? ' pickup' : ' pickups');
+const weight = (t: Trip) => t.weightKg + ' / ' + t.capacityKg + ' kg';
+const total = (t: Trip) => t.cost ?? t.plannedFare?.total;
+const shortDate = (t: Trip) => (t.departAt ? when(t.departAt) + ' NPT' : t.pickupDate);
+function position() {
+  return Location.requestForegroundPermissionsAsync().then(async (permission) => {
+    if (!permission.granted) throw new Error('Enable location access or choose the saved place.');
+    const { coords } = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+    return { latitude: coords.latitude, longitude: coords.longitude };
+  });
+}
 
 export function TripsScreen() {
   const { token, go } = useNav(),
     feed = useFeed(() => driverTrips(token));
   return (
     <Page title="My trips" feed={feed}>
-      {!feed.data?.trips.length ? <Text style={s.body}>No trips yet.</Text> : null}
+      {!feed.data?.trips.length ? <Text style={s.body}>Accepted pickups will appear here.</Text> : null}
       {feed.data?.trips.map((t) => (
         <View style={s.card} key={t.id}>
           <View style={s.between}>
             <Text style={[s.h, s.grow]}>{t.marketName}</Text>
             <Badge status={t.status} />
           </View>
-          <Text style={s.body}>
-            {t.pickupDate} · {t.stops.length} stops · {t.weightKg} kg
-          </Text>
           <Text style={s.label}>
+            {t.status === 'accepted' ? shortDate(t) : t.pickupDate} · {count(t.stops.length)}
+          </Text>
+          <Text style={s.body}>
             {t.stops
-              .map((a) => a.pickupName)
+              .map((a) => a.pickupName?.split(',')[0])
               .filter(Boolean)
               .join(' → ')}
           </Text>
+          <View style={s.line} />
+          <View style={s.between}>
+            <Text style={[s.label, s.grow]}>{weight(t)}</Text>
+            {total(t) != null ? <Text style={[s.label, { color: c.green }]}>{npr(total(t)!)}</Text> : null}
+          </View>
           <Button
-            variant={t.status === 'in_transit' ? 'primary' : 'secondary'}
+            variant={t.status === 'in_transit' || t.departure === 'ready' ? 'primary' : 'secondary'}
             label={
               t.status === 'in_transit'
-                ? 'Ride now'
+                ? 'Open trip'
                 : t.status === 'completed'
                   ? 'View receipt'
-                  : t.pickupDate === dateAhead(0)
+                  : t.departure === 'ready'
                     ? 'Review & start'
                     : 'View booking'
             }
@@ -50,172 +80,452 @@ export function TripsScreen() {
   );
 }
 
-function Departure({ trip: t, started }: { trip: Trip; started: (share: boolean) => void }) {
+function Summary({ t }: { t: Trip }) {
+  const active = t.status === 'in_transit',
+    complete = t.status === 'completed';
+  const fare = total(t);
+  return (
+    <View style={styles.summary}>
+      <View style={s.between}>
+        <Text style={[s.h, s.grow, { color: c.white, fontSize: 22 }]}>{t.marketName}</Text>
+        <Text style={[s.label, { color: c.lime }]}>{count(t.stops.length)}</Text>
+      </View>
+      <View style={[s.line, { borderColor: '#396658' }]} />
+      <View style={s.between}>
+        <View style={s.grow}>
+          <Text style={styles.dim}>{complete ? 'Delivered' : active ? 'Loaded' : 'Booked'}</Text>
+          <Text style={styles.bright}>
+            {active ? (t.loadedKg ?? 0) + ' kg' : complete ? t.weightKg + ' kg' : weight(t)}
+          </Text>
+        </View>
+        <View style={{ flex: 1, alignItems: 'flex-end' }}>
+          <Text style={styles.dim}>{complete ? 'Total fare' : 'Est. fare'}</Text>
+          <Text style={styles.bright}>{fare != null ? npr(fare) : 'Updating'}</Text>
+        </View>
+      </View>
+      {!complete ? (
+        <View style={styles.track}>
+          <View
+            style={{
+              height: 5,
+              backgroundColor: c.lime,
+              width: ((100 * (t.weightKg ?? 0)) / (t.capacityKg || 1) + '%') as `${number}%`,
+            }}
+          />
+        </View>
+      ) : null}
+      <View style={s.wrap}>
+        {!complete ? <Text style={styles.dim}>{t.remainingKg} kg free</Text> : null}
+        {!t.needsReplan ? (
+          <Text style={styles.dim}>
+            {t.replannedAt ? 'Last plan · ' : ''}
+            {km(t.distanceMeters)} · {minutes(t.durationSeconds)}
+          </Text>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+function Departure({
+  t,
+  started,
+  practice,
+  reload,
+}: {
+  t: Trip;
+  reload: () => void;
+  started: (share: boolean) => void;
+  practice: (p: PracticeTrip) => void;
+}) {
   const { token } = useNav(),
     task = useTask();
-  const [minutes, setMinutes] = useState(String(t.plannedLoadMinutes??5));
-  const today = dateAhead(0);
+  const [mins, setMinutes] = useState(String(t.plannedLoadMinutes ?? 5));
+  const [options, setOptions] = useState(false);
+  const [notice, setNotice] = useState('');
+  const ready = t.departure === 'ready';
+  const allowPreview = ready || t.departure === 'later';
+  function duration() {
+    if (!/^\d{1,3}$/.test(mins.trim()) || Number(mins) > 120) throw new Error('Enter 0 to 120 minutes.');
+    return Number(mins);
+  }
   function begin(gps: boolean) {
     confirmAction(
-      'Start this ride?',
+      'Start trip?',
       (gps
-        ? 'Use current GPS and share it with booked farmers and admin while Ride now is open.'
-        : 'Leave from ' + t.startName + '. Live sharing stays off.') +
-        ' The route closes to new bookings and farmers get arrival times.',
-      'Start ride',
+        ? 'Use your GPS and share your position while this screen is open.'
+        : 'Leave from ' + (t.startName ?? 'the saved pin') + ' with sharing off.') +
+        ' Farmers will receive arrival times.',
+      'Start trip',
       () =>
         task.run(
           async () => {
-            if (!minutes.trim()) throw new Error('Enter loading time.');
-            let point;
-            if (gps) {
-              if (!(await Location.requestForegroundPermissionsAsync()).granted)
-                throw new Error('Allow GPS or start from the saved pin.');
-              const { latitude, longitude } = (
-                await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High })
-              ).coords;
-              point = { latitude, longitude };
-            }
-            return startRide(token, t.id, {
-              revision: t.revision,
-              loadMinutes: Number(minutes),
-              point,
-            });
+            const loadMinutes = duration();
+            const point = gps ? await position() : undefined;
+            return startRide(token, t.id, { revision: t.revision, loadMinutes, point });
           },
           () => started(gps),
         ),
     );
   }
+  const problem =
+    t.departure === 'expired'
+      ? 'Pickup window closed. Ask the farmer to reschedule.'
+      : t.departure === 'missing'
+        ? 'No shift saved for this day.'
+        : t.departure === 'busy'
+          ? 'Finish the active trip first.'
+          : undefined;
   return (
     <View style={s.card}>
-      <Text style={s.h}>Departure</Text>
-      <Pair label="Saved start" value={t.startName ?? 'Shift pin'} />
-      <Pair label="Rate" value={'NPR '+(t.perKg??10)+'/kg'}/>
-      <Field
-        label="Loading minutes per stop"
-        onChangeText={setMinutes}
-        value={minutes}
-        keyboardType="number-pad"
-      />
-      <Note error message={task.error} />
-      {today === t.pickupDate ? (
-        <>
-          <Button
-            icon={Navigation}
-            label="Start ride with GPS"
-            busy={task.busy}
-            onPress={() => begin(true)}
+      <View style={s.between}>
+        <View style={s.grow}>
+          <Text style={s.tiny}>{ready ? 'Ready to leave' : 'Scheduled start'}</Text>
+          <Text style={s.h}>{shortDate(t)}</Text>
+        </View>
+        <Truck color={c.green} size={25} />
+      </View>
+      <Text style={s.label}>From {t.startName ?? 'saved pin'}</Text>
+      {t.departure === 'later' ? (
+        <Text style={s.tiny}>Start unlocks at the first pickup time during your shift.</Text>
+      ) : null}
+      <Note error message={problem ?? task.error} />
+      {notice ? <Note message={notice} /> : null}
+      {options && allowPreview ? (
+        <View style={s.group}>
+          <Field
+            label="Loading time per pickup (min)"
+            placeholder="e.g. 5"
+            keyboardType="number-pad"
+            value={mins}
+            onChangeText={setMinutes}
+            maxLength={3}
           />
+          <Text style={s.tiny}>
+            Shift {t.shiftStart} – {t.shiftEnd} NPT
+          </Text>
           <Button
+            label="Update schedule"
             variant="secondary"
-            label="Start ride from saved pin"
-            disabled={task.busy}
-            onPress={() => begin(false)}
+            busy={task.busy}
+            onPress={() =>
+              confirmAction(
+                'Update pickup times?',
+                'Recalculate from the saved start. Farmers will be notified if their pickup time or stop number changes.',
+                'Update',
+                () =>
+                  task.run(
+                    async () => updateSchedule(token, t.id, t.revision, duration()),
+                    ({ updated }) => {
+                      setOptions(false);
+                      setNotice(
+                        updated
+                          ? 'Schedule saved · ' + updated + ' pickup times updated.'
+                          : 'Schedule saved · Same pickup times.',
+                      );
+                      reload();
+                    },
+                  ),
+              )
+            }
           />
-        </>
-      ) : (
-        <Note
-          message={
-            today < t.pickupDate
-              ? 'Start on ' + t.pickupDate + ' during your shift.'
-              : 'Booking expired. The farmer can reschedule.'
-          }
+        </View>
+      ) : null}
+      <Button
+        icon={Play}
+        label="Start trip"
+        disabled={!ready}
+        busy={task.busy}
+        onPress={() => begin(true)}
+        description="Start from your GPS position and notify farmers after confirmation."
+      />
+      {ready ? (
+        <Button
+          variant="secondary"
+          label="Start from saved pin"
+          disabled={task.busy}
+          onPress={() => begin(false)}
         />
-      )}
+      ) : null}
+      {allowPreview ? (
+        <View style={s.wrap}>
+          <Link label={options ? 'Hide settings' : 'Loading time'} onPress={() => setOptions(!options)} />
+          <Text style={s.tiny}>·</Text>
+          <Link
+            label="Practice trip"
+            disabled={task.busy}
+            onPress={() =>
+              task.run(
+                async () => previewRide(token, t.id, t.revision, duration()),
+                (r) => practice(r.preview),
+              )
+            }
+          />
+        </View>
+      ) : null}
     </View>
   );
 }
-function NextStop({
-  trip: t,
-  stop,
-  reload,
-}: {
-  trip: Trip;
-  stop?: Trip['stops'][number];
-  reload: () => void;
-}) {
+
+function AddPickups({ t }: { t: Trip }) {
+  const { token, go } = useNav(),
+    task = useTask();
+  const [open, setOpen] = useState(false);
+  const live = t.status === 'in_transit';
+  if (t.status === 'completed' || !t.remainingKg || t.departure === 'expired' || t.stops.length >= 23)
+    return null;
+  const last = t.stops.filter((a) => a.status === 'picked_up').at(-1);
+  const lastName = last?.pickupName ?? t.startName ?? 'the start';
+  const pool = () => go({ name: 'pool', id: t.id });
+  function search(gps: boolean) {
+    void task.run(async () => findMore(token, t.id, t.revision, gps ? await position() : undefined), pool);
+  }
+  if (!live) return <Button variant="secondary" label="Add pickups" icon={Plus} onPress={pool} />;
+  if (t.stops.some((a) => a.status === 'pending_pickup' && a.arrivedAt)) return null;
+  return (
+    <View style={s.group}>
+      <Button
+        variant="secondary"
+        label={open ? 'Close search' : 'Add pickups'}
+        icon={Plus}
+        onPress={() => setOpen(!open)}
+      />
+      {open ? (
+        <View style={s.card}>
+          <Text style={s.h}>Where are you parked?</Text>
+          <Text style={s.body}>
+            Stay here while booking. This position is used for route checks for 5 minutes.
+          </Text>
+          <Note error message={task.error} />
+          <Button label="Use current GPS" busy={task.busy} onPress={() => search(true)} />
+          <Button
+            label={'I’m at ' + lastName}
+            variant="secondary"
+            disabled={task.busy}
+            onPress={() => search(false)}
+          />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+function NextStop({ t, stop, reload }: { t: Trip; stop?: Stop; reload: () => void }) {
   const { token } = useNav(),
     task = useTask();
   const [kg, setKg] = useState(String(stop?.weightKg ?? ''));
   const point = stop ? stop.point : t.marketPoint;
   const name = stop ? (stop.pickupName ?? 'Pickup') : t.marketName;
-  const label = !stop ? 'Confirm delivery' : stop.arrivedAt ? 'Load produce' : 'Arrived';
+  const label = !stop ? 'Confirm delivery' : stop.arrivedAt ? 'Confirm load' : 'I’ve arrived';
+  const arrival = stop ? stop.estimatedAt : t.estimatedDelivery;
+  function act() {
+    if (stop?.arrivedAt && (!kg.trim() || !(Number(kg) > 0) || !Number.isFinite(Number(kg)))) {
+      task.setError('Enter the weight loaded in kg.');
+      return;
+    }
+    confirmAction(label + '?', stop?.arrivedAt ? kg + ' kg · ' + stop.productName : name, label, () => {
+      if (stop && !stop.arrivedAt) void task.run(() => arriveAt(token, t.id, stop.requestId), reload);
+      else
+        void task.run(() => confirmStop(token, t.id, stop?.requestId, stop ? Number(kg) : undefined), reload);
+    });
+  }
   return (
     <View style={[s.card, { borderColor: c.green }]}>
-      <Text style={s.kicker}>
-        {stop ? 'Next pickup · ' + stop.sequence + ' of ' + t.stops.length : 'Market delivery'}
-      </Text>
+      <View style={s.between}>
+        <Text style={[s.label, s.grow, { color: c.green }]}>
+          {stop
+            ? (stop.arrivedAt ? 'Loading' : 'Next pickup') + ' · ' + stop.sequence + '/' + t.stops.length
+            : 'Market delivery'}
+        </Text>
+        {arrival && !stop?.arrivedAt ? <Text style={s.label}>ETA {time(arrival)}</Text> : null}
+      </View>
       <Text style={s.h}>{name}</Text>
       {stop ? (
-        <Text style={s.label}>
+        <Text style={s.body}>
           {stop.farmerName} · {stop.productName} · {stop.weightKg} kg
         </Text>
       ) : null}
-      {stop?.estimatedAt && !stop.arrivedAt ? (
-        <Text style={s.body}>Expected {when(stop.estimatedAt)} NPT</Text>
+      {point && !stop?.arrivedAt ? (
+        <Button
+          variant="secondary"
+          label="Navigate"
+          icon={Navigation}
+          description="Open driving directions to the exact pin for this stop."
+          onPress={() =>
+            void Linking.openURL(
+              'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=' +
+                point.latitude +
+                ',' +
+                point.longitude,
+            ).catch(() => task.setError('Could not open directions.'))
+          }
+        />
       ) : null}
-      {point ? <MapLink point={point} label="Open directions" /> : null}
       {stop?.arrivedAt ? (
-        <Field label="Actual weight (kg)" value={kg} onChangeText={setKg} keyboardType="decimal-pad" />
+        <Field
+          label="Loaded weight (kg)"
+          placeholder={'e.g. ' + stop.weightKg}
+          keyboardType="decimal-pad"
+          value={kg}
+          onChangeText={setKg}
+        />
       ) : null}
       <Note error message={task.error} />
-      <Button
-        icon={CircleCheck}
-        label={label}
-        busy={task.busy}
-        onPress={() =>
-          confirmAction(label + '?', stop?.arrivedAt ? kg + ' kg · ' + stop.productName : name, label, () => {
-            if (stop && !stop.arrivedAt) void task.run(() => arriveAt(token, t.id, stop.requestId), reload);
-            else
-              void task.run(
-                () => confirmStop(token, t.id, stop?.requestId, stop ? Number(kg) : undefined),
-                reload,
-              );
-          })
-        }
-      />
+      <Button icon={CircleCheck} busy={task.busy} label={label} onPress={act} />
     </View>
   );
 }
+
+function Itinerary({ t }: { t: Trip }) {
+  const booked = t.status === 'accepted';
+  const [details, setDetails] = useState(false);
+  return (
+    <View style={s.group}>
+      <Text style={s.h}>{booked ? 'Pickup schedule' : 'Stops'}</Text>
+      {t.stops.map((a) => {
+        const whenAt = a.pickedUpAt ?? a.arrivedAt ?? a.estimatedAt ?? a.suggestedAt ?? a.pickupAt;
+        const label = a.pickedUpAt
+          ? 'Loaded'
+          : a.arrivedAt
+            ? 'Arrived'
+            : a.estimatedAt
+              ? 'ETA'
+              : a.suggestedAt
+                ? 'Suggested'
+                : 'Ready';
+        const price = a.share ?? a.plannedShare?.share;
+        return (
+          <View style={styles.stop} key={a.requestId}>
+            <View style={s.row}>
+              <View style={[styles.number, { backgroundColor: a.pickedUpAt ? c.mint : c.pine }]}>
+                {a.pickedUpAt ? (
+                  <CircleCheck size={18} color={c.green} />
+                ) : (
+                  <Text style={styles.bright}>{a.sequence}</Text>
+                )}
+              </View>
+              <View style={s.grow}>
+                <Text style={s.label}>{a.pickupName}</Text>
+                {a.farmerName ? <Text style={s.tiny}>{a.farmerName}</Text> : null}
+              </View>
+            </View>
+            <View style={s.line} />
+            <View style={s.between}>
+              <Text style={[s.label, s.grow]}>
+                {a.productName} · {a.actualKg ?? a.weightKg} kg
+              </Text>
+              {price != null ? <Text style={[s.label, { color: c.green }]}>{npr(price)}</Text> : null}
+            </View>
+            <View style={s.wrap}>
+              {whenAt ? (
+                <Text style={s.tiny}>
+                  {label} {when(whenAt)}
+                </Text>
+              ) : null}
+              {a.handling ? <Text style={s.tiny}>· {a.handling}</Text> : null}
+            </View>
+          </View>
+        );
+      })}
+      <View style={[styles.stop, { backgroundColor: c.mint }]}>
+        <View style={s.row}>
+          <Flag color={c.green} size={20} />
+          <Text style={[s.label, s.grow]}>{t.marketName}</Text>
+        </View>
+        {t.estimatedDelivery || t.suggestedDelivery ? (
+          <Text style={s.tiny}>
+            {booked ? 'Planned delivery' : t.status === 'completed' ? 'Planned delivery' : 'Delivery ETA'} ·{' '}
+            {when((t.estimatedDelivery ?? t.suggestedDelivery)!)} NPT
+          </Text>
+        ) : null}
+      </View>
+      <Link label={details ? 'Hide trip details' : 'Trip details'} onPress={() => setDetails(!details)} />
+      {details ? (
+        <View style={s.card}>
+          <Text style={s.label}>
+            {t.farmerCount ?? t.stops.length} {(t.farmerCount ?? t.stops.length) === 1 ? 'farmer' : 'farmers'}{' '}
+            · {t.capacityKg} kg capacity
+          </Text>
+          {t.perKg != null ? <Text style={s.body}>{npr(t.perKg)}/kg collected</Text> : null}
+          <Text style={s.body}>{t.loadMinutes ?? t.plannedLoadMinutes ?? 5} min loading per pickup</Text>
+          {!t.needsReplan ? (
+            <>
+              <Text style={s.body}>Driving · {minutes(t.drivingSeconds ?? 0)}</Text>
+              {t.stops.length > 1 ? <Text style={s.body}>Saved · {km(t.savedMeters ?? 0)}</Text> : null}
+              {t.twoOptMeters != null ? (
+                <Text style={s.body}>2-opt reduction · {km(t.twoOptMeters)}</Text>
+              ) : null}
+            </>
+          ) : null}
+          {t.replannedAt ? (
+            <Text style={s.tiny}>Road estimates cover the route remaining at {when(t.replannedAt)}.</Text>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+function Practice({ preview, exit }: { preview: PracticeTrip; exit: () => void }) {
+  const [step, setStep] = useState(0);
+  const index = Math.floor(step / 2),
+    stop = preview.stops[index],
+    complete = step > 2 * preview.stops.length;
+  const view: Trip = { ...preview, status: 'accepted' };
+  return (
+    <Page key={step} title="Practice trip" subtitle="Practice only. Bookings and alerts stay unchanged.">
+      <View style={s.card}>
+        <Text style={[s.label, { color: c.rust }]}>
+          {complete
+            ? 'Practice complete'
+            : stop
+              ? 'Pickup ' + stop.sequence + ' of ' + preview.stops.length
+              : 'Delivery'}
+        </Text>
+        <Text style={s.h}>{stop?.pickupName ?? preview.marketName}</Text>
+        {stop ? (
+          <Text style={s.body}>
+            {stop.productName} · {stop.weightKg} kg · {time(stop.estimatedAt!)} NPT
+          </Text>
+        ) : null}
+        {!complete ? (
+          <Button
+            label={!stop ? 'Practice delivery' : step % 2 ? 'Practice loading' : 'Practice arrival'}
+            onPress={() => setStep(step + 1)}
+          />
+        ) : null}
+        <Button label="Back to booking" variant="secondary" onPress={exit} />
+      </View>
+      <TripMap trip={view} practiceLine={preview.line} practiceDone={index} />
+    </Page>
+  );
+}
+
 export function RideScreen({ id }: { id: string }) {
-  const { token,go } = useNav(),
+  const { token } = useNav(),
     feed = useFeed(() => ownTrip(token, id));
-  const t = feed.data?.trip,
-    next = t?.stops.find((a) => a.status === 'pending_pickup');
+  const t = feed.data?.trip;
   const [share, setShare] = useState(false);
+  const [practice, setPractice] = useState<PracticeTrip>();
   const active = t?.status === 'in_transit',
     booked = t?.status === 'accepted';
+  const next = t?.stops.find((a) => a.status === 'pending_pickup');
+  if (practice && booked && practice.revision === t?.revision)
+    return <Practice preview={practice} exit={() => setPractice(undefined)} />;
   return (
-    <Page title={active ? 'Ride now' : booked ? 'Booked trip' : 'Trip details'} feed={feed}>
+    <Page
+      key={t?.status}
+      title={active ? 'On the road' : booked ? 'Booked trip' : 'Trip details'}
+      feed={feed}
+    >
       {t ? (
-        <>
-          <View style={s.hero}>
-            <Text style={[s.kicker, { color: c.lime }]}>
-              {t.pickupDate} · {t.farmerCount??t.stops.length} {(t.farmerCount??t.stops.length)===1?'farmer':'farmers'} · {t.stops.length} stops
-            </Text>
-            <Text style={[s.title, { color: c.white }]}>{t.marketName}</Text>
-            <Text style={[s.label, { color: c.mint }]}>
-              {t.weightKg} / {t.capacityKg} kg ·{' '}
-              {booked ? t.remainingKg + ' kg available' : (t.loadedKg ?? 0) + ' kg collected'}
-            </Text>
-            {t.needsReplan ? (
-              <Text style={[s.body, { color: c.white }]}>Route updates at departure</Text>
-            ) : (
-              <Text style={[s.body, { color: c.white }]}>
-                {booked ? 'Planned · ' : ''}
-                {km(t.distanceMeters)} · {Math.ceil(t.durationSeconds / 60)} min
-              </Text>
-            )}
-            {t.estimatedDelivery ? (
-              <Text style={[s.label, { color: c.lime }]}>Market ETA · {when(t.estimatedDelivery)} NPT</Text>
-            ) : null}
-          </View>
-          {booked&&!!t.remainingKg&&t.pickupDate>=dateAhead(0)?<Button label="Find more pickups" onPress={()=>go({name:'pool',id:t.id})}/>:null}
-          {booked&&t.plannedFare?<FareSummary fare={t.plannedFare}/>:null}
-          {booked&&!t.needsReplan? <TripMap key={'planned-'+id} trip={t}/>:null}
+        <View style={s.section}>
+          <Summary t={t} />
           {booked ? (
             <Departure
-              trip={t}
+              t={t}
+              reload={feed.refresh}
+              practice={setPractice}
               started={(gps) => {
                 setShare(gps);
                 void feed.refresh();
@@ -223,53 +533,25 @@ export function RideScreen({ id }: { id: string }) {
             />
           ) : null}
           {active ? (
-            <>
-              <NextStop key={next?.requestId ?? 'market'} trip={t} stop={next} reload={feed.refresh} />
-              <TripMap key={'active-'+id} trip={t} autoShare={share} />
-            </>
+            <NextStop t={t} key={next?.requestId ?? 'market'} stop={next} reload={feed.refresh} />
           ) : null}
-          {t.historyEdited ? <Note message="Totals reflect remaining pickups. Distance covers the original route." /> : null}
-          {t.cost != null ? (
-            <View style={s.card}>
-              <Text style={s.kicker}>{next ? 'Estimated fare' : 'Trip total'}</Text>
-              <Text style={s.title}>NPR {t.cost.toFixed(2)}</Text>
-              {t.perKg!=null?<Pair label="Rate" value={'NPR '+t.perKg+'/kg'}/>:<Text style={s.tiny}>Earlier fare agreement</Text>}
-              <Pair label="Driving" value={Math.ceil((t.drivingSeconds ?? 0) / 60) + ' min'} />
-              <Pair label="Planning speed cap" value={t.speedKmh + ' km/h'} />
-              <Pair label="Loading" value={t.loadMinutes + ' min per stop'} />
-              {t.stops.length > 1 ? (
-                <>
-                  <Pair label="Distance saved" value={km(t.savedMeters ?? 0)} />
-                  <Pair label="From 2-opt" value={km(t.twoOptMeters ?? 0)} />
-                </>
-              ) : null}
-            </View>
+          {t.needsReplan ? <Note message="Stop times will update when the route is checked." /> : null}
+          <AddPickups t={t} />
+          {booked || active ? <TripMap key={t.status} trip={t} autoShare={active && share} /> : null}
+          {t.historyEdited ? (
+            <Note message="Fare reflects the remaining records. Distance covers the original route." />
           ) : null}
-          <View style={s.card}>
-            <Text style={s.h}>{booked ? 'Planned order' : 'Pickup order'}</Text>
-            {t.stops.map((a) => (
-              <View style={s.group} key={a.requestId}>
-                <View style={s.line} />
-                <Text style={s.label}>
-                  {a.sequence}. {a.pickupName} · {a.productName}
-                </Text>
-                <Text style={s.body}>
-                  {a.actualKg ?? a.weightKg} kg · {a.handling}
-                  {a.share != null ? ' · NPR ' + a.share.toFixed(2) : ''}
-                </Text>
-                {booked&&a.plannedShare?<FareShareDetails fare={a.plannedShare} label='Estimated farmer fare' compact/>:null}
-                <Badge status={a.arrivedAt && a.status === 'pending_pickup' ? 'arrived' : a.status} />
-                {a.pickedUpAt || a.estimatedAt || a.pickupAt ? (
-                  <Text style={s.tiny}>
-                    {a.pickedUpAt ? 'Loaded ' : a.estimatedAt ? 'ETA ' : 'Ready '}
-                    {when((a.pickedUpAt ?? a.estimatedAt ?? a.pickupAt)!)} NPT
-                  </Text>
-                ) : null}
-              </View>
-            ))}
-          </View>
-        </>
+          <Itinerary t={t} />
+        </View>
       ) : null}
     </Page>
   );
 }
+const styles = StyleSheet.create({
+  summary: { padding: 17, gap: 11, borderRadius: 19, backgroundColor: c.pine },
+  dim: { ...s.tiny, color: '#D7EBE6' },
+  bright: { ...s.label, color: c.white, fontSize: 16 },
+  track: { height: 5, borderRadius: 8, backgroundColor: '#396658', overflow: 'hidden' },
+  stop: { ...s.card, gap: 10, padding: 14 },
+  number: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+});

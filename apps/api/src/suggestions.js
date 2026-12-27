@@ -7,7 +7,7 @@ import { farePreview } from './fare-preview.js';
 
 // Work on board matches so an invitation, a declined pickup and an offer never
 // acquire different permissions merely because they appear in a suggested route.
-function eligibleGroups(db, driverId, listings, now) {
+function eligibleGroups(db, driverId, listings, now, allowSolo) {
   const vehicles = new Map((db.vehicles ?? []).filter((v) => v.driverId === driverId).map((v) => [v.id, v]));
   const byId = new Map((db.requests ?? []).map((r) => [r.id, r]));
   const groups = [];
@@ -38,10 +38,11 @@ function eligibleGroups(db, driverId, listings, now) {
   // Adjacent batches overlap by one candidate to allow a cross-batch match.
   const batches = [];
   for (const g of groups) {
-    const size = 23 - g.committed.length;
+    const size = 23 - g.committed.length - (g.onboard?.length ?? 0);
     for (let i = 0; i < g.items.length; i += Math.max(1, size - (g.committed.length ? 0 : 1))) {
       const items = g.items.slice(i, i + size);
       if (
+        allowSolo ||
         g.committed.length ||
         items.some((a, j) =>
           items
@@ -75,25 +76,26 @@ function project(matrix, indices) {
   return { distancesMeters: slice(matrix.distancesMeters), durationsSeconds: slice(matrix.durationsSeconds) };
 }
 
-function alternatives(g, matrix, items) {
+function alternatives(g, matrix, items, allowSolo, exact) {
   const { vehicle, market, declaration, committed, date, start, end } = g;
   const locked = committed.map((r) => ({ r, action: 'booked' }));
   const offset = locked.length;
   const prefix = Array.from({ length: offset + 1 }, (_, i) => i);
   const results = new Map();
-  for (const selection of selections(items.length, offset)) {
+  const choices = exact ? [items.map((_, i) => i)] : selections(items.length, offset);
+  for (const selection of choices) {
     const pool = [...locked, ...selection.map((i) => items[i])];
     const requests = pool.map((x) => x.r);
-    if (requests.length < 2) continue;
+    if (!allowSolo && requests.length < 2) continue;
     if (
-      items.length + offset <= 6 &&
+      (exact || items.length + offset <= 6) &&
       (selection.reduce((s, i) => s + grams(items[i].r.quantityKg), 0) > g.remaining ||
         !compatibleHandlingLoad(requests))
     )
       continue;
     const indices = [...prefix, ...selection.map((i) => i + offset + 1), items.length + offset + 1];
     const roads = project(matrix, indices);
-    const route = optimizePickups(requests, vehicle, start, end, roads, offset);
+    const route = optimizePickups(requests, vehicle, start, end, roads, offset, { ...g, exact });
     if (!route) continue;
     const { improved, separateMeters } = route;
     const stops = improved.order.map((i, j) => {
@@ -106,11 +108,13 @@ function alternatives(g, matrix, items) {
         category: r.category,
         quantityKg: r.quantityKg,
         pickupName: r.publishPickup ? r.pickupAddress : null,
+        suggestedAt: new Date(route.departure + improved.arrivalSeconds[j] * 1000).toISOString(),
         legMeters: roads.distancesMeters[improved.order[j - 1] ?? 0][i],
       };
     });
     const farmers = new Set(improved.order.map((i) => requests[i - 1].farmerId)).size;
-    if (stops.length < 2 || improved.distanceMeters >= separateMeters) continue;
+    if (exact && stops.length !== pool.length) continue;
+    if (stops.length === 1 ? !allowSolo : improved.distanceMeters >= separateMeters && !exact) continue;
     const key = stops
       .map((s) => s.id)
       .sort()
@@ -119,19 +123,26 @@ function alternatives(g, matrix, items) {
     results.set(key, {
       vehicleId: vehicle.id,
       plate: vehicle.registrationPlate,
+      vehicleType: vehicle.vehicleType,
+      bodyType: vehicle.bodyType,
+      checkedAll: requests.length <= 6 && requests.length === stops.length,
+      loadMinutes: g.serviceSeconds / 60,
       tripId: g.trip?.id,
       pickupDate: date,
-      startName: declaration.startAddress,
+      startName: g.live ? 'Current position' : declaration.startAddress,
+      loadedCount: g.onboard?.length ?? 0,
+      live: !!g.live,
       marketName: market.marketName,
       handling: g.handling,
       farmerCount: farmers,
-      weightKg: improved.weightKg,
+      weightKg: (grams(improved.weightKg) + (g.loadedGrams ?? 0)) / 1000,
       capacityKg: vehicle.maximumWeightKg,
       distanceMeters: improved.distanceMeters,
       durationSeconds: improved.durationSeconds,
-      savedMeters: separateMeters - improved.distanceMeters,
+      savedMeters: Math.max(0, separateMeters - improved.distanceMeters),
       marketLegMeters: roads.distancesMeters[improved.order.at(-1)].at(-1),
-      total: farePreview(vehicle, requests, improved.order).total,
+      total:
+        Math.round(farePreview(vehicle, requests, improved.order).total * 100 + (g.loadedGrams ?? 0)) / 100,
       // Preserve the selected savings seed for a reproducible review.
       seed: requests[offset].id,
       stops,
@@ -142,7 +153,7 @@ function alternatives(g, matrix, items) {
 
 // A weight check is useful before every stop is pinned, but never invent a
 // road leg, an arrival time or a confirmed stop for an incomplete request.
-function pendingLoads(db, driverId, listings) {
+function pendingLoads(db, driverId, listings, now) {
   const options = new Map();
   const byId = new Map((db.requests ?? []).map((r) => [r.id, r]));
   const vehicles = (db.vehicles ?? []).filter((v) => v.driverId === driverId);
@@ -153,8 +164,8 @@ function pendingLoads(db, driverId, listings) {
       const vehicle = vehicles.find((v) => v.id === m.vehicleId);
       if (!vehicle) continue;
       const date = localDate(row.pickupAt);
-      const load = loadFor(db, vehicle, date);
-      if (load.error) continue;
+      const load = loadFor(db, vehicle, date, now);
+      if (load.error || load.live) continue;
       const candidates = [row];
       let weight = grams(row.quantityKg);
       let market = load.destination ?? (row.missingPins.includes('market') ? null : byId.get(row.id));
@@ -208,12 +219,32 @@ function pendingLoads(db, driverId, listings) {
 
 // Suggestions have no plan IDs, never reserve payload and never evict an active
 // review. Only the explicit review/accept flow can write an assignment.
-export async function suggestPools(db, driverId, listings, now, matrixProvider, page = 0) {
-  const groups = eligibleGroups(db, driverId, listings, now);
+export async function suggestPools(db, driverId, listings, now, matrixProvider, page = 0, options = {}) {
+  const exact = !!options.selected;
+  const allowSolo = exact || options.includeSolo === true;
+  if (exact) {
+    const ids = new Map(options.selected.map((ref) => [ref.id, ref.revision]));
+    listings = listings
+      .filter((row) => row.revision === ids.get(row.id))
+      .map((row) => ({
+        ...row,
+        matches: row.matches.filter((m) => m.vehicleId === options.vehicleId),
+      }));
+  }
+  if (!exact && options.vehicleType) {
+    const ids = new Set(
+      (db.vehicles ?? [])
+        .filter((v) => v.driverId === driverId && v.vehicleType === options.vehicleType)
+        .map((v) => v.id),
+    );
+    listings = listings.map((row) => ({ ...row, matches: row.matches.filter((m) => ids.has(m.vehicleId)) }));
+  }
+  let groups = eligibleGroups(db, driverId, listings, now, allowSolo);
+  if (exact) groups = groups.filter((g) => g.items.length === options.selected.length);
   const pages = Math.max(1, Math.ceil(groups.length / 4));
   const current = Math.min(page, pages - 1);
   const result = {
-    pendingLoads: pendingLoads(db, driverId, listings),
+    pendingLoads: exact ? [] : pendingLoads(db, driverId, listings, now),
     routes: [],
     unavailable: 0,
     limited: false,
@@ -225,19 +256,18 @@ export async function suggestPools(db, driverId, listings, now, matrixProvider, 
       const { items } = g;
       if (items.length + g.committed.length > 6) result.limited = true;
       const points = [
-        g.declaration.startCoordinates,
+        g.origin,
         ...g.committed.map((r) => r.pickupCoordinates),
         ...items.map((i) => i.r.pickupCoordinates),
         g.market.marketCoordinates,
       ];
-      let matrix;
       try {
-        matrix = await matrixProvider(points);
+        const matrix = await matrixProvider(points);
+        return alternatives(g, matrix, items, allowSolo, exact);
       } catch {
         result.unavailable++;
         return [];
       }
-      return alternatives(g, matrix, items);
     }),
   );
   result.routes = batches
@@ -250,5 +280,16 @@ export async function suggestPools(db, driverId, listings, now, matrixProvider, 
         b.weightKg - a.weightKg ||
         a.seed.localeCompare(b.seed),
     );
+  if (!exact && allowSolo) {
+    // Keep a direct route for a post only if there is no shared match for it
+    // on this vehicle. Individual review remains available in Pickups.
+    const covered = new Set();
+    for (const route of result.routes)
+      if (route.stops.length > 1) for (const s of route.stops) covered.add(route.vehicleId + s.id);
+    for (const p of result.pendingLoads) for (const item of p.items) covered.add(p.vehicleId + item.id);
+    result.routes = result.routes.filter(
+      (r) => r.stops.length > 1 || !covered.has(r.vehicleId + r.stops[0].id),
+    );
+  }
   return result;
 }

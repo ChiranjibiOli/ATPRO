@@ -170,7 +170,7 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
       <DateField label="Pickup date" value={date} onChange={setDate} error={errors.pickupDate} />
       <View style={s.row}>
         <View style={s.grow}>
-          <TimeField label="Ready from" value={time} onChange={setTime} />
+          <TimeField label="Pickup time" value={time} onChange={setTime} />
         </View>
         <View style={s.grow}>
           <TimeField
@@ -182,8 +182,10 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
           />
         </View>
       </View>
+      <Text style={s.tiny}>Choose today or a future date. After booking, your driver’s route gives you a suggested time within the pickup hour.</Text>
       <Field
         label="Max. hours in transit"
+        placeholder="e.g. 6"
         value={hours}
         onChangeText={setHours}
         keyboardType="number-pad"

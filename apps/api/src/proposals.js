@@ -5,6 +5,9 @@ import { missingPins, validateCoordinates } from './geo.js';
 import { openPickup } from './requests.js';
 import { offerReadiness, shiftKey } from './offers.js';
 
+// A pending offer from before departure never silently authorizes a live detour.
+export const bidKey = (ready) =>
+  shiftKey(ready.declaration) + (ready.live ? '@' + ready.trip.id + '@' + ready.anchor.expires : '');
 export function proposalTarget(db, driverId, requestId, vehicleId, now) {
   const r = db.requests?.find((r) => r.id === requestId);
   const v = db.vehicles?.find((v) => v.id === vehicleId && v.driverId === driverId);
@@ -19,7 +22,7 @@ export function proposalTarget(db, driverId, requestId, vehicleId, now) {
   if (invitation?.status === 'declined' || db.tripAssignments?.some((a) => a.requestId === r.id)) return;
   const ready = offerReadiness(db, r, vehicleId, now, { provisional: true });
   if (ready.error) return;
-  return { r, v, pendingPins: !!ready.pendingPins, shift: shiftKey(ready.declaration) };
+  return { r, v, pendingPins: !!ready.pendingPins, shift: bidKey(ready) };
 }
 export const currentBids = (db, r) =>
   (db.proposals ?? []).filter(

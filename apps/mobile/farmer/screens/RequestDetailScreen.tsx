@@ -114,7 +114,12 @@ export function RequestDetailScreen({ id }: { id: string }) {
                   <Button label="Reschedule pickup" onPress={() => go({ name: 'form', existing: r })} />
                 </>
               ) : progress.rideStatus === 'accepted' ? (
-                <Text style={s.body}>Waiting for departure. Your ETA appears when the driver starts.</Text>
+                <View style={{backgroundColor:c.mint,padding:14,gap:6,borderRadius:12}}>
+                  <Text style={s.label}>Suggested pickup</Text>
+                  <Text style={[s.h,{color:c.pine}]}>{progress.suggestedAt ? when(progress.suggestedAt)+' NPT' : 'Awaiting route update'}</Text>
+                  {progress.suggestedDelivery?<Text style={s.tiny}>{r.marketName} · {when(progress.suggestedDelivery)} NPT</Text>:null}
+                  <Text style={s.tiny}>Live arrival times begin at departure.</Text>
+                </View>
               ) : null}
               {progress.arrivedAt ? <Pair label="Driver arrived" value={when(progress.arrivedAt)} /> : null}
               {progress.actualKg != null ? (

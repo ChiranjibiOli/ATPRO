@@ -156,11 +156,16 @@ export function PlanScreen({ plan: p }: { plan: Plan }) {
           ) : null}
         </View>
         <View style={s.line} />
-        <Waypoint name={p.startName} detail="Scheduled start" />
+        <Waypoint name={p.startName} detail={p.live ? 'Parked here' : 'Scheduled start'} />
+        {p.live && p.loadedKg ? (
+          <Text style={s.tiny}>
+            {p.loadedKg} kg already loaded · {p.loadedCount} collected
+          </Text>
+        ) : null}
         {p.stops.map((stop, i) => (
           <Waypoint
             key={stop.id}
-            number={i + 1}
+            number={(p.loadedCount ?? 0) + i + 1}
             name={stop.pickupName ?? 'Private pickup'}
             time={stop.estimatedAt}
             detail={
@@ -189,23 +194,30 @@ export function PlanScreen({ plan: p }: { plan: Plan }) {
         </Text>
       ) : null}
       <Text style={s.tiny}>
-        Confirm by {nepalTime(p.expiresAt)} NPT. Farmers receive arrival times when you start.
+        Confirm by {nepalTime(p.expiresAt)} NPT.{' '}
+        {p.live
+          ? 'Farmers will receive updated times.'
+          : 'Farmers get suggested times now and live estimates at departure.'}
       </Text>
       <Note error message={task.error} />
       {task.error ? <Link label="Back to latest pickups" onPress={back} /> : null}
       <Button
-        label={p.existingCount ? 'Update trip' : 'Accept route'}
+        label={p.live ? 'Add to active trip' : p.existingCount ? 'Update trip' : 'Accept route'}
         busy={task.busy}
         onPress={() =>
           confirmAction(
-            p.existingCount ? 'Update your booked trip?' : 'Book the entire route?',
+            p.live
+              ? 'Update the remaining stops?'
+              : p.existingCount
+                ? 'Update your booked trip?'
+                : 'Book the entire route?',
             p.stops.length +
               (p.stops.length === 1 ? ' pickup to ' : ' pickups to ') +
               p.marketName +
               ' · ' +
               p.weightKg +
               ' kg',
-            p.existingCount ? 'Update' : 'Accept',
+            p.existingCount || p.live ? 'Update' : 'Accept',
             () =>
               task.run(
                 () => acceptRoute(token, p.planId),
@@ -220,8 +232,15 @@ export function PlanScreen({ plan: p }: { plan: Plan }) {
           {p.stops.length > 1 ? (
             <>
               <Pair label="Separate drives" value={km(p.separateMeters)} />
-              <Pair label="Clarke–Wright" value={km(p.mergedMeters)} />
-              <Pair label="After 2-opt" value={km(p.distanceMeters)} />
+              {p.exactFallback ? (
+                <Text style={s.tiny}>Savings could not join every stop. All pickup orders were checked.</Text>
+              ) : (
+                <>
+                  <Pair label="Clarke–Wright" value={km(p.mergedMeters)} />
+                  <Pair label="After 2-opt" value={km(p.mergedMeters - p.twoOptMeters)} />
+                </>
+              )}
+              {p.checkedAll ? <Pair label="Shortest feasible" value={km(p.distanceMeters)} /> : null}
             </>
           ) : null}
           <Pair label="Driving" value={Math.ceil(p.drivingSeconds / 60) + ' min'} />

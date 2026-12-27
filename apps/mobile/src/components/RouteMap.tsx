@@ -1,5 +1,5 @@
 import React, { useRef, useEffect } from 'react';
-import { Text, View, Linking } from 'react-native';
+import { Text, View, Linking, Pressable } from 'react-native';
 import { WebView } from 'react-native-webview';
 import type { Coordinates, Position } from '../auth/client';
 import { mapHtml } from '../domain/map';
@@ -8,6 +8,10 @@ import { s, c } from './ui';
 
 type Props = {
   points: Coordinates[];
+  offset?: number;
+  names?: string[];
+  focus?: number;
+  onFocus?: (index: number) => void;
   start?: boolean;
   done: number;
   location?: Position | null;
@@ -16,7 +20,18 @@ type Props = {
 };
 const source = { html: mapHtml, baseUrl: 'https://atpro.invalid/' };
 const pair = (p: Coordinates) => [p.longitude, p.latitude];
-export function RouteMap({ points, start = false, done, location, line = [], picker }: Props) {
+export function RouteMap({
+  points,
+  start = false,
+  done,
+  location,
+  line = [],
+  picker,
+  offset = 0,
+  names,
+  focus = -1,
+  onFocus,
+}: Props) {
   const view = useRef<WebView<{}>>(null);
   const [expired, setExpired] = React.useState('');
   const stamp = location?.updatedAt;
@@ -36,6 +51,8 @@ export function RouteMap({ points, start = false, done, location, line = [], pic
     stops: points.map(pair),
     line,
     done,
+    offset,
+    focus,
     start,
     truck: current ? pair(current.point) : null,
   }).replace(/</g, '\\u003c');
@@ -45,7 +62,9 @@ export function RouteMap({ points, start = false, done, location, line = [], pic
   }, [script]);
   return (
     <View style={s.group}>
-      <View style={{ height: 256, overflow: 'hidden', borderRadius: 17, backgroundColor: c.mint }}>
+      <View
+        style={{ height: names ? 292 : 256, overflow: 'hidden', borderRadius: 17, backgroundColor: c.mint }}
+      >
         <WebView<{}>
           ref={view}
           originWhitelist={['https://atpro.invalid', 'about:blank']}
@@ -78,21 +97,59 @@ export function RouteMap({ points, start = false, done, location, line = [], pic
           }
         />
       </View>
+      {names && onFocus ? (
+        <View style={{ gap: 7 }}>
+          <View style={[s.wrap, { gap: 7 }]}>
+            {[
+              'All stops',
+              ...names.map((_, i) => (!i ? 'Start' : i === names.length - 1 ? 'Market' : String(i + offset))),
+            ].map((title, i) => (
+              <Pressable
+                key={i}
+                accessibilityRole="button"
+                accessibilityLabel={i ? 'Show ' + names[i - 1] : 'Show full route'}
+                accessibilityState={{ selected: focus === i - 1 }}
+                onPress={() => {
+                  onFocus(i - 1);
+                  view.current?.injectJavaScript('window.focusStop?.(' + (i - 1) + ');true;');
+                }}
+                style={{
+                  paddingHorizontal: 12,
+                  minWidth: 39,
+                  minHeight: 40,
+                  justifyContent: 'center',
+                  borderRadius: 12,
+                  borderWidth: 1,
+                  borderColor: focus === i - 1 ? c.pine : c.line,
+                  backgroundColor: focus === i - 1 ? c.pine : c.white,
+                }}
+              >
+                <Text style={[s.label, { textAlign: 'center', color: focus === i - 1 ? c.white : c.pine }]}>
+                  {title}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+          {focus >= 0 ? <Text style={s.label}>{names[focus]}</Text> : null}
+        </View>
+      ) : null}
       <View style={{ gap: 2 }}>
-        <Text style={s.tiny}>
-          {picker
-            ? 'Tap to zoom in, then tap the exact meeting point.'
-            : start
-              ? 'S Start · ' + (points.length > 3 ? '1–' + (points.length - 2) + ' Pickups' : '1 Pickup')
-              : 'P Your pickup'}
-          {picker ? null : ' · M Market'}
-        </Text>
+        {names ? null : (
+          <Text style={s.tiny}>
+            {picker
+              ? 'Tap to zoom in, then tap the exact meeting point.'
+              : start
+                ? 'S Start · ' + (points.length > 3 ? '1–' + (points.length - 2) + ' Pickups' : '1 Pickup')
+                : 'P Your pickup'}
+            {picker ? null : ' · M Market'}
+          </Text>
+        )}
         <Text
           accessibilityRole="link"
           style={s.tiny}
           onPress={() => Linking.openURL('https://www.openstreetmap.org/copyright')}
         >
-          © OpenStreetMap contributors
+          © OpenStreetMap contributors{line.length ? ' · OSRM' : ''}
         </Text>
       </View>
       {picker ? null : current ? (

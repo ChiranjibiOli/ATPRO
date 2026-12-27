@@ -61,7 +61,7 @@ export function BottomNav({ select }: { select: (target: Screen) => void }) {
             ? 'rides'
             : page.name === 'invitation'
               ? 'offers'
-              : page.name === 'pickup' || page.name === 'detail'
+              : page.name === 'pickup' || page.name === 'choose' || page.name === 'detail'
                 ? 'dashboard'
                 : page.name;
   const index = Math.max(

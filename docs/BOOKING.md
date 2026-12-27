@@ -15,7 +15,7 @@ These earlier screenshots use sample accounts and dates. The map uses OpenStreet
 3. Select tomorrow in AD or BS. The same day appears in both calendars. Choose an hour and minute in Nepal time, for example 09:00. Use the + or − button for a one-minute change. The earliest valid pickup is more than ten minutes away. The latest is 365 days ahead.
 4. Save the pickup. Choose a vehicle by driver name, type, capacity, shift and remaining space. Search appears when there are more than two options. **Request this date** lets you ask a driver who has no shift for that date. **Request driver** sends the request for a scheduled vehicle. Both require driver acceptance.
 5. Reopen **Driver → Inbox**. Review the farmer's name, produce, weight, meeting place, market and time. If prompted, tap **Set shift for this date**. The app preselects the vehicle and date. Check the hours and pin the start. Save to return to Inbox.
-6. Choose **Decline** or **Review & accept**. The invitation review keeps existing bookings and adds only this request. Tap **Accept route** to book. To combine multiple invitations first, use **Home → Routes**. When adding to a trip, tap **Update trip**. The [pooling and optimization rules](DISPATCH.md) apply to both booking methods.
+6. Choose **Decline** or **Review & accept**. The invitation review keeps existing bookings and adds only this request. Tap **Accept route** to book. To combine multiple invitations first, use **Home → Auto**. When adding to a trip, tap **Update trip**. The [pooling and optimization rules](DISPATCH.md) apply to both booking methods.
 
 | Farmer's driver list | Driver's inbox | Driver's trip |
 | --- | --- | --- |
@@ -31,11 +31,11 @@ After a decline, choose another driver or edit the pickup to reopen matching. Ed
 
 ## Follow a delivery
 
-On the Nepal pickup date, open **Driver → Trips**, select a booking and tap **Start ride with GPS** or start from the saved pin and tap **Share live location**. Allow foreground location access. Keep Ride now open. Admin can use **Live** to see an active trip. In **Farmer**, open the booked pickup. Use a second phone to test simultaneous tracking.
+The first farmer’s requested time and the shift must both have begun. For an earlier rehearsal, use **Practice trip**. On the Nepal pickup date, open **Driver → Trips**, select a booking and tap **Start trip** or start from the saved pin and tap **Share live location**. Allow foreground location access. Keep On the road open. Admin can use **Live** to see an active trip. In **Farmer**, open the booked pickup. Use a second phone to test simultaneous tracking.
 
-- Driver sees the saved start, numbered stops, road line and destination. Gray markers indicate completed stops. Pan, zoom or fit the route. The driver confirms collections in order and then delivery.
+- Driver sees the route origin, numbered remaining stops, road line and market. Tap a number to focus on that pickup, **All stops** to fit the route or **Refresh route** to fetch the latest road line. The live marker and the planned road line update separately. The driver confirms collections in order and then delivery.
 - Farmer sees their pickup, market, current stop status, estimates and a blue marker for the last shared driver position. Other farms' pins and the driver's start stay private. The location time is the last update time. Route estimates do not use live traffic.
-- The app requests a GPS fix about every six seconds. Farmer refreshes every 15 seconds while active and on foreground return. Stop sharing, leave Ride now, or background the app to stop updates. Delivery clears the point. If a phone loses its connection, the last sample expires in 90 seconds. The API keeps only the latest point in memory.
+- The app requests a GPS fix about every six seconds. Farmer refreshes every 15 seconds while active and on foreground return. Stop sharing, leave On the road, or background the app to stop updates. Delivery clears the point. If a phone loses its connection, the last sample expires in 90 seconds. The API keeps only the latest point in memory.
 - No GPS fix means no live marker. A road lookup failure leaves the ordered pins available. Tile and routing services need internet. Use public landmarks and test data on the local HTTP demo. Use HTTPS before transmitting real personal information.
 
 Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). The device requests visible map tiles. The API sends planned stop coordinates to OSRM. The GPS departure option saves the starting pin for routing. Subsequent position reports are separate.

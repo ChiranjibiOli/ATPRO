@@ -11,6 +11,7 @@ import { DriverDashboardScreen, PickupScreen, PoolScreen } from './screens/Drive
 import { DriverAvailabilityScreen } from './screens/DriverAvailabilityScreen';
 import { RegisterVehicleScreen } from './screens/RegisterVehicleScreen';
 import { DriverOffersScreen, PlanScreen } from './screens/DriverOffersScreen';
+import { ChoosePickups } from './screens/ChoosePickups';
 import { TripsScreen, RideScreen } from './screens/TripsScreen';
 
 function DriverLogin({ email }: { email?: string }) {
@@ -31,6 +32,8 @@ function workspace(page: Screen) {
   switch (page.name) {
     case 'events':
       return <EventsScreen />;
+    case 'choose':
+      return <ChoosePickups tripId={page.tripId} />;
     case 'pool':
       return <PoolScreen id={page.id} />;
     case 'ride':

@@ -1,5 +1,6 @@
 import { weightShare } from './fare-preview.js';
-import {openPickup} from './requests.js';
+import { departureTime } from './pooling.js';
+import { nepalPickupAt, openPickup } from './requests.js';
 import { randomUUID } from 'node:crypto';
 import { tokenDigest, passwordMatches, passwordHash } from './auth.js';
 import { setDevice } from './direct.js';
@@ -11,7 +12,16 @@ const expired = { status: 401, error: 'Sign in again.' };
 const stale = { status: 409, error: 'This request changed. Refresh and try again.' };
 const npt = (iso) => new Date(Date.parse(iso) + 345 * 60000).toISOString().slice(11, 16) + ' NPT';
 
-export function createOperations({ store, now, planner, matrixProvider, tracking, pushProvider, limiter }) {
+export function createOperations({
+  store,
+  now,
+  planner,
+  matrixProvider,
+  tracking,
+  pushProvider,
+  limiter,
+  routeLine,
+}) {
   async function alert(userId, title, body, data) {
     const db = await store.read();
     const tokens = new Set(
@@ -46,15 +56,34 @@ export function createOperations({ store, now, planner, matrixProvider, tracking
       if (onlyId && a.requestId !== onlyId) continue;
       const r = db.requests.find((x) => x.id === a.requestId);
       let message = r.productName + ' · ' + a.weightKg + ' kg';
-      if (event === 'Ride started')
-        message += ' · Pickup ' + npt(a.estimatedAt) + ' · Market ' + npt(trip.estimatedDelivery);
+      if (
+        (event === 'Booking confirmed' || event === 'Pickup time updated') &&
+        a.estimatedAt &&
+        !trip.needsReplan
+      ) {
+        const local = new Date(Date.parse(a.estimatedAt) + 345 * 60000).toISOString().slice(0, 10);
+        message +=
+          ' · Suggested pickup ' +
+          local +
+          ' ' +
+          npt(a.estimatedAt) +
+          ' · Stop ' +
+          a.sequence +
+          ' of ' +
+          trip.stopCount;
+      }
+      if (event === 'Ride started' || event === 'Route updated')
+        message +=
+          (a.status === 'pending_pickup' ? ' · Pickup ' + npt(a.estimatedAt) : '') +
+          ' · Market ' +
+          npt(trip.estimatedDelivery);
       if (event === 'Loaded') message = r.productName + ' · ' + a.actualKg + ' kg';
       announce(db, r.farmerId, event, message, { screen: 'detail', id: r.id });
     }
   }
-  async function commit(action, {backup=false}={}) {
+  async function commit(action, { backup = false } = {}) {
     const result = await store.transaction((db) => {
-      const previous = new Set((db.notifications??[]).map(e=>e.id));
+      const previous = new Set((db.notifications ?? []).map((e) => e.id));
       const value = action(db);
       const write = value.status >= 200 && value.status < 300;
       const messages = [];
@@ -72,13 +101,14 @@ export function createOperations({ store, now, planner, matrixProvider, tracking
   }
   async function handle(req, path, bodyJson) {
     const start = /^\/api\/driver\/trips\/([\da-f-]{36})\/start$/.exec(path);
+    const preview = /^\/api\/driver\/trips\/([\da-f-]{36})\/(preview|schedule)$/.exec(path);
     const arrival = /^\/api\/driver\/trips\/([\da-f-]{36})\/pickups\/([\da-f-]{36})\/arrive$/.exec(path);
     const propose = /^\/api\/driver\/requests\/([\da-f-]{36})\/propose$/.exec(path);
     const decision = /^\/api\/farmer\/proposals\/([\da-f-]{36})\/(accept|decline)$/.exec(path);
     const admin = path === '/api/admin/rides';
     const notices = path === '/api/auth/notifications';
     const password = path === '/api/auth/password';
-    if (!start && !arrival && !propose && !decision && !admin && !notices && !password) return;
+    if (!start && !preview && !arrival && !propose && !decision && !admin && !notices && !password) return;
     if (req.method !== (admin ? 'GET' : 'POST') && !(notices && req.method === 'GET'))
       return { status: 405, error: 'Method not allowed.' };
     const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? '')?.[1];
@@ -108,15 +138,37 @@ export function createOperations({ store, now, planner, matrixProvider, tracking
       return { status: 200, trips };
     }
     if (notices && req.method === 'GET') {
-      const own = (db.requests??[]).filter(r=>r.farmerId===id);
-      const archived=new Set(own.filter(r=>r.archivedAt).map(r=>r.id));
-      const history=user.role==='farmer'?own.filter(r=>!r.archivedAt&&['delivered','cancelled'].includes(r.status)).map(r=>{
-        const a=(db.tripAssignments??[]).find(a=>a.requestId===r.id)??r.historyReceipt;
-        return {id:r.id,status:r.status,productName:r.productName,quantityKg:a?.actualKg??r.quantityKg,
-          marketName:r.marketName,at:r.updatedAt??r.createdAt,fare:r.status==='delivered'?a?.share:undefined};
-      }).sort((a,b)=>b.at.localeCompare(a.at)):undefined;
-      const events = (db.notifications ?? []).filter((e) => e.userId === id &&
-        (e.data?.screen!=='pickup'||db.requests?.some(r=>r.id===e.data.id&&r.revision===e.data.revision&&openPickup(r,now()))) && !(e.data?.screen==='detail'&&archived.has(e.data.id))).map(({ userId, ...e }) => e);
+      const own = (db.requests ?? []).filter((r) => r.farmerId === id);
+      const archived = new Set(own.filter((r) => r.archivedAt).map((r) => r.id));
+      const history =
+        user.role === 'farmer'
+          ? own
+              .filter((r) => !r.archivedAt && ['delivered', 'cancelled'].includes(r.status))
+              .map((r) => {
+                const a = (db.tripAssignments ?? []).find((a) => a.requestId === r.id) ?? r.historyReceipt;
+                return {
+                  id: r.id,
+                  status: r.status,
+                  productName: r.productName,
+                  quantityKg: a?.actualKg ?? r.quantityKg,
+                  marketName: r.marketName,
+                  at: r.updatedAt ?? r.createdAt,
+                  fare: r.status === 'delivered' ? a?.share : undefined,
+                };
+              })
+              .sort((a, b) => b.at.localeCompare(a.at))
+          : undefined;
+      const events = (db.notifications ?? [])
+        .filter(
+          (e) =>
+            e.userId === id &&
+            (e.data?.screen !== 'pickup' ||
+              db.requests?.some(
+                (r) => r.id === e.data.id && r.revision === e.data.revision && openPickup(r, now()),
+              )) &&
+            !(e.data?.screen === 'detail' && archived.has(e.data.id)),
+        )
+        .map(({ userId, ...e }) => e);
       if (user.role === 'driver')
         for (const o of db.offers ?? [])
           if (o.driverId === id)
@@ -159,6 +211,87 @@ export function createOperations({ store, now, planner, matrixProvider, tracking
         return { status: 200, changed: true };
       });
     }
+    if (preview) {
+      // Simulate a departure on an isolated copy. Never send alerts, start
+      // location sharing, modify assignments or reserve extra space.
+      if (!limiter('schedule:' + id))
+        return { status: 429, error: 'Please wait a minute before checking another schedule.' };
+      if (input?.point != null) return { status: 400, error: 'Use the saved start for a scheduled trip.' };
+      const copy = structuredClone(db);
+      copy.strictVerification = db.strictVerification;
+      const trip = copy.trips?.find((t) => t.id === preview[1] && t.driverId === id);
+      if (!trip) return { status: 404, error: 'Trip not found.' };
+      const shift = copy.availability.find(
+        (s) => s.vehicleId === trip.vehicleId && s.date === trip.pickupDate,
+      );
+      if (!shift) return { status: 409, error: 'This trip needs a scheduled shift.' };
+      const planned = tripsFor(copy, id, now()).find((t) => t.id === trip.id);
+      if (!planned?.stops.length || trip.status !== 'accepted') return stale;
+      const at = departureTime(
+        planned.stops,
+        Math.max(now(), Date.parse(nepalPickupAt(shift.date, shift.startTime))),
+      );
+      const context = rideContext(copy, id, trip.id, input, at);
+      if (context.error) return context;
+      let matrix;
+      try {
+        matrix = await matrixProvider(context.points);
+      } catch {
+        return { status: 503, error: 'Road data unavailable. Retry the preview.' };
+      }
+      const simulated = launch(context, input, matrix, at);
+      if (simulated.error) return simulated;
+      if (preview[2] === 'schedule') {
+        // Copy just the proposed schedule, never the rehearsal's live state.
+        return save((data) => {
+          const fresh = rideContext(data, id, trip.id, input, at);
+          if (fresh.error || fresh.key !== context.key) return stale;
+          const times = new Map(ordered(copy, trip.id).map((a) => [a.requestId, a]));
+          const changed = [];
+          for (const a of fresh.assignments) {
+            const { sequence, estimatedAt } = times.get(a.requestId);
+            if (
+              fresh.trip.needsReplan ||
+              a.sequence !== sequence ||
+              a.estimatedAt?.slice(0, 16) !== estimatedAt.slice(0, 16)
+            )
+              changed.push(a.requestId);
+            Object.assign(a, { sequence, estimatedAt, plannedShare: weightShare(a.weightKg) });
+          }
+          for (const field of [
+            'startPoint',
+            'startName',
+            'marketPoint',
+            'estimatedDelivery',
+            'distanceMeters',
+            'drivingSeconds',
+            'durationSeconds',
+            'twoOptMeters',
+            'savedMeters',
+            'revision',
+            'perKg',
+            'fullLoad',
+          ])
+            fresh.trip[field] = trip[field];
+          Object.assign(fresh.trip, {
+            updatedAt: new Date(now()).toISOString(),
+            plannedLoadMinutes: input.loadMinutes,
+            plannedFare: { total: trip.cost, perKg: trip.perKg, fullLoad: trip.fullLoad },
+            needsReplan: false,
+          });
+          for (const requestId of changed) notifyTrip(data, trip.id, 'Pickup time updated', requestId);
+          return { status: 200, updated: changed.length };
+        });
+      }
+      const view = tripsFor(copy, id).find((t) => t.id === trip.id);
+      let line = [];
+      try {
+        line = await routeLine([view.startPoint, ...view.stops.map((s) => s.point), view.marketPoint]);
+      } catch {
+        /* A practice run can still show stop pins without a road line. */
+      }
+      return { status: 200, preview: { ...view, status: 'preview', revision: input.revision, line } };
+    }
     if (start) {
       const context = rideContext(db, id, start[1], input, now());
       if (context.error) return context;
@@ -180,7 +313,10 @@ export function createOperations({ store, now, planner, matrixProvider, tracking
     if (arrival)
       return save((data) => {
         const result = arrive(data, arrival[1], id, arrival[2], now());
-        if (result.status === 200) notifyTrip(data, arrival[1], 'Driver arrived', arrival[2]);
+        if (result.status === 200) {
+          tracking.endSearch(arrival[1]);
+          notifyTrip(data, arrival[1], 'Driver arrived', arrival[2]);
+        }
         return result;
       });
     const bid = decision && db.proposals?.find((b) => b.id === decision[1]);
@@ -227,7 +363,11 @@ export function createOperations({ store, now, planner, matrixProvider, tracking
       if (approved) {
         const booked = planner.accept(data, driverId, review.plan.planId, now());
         if (booked.status !== 200) return booked;
-        notifyTrip(data, booked.trip.id, 'Booking confirmed');
+        notifyTrip(
+          data,
+          booked.trip.id,
+          booked.trip.status === 'in_transit' ? 'Route updated' : 'Booking confirmed',
+        );
       }
       pending.status = approved ? 'accepted' : 'declined';
       announce(

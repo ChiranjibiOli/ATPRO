@@ -7,14 +7,32 @@ The Farmer, Driver and Admin apps share one API. **Every new trip uses NPR 10 pe
 1. Open **Driver → Vehicle** and register a covered truck with 700 kg payload. After registration, open **Profile** to submit documents. Approve the test driver in **Admin → Reviews**. See [verification](#verify-people-and-vehicles) below.
 2. In Driver, open **Schedule** and save a start pin and shift for the pickup day. Give the driver enough time to reach the farms and market. Use a public meeting place at each farm.
 3. In two Farmer accounts, post 100 kg of tomatoes and 600 kg of cauliflower. Choose **Open matching** on both posts, standard handling, compatible times, the same date and the same market name **and pin**. Pin both pickups. Check the price estimate under Weight.
-4. In Driver, open **Home → Routes**. New combinations appear every 20 seconds. Choose **Review shared route** and check each fare and stop before **Accept route**. Tap **How this route fits** for the distance comparison. To book just one load, select it under **Pickups**. See [shared route options](DISPATCH.md#compare-shared-routes).
-5. Acceptance reserves space. To add a load later, choose **Trips → View booking → Find more pickups** while there is space, then **Review updated trip → Update trip**. The driver can only add loads before departure. Farmer approval is required for posts using **Review offers**. An offer holds no space.
-6. During the shift, open the trip, enter minutes per pickup, and choose **Start ride with GPS** or **Start ride from saved pin**. Starting locks the stops and sends pickup and market estimates. A failed route check keeps the booking unchanged.
-7. Open **Driver → Trips → Ride now**, **Farmer → My harvest → pickup**, and **Admin → Live → View ride**. The driver can share or stop sharing location. A farmer sees their own pins. Admin sees the active itinerary. The driver map includes the road line when available.
-8. At the next stop, tap **Arrived** and enter the actual kg. Tap **Load produce**. ATPRO checks remaining commitments, updates the fare and timetable, then displays the next stop. **Confirm delivery** appears after the final pickup. The driver reports these events manually.
+4. Use **Home → Auto** to compare routes. Or open **Choose pickups**, tap the vehicle and one or more pickup cards, then **Check route**. The number beside Route shows selected kilograms and space left. Check the fare, distance and order before confirming. **How this route fits** shows the calculations.
+5. **Accept route** reserves space and sends each farmer a suggested pickup time. With **Review offers**, each farmer decides on their own offer first. To change the time spent loading, open **Trips → View booking → Loading time → Update schedule**. This also refreshes older bookings. Only farmers whose suggested minute or stop number changes get an update.
+6. Use **Practice trip** to step through a future booking without sending alerts or starting tracking. At the later of the first farmer’s pickup time and shift start, choose **Start trip** for GPS or **Start from saved pin**. ATPRO rechecks the entire route. If feasible, the driver sees the next stop and farmers receive live estimates.
+7. In **Driver → Trips → Open trip**, use **Navigate** for directions to the next pin. Use **Farmer → My harvest → pickup** or **Admin → Live → View ride** to follow the trip. Farmers see only their own pickup and market pins.
+8. Tap **I’ve arrived**, check the actual kg and tap **Confirm load** at each stop. Loading waits until the individual farmer’s requested time. The next stop appears automatically. Tap **Confirm delivery** at the market.
 9. A pending pickup can be edited, including its ready time and market deadline. For a missed booking that never started, **Reschedule pickup** releases that load, preserves the other bookings and reposts it for fresh approval. Check the revised order at departure. Started rides cannot be edited this way.
 10. **My harvest** shows active pickups on white cards with small status labels. Tap Pending, Assigned or On ride to filter, then open a card for details. **Alerts** has clickable delivered and cancelled records. These records persist independently of the most recent 60 notifications.
 11. **Cancel pickup** or **Cancel booking** is available until departure. It withdraws offers, releases only the cancelled load, notifies the driver and remaining farmers, and invalidates the old route and quote. If no loads remain, the unstarted trip is removed. If loads remain, review again or start to calculate a fresh route. **Remove from history** hides a closed request from the farmer but keeps the record for Admin. Active rides are protected from individual deletion and cancellation. See [Admin settings](ADMIN.md) for shared-trip cleanup and the demo reset.
+
+## Kapan and Sukedhara example
+
+For a 700 kg truck, 150 kg from Kapan and 145 kg from Sukedhara leave 405 kg free. At NPR 10/kg the estimated split is NPR 1,500 and NPR 1,450. The demonstration below uses test accounts and simulated road times. The phone uses the saved pins and the routing service.
+
+| Select the truck and pickups | Review the order | Farmer’s suggested time |
+| --- | --- | --- |
+| ![Manual selection](screens/manual-choices.png) | ![Checked combination](screens/checked-choices.png) | ![Farmer schedule](screens/farmer-time.png) |
+
+| Book ahead | At the requested time | After starting |
+| --- | --- | --- |
+| ![Scheduled departure](screens/scheduled-trip.png) | ![Starting options](screens/ready-trip.png) | ![Next pickup](screens/on-road.png) |
+
+## Add pickups after departure
+
+While parked, tap **Add pickups** and provide a current GPS fix or confirm you are still at the last loaded stop or starting point. The location is used for route checks for five minutes. It is separate from location sharing. Stay parked until the booking is confirmed. A new search, arrival, loading or expiry invalidates the earlier search. A pending offer from before departure cannot add a live detour.
+
+ATPRO keeps loaded stops and their actual weights. It plans only the remaining pickups and the same market from the parked position. It checks remaining payload, compatibility, the oldest cargo’s transit limit, every deadline and shift end. If adding a pickup fails, the trip stays unchanged. Accepted additions update the remaining route and notify farmers. The trip distance shown after a replan describes the remaining legs at that time.
 
 ## How the route changes
 
@@ -22,7 +40,7 @@ The [matching and routing guide](DISPATCH.md) describes the open-route Clarke–
 
 For each leg, planning seconds are the greater of OSRM seconds and meters × 3.6 / speed cap. The default is 40 km/h. The API reads `ATPRO_MAX_KMH` in the range above 0 through 80. This ceiling is for estimates only. Follow posted limits. The app does not detect legal speed limits or live traffic.
 
-The booking preview budgets five minutes of loading per stop. Departure recalculates from the actual start time, point and driver-entered loading minutes. The schedule includes early waits and loading at every stop. It checks the one-hour pickup windows, shift, market deadlines and maximum transit times. Arrival and collection refresh the remaining timetable using the planned legs. GPS moves the map marker independently. There is no continuous traffic rerouting.
+The initial booking budgets five minutes of loading per stop. The saved loading time applies to later additions. Departure recalculates from the actual start time, point and driver-entered loading minutes. The schedule includes early waits and loading at every stop. It checks the one-hour pickup windows, shift, market deadlines and maximum transit times. Arrival and collection refresh the remaining timetable using the planned legs. GPS moves the map marker independently. There is no continuous traffic rerouting.
 
 ## How much each farmer pays
 
@@ -52,7 +70,7 @@ Distance on the board is approximate, rounded to 0.1 km from a saved shift start
 
 | Pickup board | Filter by distance | Alert | Send an offer |
 | --- | --- | --- | --- |
-| ![Review shared route](screens/driver-board.png) | ![Filters](screens/driver-filters.png) | ![New pickup](screens/new-alert.png) | ![Offer pickup](screens/offer-combination.png) |
+| ![Review shared route](screens/auto-choices.png) | ![Filters](screens/driver-filters.png) | ![New pickup](screens/new-alert.png) | ![Offer pickup](screens/offer-combination.png) |
 
 ## Verify people and vehicles
 
@@ -74,7 +92,7 @@ After signup the app opens **Profile**. Existing users can open it from the bott
 
 **Alerts** keeps recent updates for signed-in farmers and drivers, and durable delivered/cancelled records for each farmer. Requests survive app closure. An active app without phone push shows new eligible alerts as tappable banners, checked every 20 seconds. Expo Go must stay open for these banners. For Android push, follow [the setup guide](BOOKING.md). SMS verification and Expo notifications are independent.
 
-A GPS departure uses that location as a saved route origin and sends the route points to the configured routing provider. Later live samples are kept in memory only. Sharing runs with consent while the driver keeps Ride now in the foreground. Samples expire in 90 seconds and delivery clears sharing. Trip views refresh every 15 seconds. The pickup board and route suggestions refresh every 20 seconds. A driver returning to the screen needs to re-enable sharing. Saved-pin departure works without live GPS.
+A GPS departure uses that location as a saved route origin and sends the route points to the configured routing provider. Later live samples are kept in memory only. Sharing runs with consent while the driver keeps On the road in the foreground. Samples expire in 90 seconds and delivery clears sharing. Trip views refresh every 15 seconds. The pickup board and route suggestions refresh every 20 seconds. A driver returning to the screen needs to re-enable sharing. Saved-pin departure works without live GPS.
 
 ## Preview and tests
 

@@ -27,6 +27,8 @@ export function transitionTrip(db, tripId, driverId, requestId, now, actualKg) {
       assignments.slice(0, index).some((a) => a.status !== 'picked_up')
     )
       return fail();
+    if (Date.parse(requests[index].pickupAt) > now)
+      return { status: 409, error: 'Wait until the farmer’s scheduled pickup time to load.' };
     const weight = actualKg === undefined ? assignments[index].weightKg : actualKg;
     const cap = trip.capacityKg ?? db.vehicles?.find((v) => v.id === trip.vehicleId)?.maximumWeightKg;
     const rest = assignments.reduce(
@@ -48,6 +50,7 @@ export function transitionTrip(db, tripId, driverId, requestId, now, actualKg) {
     requests[index].status = 'in_transit';
     requests[index].revision = (requests[index].revision ?? 1) + 1;
     requests[index].updatedAt = stamp;
+    trip.revision = (trip.revision ?? 1) + 1;
     allocate(trip, assignments);
     updateEtas(db, trip, assignments, now);
     trip.updatedAt = stamp;

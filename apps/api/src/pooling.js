@@ -24,33 +24,60 @@ export function sameDestination(request, market) {
 }
 
 // Resolve committed stops from the store. The phone can never supply the existing load.
-export function loadFor(db, vehicle, date) {
+export function loadFor(db, vehicle, date, now) {
   const trip = activeTrip(db, vehicle, date);
   if (!trip) return { committed: [], remaining: capacity(vehicle) };
   if (trip.driverId !== vehicle.driverId || trip.vehicleId !== vehicle.id)
     return { error: 'Another vehicle is booked for this driver on this date.' };
-  if (trip.status !== 'accepted') return { error: 'Pickup has started. This route is closed.' };
+  const live = trip.status === 'in_transit';
+  const anchor = live ? db.routingOrigin?.(trip, now) : null;
+  if (live && (!anchor || localDate(now) !== date || !trip.startedAt || trip.perKg !== 10))
+    return { error: 'Open the active trip and choose Add pickups while parked.' };
   const assignments = (db.tripAssignments ?? [])
     .filter((a) => a.tripId === trip.id)
     .sort((a, b) => a.sequence - b.sequence);
-  const committed = assignments.map((a) => db.requests.find((r) => r.id === a.requestId));
-  if (
-    !committed.length ||
-    committed.some(
-      (r, i) =>
-        r?.status !== 'assigned' ||
-        assignments[i].status !== 'pending_pickup' ||
-        assignments[i].sequence !== i + 1,
-    )
-  )
-    return { error: 'The booked stops have changed.' };
-  if (committed.length >= 23) return { error: 'This trip has reached the stop limit.' };
-  const remaining = capacity(vehicle) - committed.reduce((sum, r) => sum + grams(r.quantityKg), 0);
+  const stops = assignments.map((a) => db.requests.find((r) => r.id === a.requestId));
+  const onboard = [],
+    committed = [];
+  let remaining = capacity(vehicle),
+    deadline = Infinity;
+  if (!stops.length) return { error: 'No booked stops.' };
+  if (stops.length >= 23) return { error: 'This trip has reached the stop limit.' };
+  for (const [i, a] of assignments.entries()) {
+    const r = stops[i];
+    if (!r || a.sequence !== i + 1) return { error: 'The booked stops have changed.' };
+    if (live && a.status === 'picked_up' && r.status === 'in_transit' && !committed.length) {
+      const quantityKg = a.actualKg ?? a.weightKg;
+      onboard.push({ ...r, quantityKg });
+      remaining -= grams(quantityKg);
+      deadline = Math.min(
+        deadline,
+        Math.max(Date.parse(a.arrivedAt ?? a.pickedUpAt), Date.parse(r.pickupAt)) +
+          r.maxTransitHours * 3600000,
+        r.deliverBy ? Date.parse(r.deliverBy) : Infinity,
+      );
+    } else if (a.status === 'pending_pickup' && r.status === 'assigned' && !a.arrivedAt) {
+      committed.push(r);
+      remaining -= grams(r.quantityKg);
+    } else return { error: 'Finish loading at the current stop before adding a pickup.' };
+  }
+  if (live && (!(deadline > now) || remaining <= 0))
+    return { error: 'No time or capacity for additional pickups.' };
   const destination = {
     marketName: trip.marketName,
-    marketCoordinates: trip.marketPoint ?? committed[0].marketCoordinates,
+    marketCoordinates: trip.marketPoint ?? stops[0].marketCoordinates,
   };
-  return { trip, committed, remaining, destination };
+  return {
+    trip,
+    committed,
+    remaining,
+    destination,
+    onboard,
+    deadline,
+    anchor,
+    live,
+    loadedGrams: onboard.reduce((s, r) => s + grams(r.quantityKg), 0),
+  };
 }
 
 // Shared preliminary checks for Farmer, Driver, invitation and booking. Road checks follow at review.
@@ -87,7 +114,7 @@ export function vehicleMatch(db, request, vehicle, now, { pendingPins = false } 
     !['vegetable', 'fruit', 'grain', 'other'].includes(request.category)
   )
     reasons.push('Unsupported product or handling.');
-  const load = loadFor(db, vehicle, date);
+  const load = loadFor(db, vehicle, date, now);
   if (load.error) reasons.push(load.error);
   else if (load.trip) {
     // A provisional offer can refer to the same named market. A road plan
@@ -100,11 +127,17 @@ export function vehicleMatch(db, request, vehicle, now, { pendingPins = false } 
       reasons.push('Different destination from the booked market.');
     if (grams(request.quantityKg) > load.remaining)
       reasons.push('Only ' + load.remaining / 1000 + ' kg left on this trip.');
-    if (load.committed.some((r) => !compatibleHandlingPair(request, r)))
+    if (
+      db.strictVerification &&
+      [...load.onboard, ...load.committed].some((r) => !verified(db.users.find((u) => u.id === r.farmerId)))
+    )
+      reasons.push('A booked account requires verification.');
+    if ([...load.onboard, ...load.committed].some((r) => !compatibleHandlingPair(request, r)))
       reasons.push('Incompatible with cargo already booked.');
   }
   const start = declaration && Math.max(now, Date.parse(nepalPickupAt(date, declaration.startTime)));
-  const end = declaration && Date.parse(nepalPickupAt(date, declaration.endTime));
+  const end =
+    declaration && Math.min(Date.parse(nepalPickupAt(date, declaration.endTime)), load.deadline ?? Infinity);
   if (declaration && (!Number.isFinite(start) || !Number.isFinite(end) || end <= start))
     reasons.push('The shift has ended.');
   if (request.deliverBy && Date.parse(request.deliverBy) <= (start ?? now))
@@ -122,10 +155,18 @@ export function vehicleMatch(db, request, vehicle, now, { pendingPins = false } 
     start,
     end,
     ...load,
+    origin: load.anchor?.point ?? declaration?.startCoordinates,
+    serviceSeconds: (load.live ? load.trip.loadMinutes : (load.trip?.plannedLoadMinutes ?? 5)) * 60,
     blockingReasons: reasons,
     reasons: declaration ? reasons : [...reasons, ...scheduleReasons],
     startPinned: validateCoordinates(declaration?.startCoordinates).valid,
   };
+}
+
+// A new trip can leave when the earliest booked farmer is ready and the
+// vehicle is on shift. An active vehicle replans from the current time.
+export function departureTime(loads, start, live = false) {
+  return live ? start : Math.max(start, Math.min(...loads.map((r) => Date.parse(r.pickupAt))));
 }
 
 export function routeStop(request, start) {

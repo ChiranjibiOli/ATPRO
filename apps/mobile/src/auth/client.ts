@@ -251,6 +251,8 @@ export type TripProgress = {
   sequence: number;
   driverName?: string;
   totalStops: number;
+  suggestedAt?:string;
+  suggestedDelivery?:string;
   estimatedAt?: string;
   estimatedDelivery?: string;
   weightKg?: number;
@@ -316,6 +318,7 @@ export type Listing = Pick<
   }>;
 };
 export type Board = {
+  vehicles?:Pick<Vehicle,'id'|'registrationPlate'|'vehicleType'|'bodyType'|'maximumWeightKg'>[];
   readyForAlerts?:boolean;
   requests: Listing[];
   invitationCount?: number;
@@ -324,6 +327,11 @@ export type Board = {
   summary?: { farmers: number; drivers: number; vehicles: number; activeTrips: number };
 };
 export type Plan = {
+  checkedAll?:boolean;
+  exactFallback?:boolean;
+  live?: boolean;
+  loadedKg?: number;
+  loadedCount?: number;
   planId: string;
   farmerCount?:number;
   plannedLoadMinutes?:number;
@@ -351,6 +359,13 @@ export type Plan = {
   stops: (Listing & { legMeters?: number; estimatedAt: string; booked: boolean; quote?:FareShare })[];
 };
 export type Trip = {
+  departAt?:string;
+  suggestedDelivery?:string;
+  shiftStart?: string;
+  shiftEnd?: string;
+  departure?: 'ready'|'later'|'expired'|'busy'|'missing';
+  replannedAt?:string;
+  searchUntil?:string;
   historyEdited?: boolean;
   farmerCount?:number;
   plannedFare?:FareTotal;
@@ -395,6 +410,7 @@ export type Trip = {
     weightKg: number;
     productName: string;
     farmerName?: string;
+    suggestedAt?:string;
     estimatedAt?: string;
     pickupName?: string;
     pickupAt?: string;

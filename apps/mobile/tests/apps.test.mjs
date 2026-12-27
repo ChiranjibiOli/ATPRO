@@ -66,8 +66,9 @@ test('session keys cannot collide even if all three projects use the same storag
 test('three app clients share requests and delivery state while keeping sessions and actions separate', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'atpro-apps-'));
   const store = new JsonStore(join(dir, 'data.json'));
+  let clock=Date.parse('2030-05-10T02:25:00Z');
   const api = createApp({
-    now: () => Date.parse('2030-05-10T02:25:00Z'),
+    now: () => clock,
     store,
     matrixProvider: async (points) => {
       const create = (value) => points.map((_, i) => points.map((_, j) => (i === j ? 0 : value)));
@@ -136,6 +137,7 @@ test('three app clients share requests and delivery state while keeping sessions
   const { trip } = await driver.acceptRoute(d, plan.planId);
   assert.equal((await farmer.farmerRequestDetail(f, request.id)).request.status, 'assigned');
   assert.equal((await admin.requestBoard(a)).summary.activeTrips, 1);
+  clock=Date.parse('2030-05-10T03:15:00Z');
   await driver.startRide(d, trip.id, { revision: 1, loadMinutes: 5 });
   await driver.arriveAt(d, trip.id, request.id);
   await driver.confirmStop(d, trip.id, request.id);
@@ -150,8 +152,9 @@ test('three app clients share requests and delivery state while keeping sessions
 test('board booking and later re-optimization update both farmers and admin with one shared trip', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'atpro-pool-'));
   const store = new JsonStore(join(dir, 'data.json'));
+  let clock=Date.parse('2030-05-10T02:25:00Z');
   const api = createApp({
-    now: () => Date.parse('2030-05-10T02:25:00Z'),
+    now: () => clock,
     store,
     matrixProvider: async (points) => {
       const matrix = (n) => points.map((_, i) => points.map((_, j) => (i === j ? 0 : n)));
@@ -209,7 +212,12 @@ test('board booking and later re-optimization update both farmers and admin with
     startAddress: 'Banepa',
     startCoordinates: point(27.61),
   });
-  assert.deepEqual((await driver.routeOptions(d)).routes, []);
+  const [solo]=(await driver.routeOptions(d)).routes;
+  assert.equal(solo.vehicleType,'mini_truck');
+  assert.equal(solo.stops.length,1);
+  assert.equal(solo.stops[0].id,first.id);
+  const chosen=await driver.routeOptions(d,0,{vehicleId:vehicle.id,selected:[{id:first.id,revision:first.revision}]});
+  assert.deepEqual(chosen.routes,[solo]);
   await assert.rejects(driver.reviewPickup(f1, first.id, vehicle.id), { status: 403 });
   await assert.rejects(driver.reviewPickup(rival, first.id, vehicle.id), { status: 404 });
   const { plan } = await driver.reviewPickup(d, first.id, vehicle.id);
@@ -249,6 +257,7 @@ test('board booking and later re-optimization update both farmers and admin with
     assert.equal(progress.weightKg, 500);
     assert.equal(progress.sequence, trips[0].stops.find((stop) => stop.requestId === request.id).sequence);
   }
+  clock=Date.parse('2030-05-10T03:15:00Z');
   await driver.startRide(d, trip.id, {
     revision: trips[0].revision,
     loadMinutes: 5,

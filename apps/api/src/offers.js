@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { activeTrip, localDate, routeStop, vehicleMatch } from './pooling.js';
+import { departureTime, activeTrip, localDate, routeStop, vehicleMatch } from './pooling.js';
 import { missingPins } from './geo.js';
 import { evaluatePickupRoute } from './optimization.js';
 export const occupied = (db, vehicle, date) => !!activeTrip(db, vehicle, date);
@@ -37,20 +37,23 @@ export function offerReadiness(db, request, vehicleId, now, { provisional = fals
   const pendingPins = provisional && missing.length > 0;
   const context = vehicleMatch(db, request, vehicle, now, { pendingPins });
   if (context.reasons.length) return { error: context.reasons[0] };
-  const { declaration } = context;
+
   if (missing.length && !pendingPins)
     return { error: 'The farmer needs to pin the ' + missing.join(' and ') + '.' };
   if (!context.startPinned) return { error: 'Pin the starting place in Schedule.' };
+  if (pendingPins && context.live) return { error: 'A pickup needs both map pins to join a moving trip.' };
   if (pendingPins) return { ...context, pendingPins: true };
   return {
     ...context,
-    points: [declaration.startCoordinates, request.pickupCoordinates, request.marketCoordinates],
+    points: [context.origin, request.pickupCoordinates, request.marketCoordinates],
   };
 }
 export function proposedOffer(db, request, ready, matrix, now) {
-  const { vehicle, declaration, date, start, end } = ready;
+  const { vehicle, declaration, date, start: earliest, end } = ready;
+  const start = departureTime([...ready.committed, request], earliest, ready.live);
+  if (start >= end) return { error: 'The pickup time falls outside the shift.' };
   const problem = {
-    pickups: [routeStop(request, start)],
+    pickups: [{ ...routeStop(request, start), serviceSeconds: ready.serviceSeconds ?? 300 }],
     vehicleCapacityKg: vehicle.maximumWeightKg,
     maxRouteSeconds: (end - start) / 1000,
     distancesMeters: matrix.distancesMeters,

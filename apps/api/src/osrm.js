@@ -121,7 +121,7 @@ export async function roadShape(
 ) {
   if (points.length < 2 || points.length > 25) throw new TypeError('Invalid stop count.');
   const url = new URL('/route/v1/driving/' + points.map(osrmCoordinate).join(';'), trustedOrigin(baseUrl));
-  url.search = 'overview=simplified&geometries=geojson&steps=false';
+  url.search = 'overview=full&geometries=geojson&steps=false';
   const response = await fetchImpl(url.toString(), {
     signal: AbortSignal.timeout(8000),
     headers: { 'User-Agent': 'ATPRO/0.5 (https://github.com/ChiranjibiOli/ATPRO)' },

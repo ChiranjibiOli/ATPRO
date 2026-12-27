@@ -61,14 +61,17 @@ export function createApp({
   pushProvider = sendPush,
   routeLine = createRoadProvider({ provider: roadShape }),
 }) {
-  const mark=db=>Object.defineProperty(db,'strictVerification',{value:strict,enumerable:false,configurable:true});
+  const tracking = createTracking();
+  const mark=db=>Object.defineProperties(db,{
+    strictVerification:{value:strict,configurable:true},
+    routingOrigin:{value:tracking.routingOrigin,configurable:true}
+  });
   const store={read:async()=>mark(pendingPrices(await storage.read())),transaction:fn=>storage.transaction(db=>fn(mark(pendingPrices(db))))};
   const identity=createVerification({store,now,sms,limiter,strict});
   const roads=matrixProvider;
   matrixProvider=async points=>capMatrix(await roads(points),speedCap());
   const planner = createPlanner(matrixProvider);
-  const tracking = createTracking();
-  const ops=createOperations({store,now,planner,matrixProvider,tracking,pushProvider,limiter});
+  const ops=createOperations({store,now,planner,matrixProvider,tracking,pushProvider,limiter,routeLine});
   const manage=createManagement({store,now,strict,ops,tracking});
   const alertDriver = (id) =>
     void notifyDriver(store, id, now(), pushProvider).catch(() =>
@@ -93,9 +96,10 @@ export function createApp({
       if(operation){const {status,...payload}=operation;return respond(res,status,payload);}
       const direct = /^\/api\/farmer\/requests\/([0-9a-f-]{36})\/direct(\/withdraw)?$/.exec(path);
       const share = /^\/api\/driver\/trips\/([0-9a-f-]{36})\/location$/.exec(path);
+      const search = /^\/api\/driver\/trips\/([0-9a-f-]{36})\/search$/.exec(path);
       const shape = /^\/api\/driver\/trips\/([0-9a-f-]{36})\/shape$/.exec(path);
       const device = path === '/api/driver/notifications';
-      if ((req.method === 'POST' && (direct || share || device)) || (req.method === 'GET' && shape)) {
+      if ((req.method === 'POST' && (direct || share || device || search)) || (req.method === 'GET' && shape)) {
         const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? '')?.[1];
         if (!token) return respond(res, 401, { error: 'Authentication required.' });
         const digest = tokenDigest(token);
@@ -111,8 +115,10 @@ export function createApp({
           if (shape) {
             const trip = tripsFor(data, user.id).find((t) => t.id === shape[1] && t.status !== 'completed');
             if (!trip) return { value: { status: 404, error: 'Active trip not found.' } };
-            return { value: { status: 200, trip } };
+            const position=tracking.current(trip,now())?.point ?? tracking.routingOrigin(trip,now())?.point;
+            return { value: { status: 200, trip, position } };
           }
+          if (search) return { value:tracking.search(data,user.id,search[1],input,now()) };
           if (share) return { value: tracking.update(data, user.id, share[1], input, now()) };
           if (!limiter((direct ? 'offer-proposal:' : 'device:') + user.id))
             return { value: { status: 429, error: 'Try again in one minute.' } };
@@ -131,8 +137,10 @@ export function createApp({
         if (result.trip) {
           const t = result.trip;
           try {
-            const line = await routeLine([t.startPoint, ...t.stops.map((s) => s.point), t.marketPoint]);
-            return respond(res, 200, { line, revision: t.revision });
+            const done=t.stops.filter(s=>s.status==='picked_up');
+            const origin=result.position ?? done.at(-1)?.point ?? t.startPoint;
+            const line = await routeLine([origin, ...t.stops.slice(done.length).map(s=>s.point),t.marketPoint]);
+            return respond(res, 200, { line, origin, offset:done.length, revision: t.revision });
           } catch {
             return respond(res, 503, { error: 'Road map unavailable. Use the stop pins.' });
           }
@@ -346,7 +354,10 @@ export function createApp({
         if (!user) return respond(res,401,{error:'Session expired.'});
         if (user.role !== (admin ? 'admin' : 'driver')) return respond(res,403,{error:'Access denied.'});
         if (trips) {
-          const list = tripsFor(db,user.id).map(t=>({...t,location:tracking.current(t,now())}));
+          const list = tripsFor(db,user.id,now()).map(t=>{
+            const search=tracking.routingOrigin(t,now());
+            return {...t,location:tracking.current(t,now()),searchUntil:search?new Date(search.expires).toISOString():undefined};
+          });
           if (!trips[1]) return respond(res,200,{trips:list});
           const trip = list.find(t => t.id === trips[1]);
           return trip ? respond(res,200,{trip}) : respond(res,404,{error:'Trip not found.'});
@@ -357,7 +368,29 @@ export function createApp({
           if(!Number.isSafeInteger(page)||page<0)return respond(res,400,{error:'Invalid route page.'});
           const at = now();
           const { requests } = board(db,false,at,user.id);
-          return respond(res,200,await suggestPools(db,user.id,requests,at,matrixProvider,page));
+          const options=(await bodyJson(req))??{};
+          if(options.vehicleType!==undefined&&!['bike','mini_truck','truck'].includes(options.vehicleType))
+            return respond(res,400,{error:'Choose a bike, mini truck or truck.'});
+          const picks=options.selected;
+          if(picks!==undefined){
+            if(!Array.isArray(picks)||!picks.length||picks.length>23||
+              picks.some(p=>typeof p?.id!=='string'||!Number.isSafeInteger(p.revision))||
+              new Set(picks.map(p=>p.id)).size!==picks.length)
+              return respond(res,400,{error:'Choose 1 to 23 different pickups.'});
+            const truck=db.vehicles?.find(v=>v.id===options.vehicleId&&v.driverId===user.id);
+            if(!truck)return respond(res,404,{error:'Choose your own vehicle.'});
+            for(const p of picks){
+              const row=requests.find(r=>r.id===p.id&&r.revision===p.revision);
+              const match=row?.matches.find(m=>m.vehicleId===truck.id);
+              if(!match||row.missingPins.length||(match.reason&&!match.canPropose))
+                return respond(res,409,{error:match?.reason??'Pickup changed. Choose again.'});
+            }
+          }
+          const choices=await suggestPools(db,user.id,requests,at,matrixProvider,page,options);
+          if(picks&&!choices.routes.length)
+            return respond(res,choices.unavailable?503:409,{error:choices.unavailable?'Roads unavailable. Retry.':
+              'These stops do not fit together. Check the date, market pin, cargo, space and time windows.'});
+          return respond(res,200,choices);
         }
         if(nearby){
           const origin=validateCoordinates((await bodyJson(req))?.origin);
@@ -383,7 +416,7 @@ export function createApp({
             if (driver?.id !== user.id || driver.role !== 'driver')
               return {status:401,error:'Session expired.'};
             const result = planner.accept(data,driver.id,confirm[1],now());
-            if(result.trip)ops.notifyTrip(data,result.trip.id,'Booking confirmed');
+            if(result.trip)ops.notifyTrip(data,result.trip.id,result.trip.status==='in_transit'?'Route updated':'Booking confirmed');
             return result;
           });
         const {status,...payload} = outcome;
@@ -405,6 +438,7 @@ export function createApp({
           if(outcome.status===200)ops.notifyTrip(data,id,pickupParts?'Loaded':'Delivered',pickupParts?.[2]);
           return outcome;
         });
+        if(result.status===200)tracking.endSearch((pickupParts||deliveryParts)[1]);
         if(deliveryParts && result.status===200)tracking.clear(deliveryParts[1]);
         const {status,...payload}=result;
         return respond(res,status,payload);
@@ -521,6 +555,8 @@ export function createApp({
             totalStops:db.tripAssignments.filter(a => a.tripId === trip.id).length,
             rideStatus:trip.status,plannedShare:trip.status==='accepted'?assignment.plannedShare:undefined,needsReplan:trip.needsReplan,startedAt:trip.startedAt,arrivedAt:assignment.arrivedAt,actualKg:assignment.actualKg,
             loadedKg:trip.loadedKg,capacityKg:trip.capacityKg,share:assignment.share,cost:trip.cost,perKg:trip.perKg,fullLoad:trip.fullLoad,loadCost:assignment.loadCost,distanceCost:assignment.distanceCost,carriedMeters:assignment.carriedMeters,
+            suggestedAt:trip.status==='accepted'&&!trip.needsReplan?assignment.estimatedAt:undefined,
+            suggestedDelivery:trip.status==='accepted'&&!trip.needsReplan?trip.estimatedDelivery:undefined,
             estimatedAt:trip.status==='accepted'?undefined:assignment.estimatedAt, estimatedDelivery:trip.status==='accepted'?undefined:trip.estimatedDelivery, weightKg:trip.weightKg,
             distanceMeters:trip.distanceMeters, savedMeters:trip.savedMeters } : (own.historyReceipt??null);
           // Only suggest a point this same farmer has already used. The farmer must confirm it.

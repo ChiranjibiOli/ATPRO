@@ -146,8 +146,31 @@ export const sharePosition = (token: string, id: string, point: Coordinates | nu
     { point },
     token,
   );
+export type PracticeTrip = Omit<Trip, 'status'> & { status: 'preview'; line: [number, number][] };
+export const updateSchedule = (token: string, id: string, revision: number, loadMinutes: number) =>
+  apiRequest<{ updated: number }>(
+    '/api/driver/trips/' + encodeURIComponent(id) + '/schedule',
+    'POST',
+    { revision, loadMinutes },
+    token,
+  );
+export const previewRide = (token: string, id: string, revision: number, loadMinutes: number) =>
+  apiRequest<{ preview: PracticeTrip }>(
+    '/api/driver/trips/' + encodeURIComponent(id) + '/preview',
+    'POST',
+    { revision, loadMinutes },
+    token,
+  );
+export const findMore = (token: string, id: string, revision: number, point?: Coordinates) =>
+  apiRequest<{ expiresAt: string }>(
+    '/api/driver/trips/' + encodeURIComponent(id) + '/search',
+    'POST',
+    { revision, point, atStop: !point },
+    token,
+  );
+
 export const routeShape = (token: string, id: string) =>
-  apiRequest<{ line: [number, number][]; revision: number }>(
+  apiRequest<{ line: [number, number][]; revision: number; offset?: number; origin?: Coordinates }>(
     '/api/driver/trips/' + encodeURIComponent(id) + '/shape',
     'GET',
     undefined,
@@ -203,12 +226,19 @@ export type RouteOption = Pick<
   | 'savedMeters'
 > & {
   seed: string;
+  vehicleType?: string;
+  bodyType?: string;
+  checkedAll?: boolean;
+  loadMinutes?: number;
+  live?: boolean;
+  loadedCount?: number;
   tripId?: string;
   total: number;
   farmerCount: number;
   handling: string;
   marketLegMeters: number;
   stops: (Selection & {
+    suggestedAt?: string;
     action: 'review' | 'offer' | 'sent' | 'booked';
     pickupName: string | null;
     productName: string;
@@ -230,7 +260,12 @@ export type PendingLoad = {
   bookedCount: number;
   items: Selection[];
 };
-export const routeOptions = (token: string, page = 0) =>
+export const routeOptions = (
+  token: string,
+  page = 0,
+  manual?: { vehicleId: string; selected: Selection[] },
+  vehicleType?: Vehicle['vehicleType'],
+) =>
   apiRequest<{
     pendingLoads: PendingLoad[];
     routes: RouteOption[];
@@ -238,4 +273,9 @@ export const routeOptions = (token: string, page = 0) =>
     limited: boolean;
     page: number;
     pages: number;
-  }>('/api/driver/pools' + (page ? '?page=' + page : ''), 'POST', {}, token);
+  }>(
+    '/api/driver/pools' + (page ? '?page=' + page : ''),
+    'POST',
+    manual ?? { includeSolo: true, vehicleType },
+    token,
+  );

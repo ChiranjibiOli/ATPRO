@@ -181,8 +181,8 @@ test('public registration, operator admin, boards, invitations, atomic shared tr
   assert.equal(plan.weightKg, 500);
   assert.equal(plan.distanceMeters, 3000);
   assert.equal(plan.drivingSeconds, 900);
-  assert.equal(plan.stops[0].estimatedAt, '2029-06-02T03:45:00.000Z');
-  assert.equal(plan.estimatedDelivery, '2029-06-02T04:05:00.000Z');
+  assert.equal(plan.stops[0].estimatedAt, '2029-06-02T03:50:00.000Z');
+  assert.equal(plan.estimatedDelivery, '2029-06-02T04:10:00.000Z');
   assert.equal(plan.savedMeters, 1000);
   assert.equal(plan.excludedCount, 1);
   assert.doesNotMatch(JSON.stringify(plan), /latitude|farmerId/);
@@ -198,7 +198,7 @@ test('public registration, operator admin, boards, invitations, atomic shared tr
   assert.equal(trip.stops.length, 2);
   assert.equal((await call(driver, board)).requests[0].id, extra.id);
   assert.equal((await call(admin, office)).summary.activeTrips, 1);
-  now=Date.parse('2029-06-02T02:16:00Z');
+  now=Date.parse('2029-06-02T03:45:00Z');
   await call(driver,path+'/start',200,{revision:1,fullLoad:2000,rate:25,loadMinutes:5});
   assert.equal((await call(admin,'admin/rides')).trips.length,1);
   await call(farmer,'admin/rides',403);

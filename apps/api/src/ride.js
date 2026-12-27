@@ -1,10 +1,15 @@
 import { PER_KG, weightShare, vehiclePrice } from './fare-preview.js';
 import { verified } from './verification.js';
 import { validateCoordinates } from './geo.js';
-import { routeStop, localDate, sameDestination, grams } from './pooling.js';
+import { departureTime, routeStop, localDate, sameDestination, grams } from './pooling.js';
 import { compatibleHandlingLoad } from './product-compatibility.js';
 import { nepalPickupAt, pickupWindowEnd } from './requests.js';
-import { clarkeWrightOpenRoutes, evaluatePickupRoute, improveFixedEndpointTwoOpt } from './optimization.js';
+import {
+  bestSmallOrder,
+  clarkeWrightOpenRoutes,
+  evaluatePickupRoute,
+  improveFixedEndpointTwoOpt,
+} from './optimization.js';
 
 const conflict = (error) => ({ status: 409, error });
 const iso = (ms) => new Date(ms).toISOString();
@@ -76,6 +81,7 @@ export function rideContext(db, userId, id, input, now) {
       loads.some((r) => !verified(db.users.find((u) => u.id === r.farmerId))))
   )
     return conflict('Verify all accounts and the vehicle first.');
+  if (departureTime(loads, now) > now) return conflict('Start at the first farmer’s pickup time or later.');
   const origin = validateCoordinates(input.point ?? shift.startCoordinates).point;
   if (!origin || !Number.isInteger(input.loadMinutes) || input.loadMinutes < 0 || input.loadMinutes > 120)
     return { status: 400, error: 'Check your start and loading minutes (0–120).' };
@@ -167,9 +173,10 @@ export function launch(context, input, matrix, now) {
       (a, b) =>
         a.route.distanceMeters - b.route.distanceMeters || a.route.durationSeconds - b.route.durationSeconds,
     )[0];
-  if (!best)
+  const checked = bestSmallOrder(problem, () => true, best?.route);
+  if (!checked)
     return conflict('No route fits every booking. Check loading time, the shift and delivery deadlines.');
-  const { route, base } = best;
+  const route = checked;
   const separate = route.order.reduce(
     (sum, i) => sum + matrix.distancesMeters[0][i] + matrix.distancesMeters[i].at(-1),
     0,
@@ -200,7 +207,7 @@ export function launch(context, input, matrix, now) {
     drivingSeconds: route.drivingSeconds,
     durationSeconds: route.durationSeconds,
     distanceMeters: route.distanceMeters,
-    twoOptMeters: base.distanceMeters - route.distanceMeters,
+    twoOptMeters: best ? best.base.distanceMeters - best.route.distanceMeters : 0,
     savedMeters: Math.max(0, separate - route.distanceMeters),
     estimatedDelivery: iso(now + route.durationSeconds * 1000),
     marketSeconds: matrix.durationsSeconds[route.order.at(-1)].at(-1),
@@ -230,6 +237,7 @@ export function arrive(db, id, userId, requestId, now) {
     next = stops.find((s) => s.status === 'pending_pickup');
   if (t.status !== 'in_transit' || next?.requestId !== requestId || next.arrivedAt)
     return conflict('Confirm arrival at the next stop only.');
+  t.revision = (t.revision ?? 1) + 1;
   next.arrivedAt = iso(now);
   updateEtas(db, t, stops, now);
   return { status: 200, arrivedAt: next.arrivedAt };

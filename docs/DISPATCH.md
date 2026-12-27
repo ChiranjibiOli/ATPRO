@@ -30,10 +30,10 @@ The old board removed a request at its **ready time**. A 09:00 pickup now stays 
 
 A saved place name can be missing its map coordinates. Driver can send a conditional offer for a public pickup that allows offers or open matching. The driver needs a pinned shift and a suitable vehicle. The farmer gets an alert and can decline immediately.
 
-1. Open **Driver → Home → Routes**. **Waiting for pins** shows a possible load at the truck's current capacity. Tap the pickup that needs a pin, then **Send offer and request pins**. You can also open the post under **Pickups**. Use **Filters → Clear filters** to include distant pickups and those with unknown distance.
+1. Open **Driver → Home → Auto**. **Waiting for pins** shows a possible load at the truck's current capacity. Tap the pickup that needs a pin, then **Send offer and request pins**. You can also open the post under **Pickups**. Use **Filters → Clear filters** to include distant pickups and those with unknown distance.
 2. In **Farmer**, open the pickup from Home or Alerts. Tap **Find on map**, **Pick on map**, or **Use my location** at the pickup place. If the market is missing, the farmer can reuse a pin from their own earlier request for that market. Confirm the unloading point before saving.
 3. Tap **Save map pins**. This preserves pending offers for that post. Editing other details invalidates them. A conditional offer reserves zero kg. Each pickup in **Review offers** still needs separate approval.
-4. Open **Driver → Home → Routes** again or let the board refresh. Once all pins are present, ATPRO checks road times and savings. After approval, open **Trips → View booking** and check both stops before starting the ride.
+4. Open **Driver → Home → Auto** again or let the board refresh. Once all pins are present, ATPRO checks road times and savings. After approval, open **Trips → View booking** and check both stops before starting the ride.
 
 For example, 150 kg from Kapan and 145 kg from Sukedhara to Kalimati use **295 of 700 kg**, leaving **405 kg**. At NPR 10/kg the estimated charges are **NPR 1,500** and **NPR 1,450**. Both pickups may belong to the same account. Only a confirmed booking reserves space.
 
@@ -48,14 +48,16 @@ These phone-width examples use sample accounts, simulated coordinates and a test
 1. In Driver, register a covered 500 kg truck. Under Schedule, save tomorrow from 08:30 to 17:00 with a pinned start in Banepa.
 2. In Farmer, post 300 kg of tomatoes from Bhaktapur to Kalimati Market, ready at 09:00 tomorrow. Choose standard handling, neutral odor and Open matching. Pin both places. Check Pickup details for board status.
 3. Open **Driver → Home → Pickups**, select Tomatoes and tap **Review route**. Accept the tomato pickup. The trip has 200 kg free. Wait before starting.
-4. From a second Farmer account post 200 kg of carrots from Madhyapur Thimi, same handling, date, market name and market pin. The driver can now select **Review updated trip** and **Update trip**. The original stop stays booked. Both farmers see the revised stop order. Arrival estimates appear after departure. Admin sees one active trip.
-5. Post another 100 kg. It stays pending for another vehicle. On the trip day, select **Start ride** during the shift. Confirm arrival and loaded kg at each stop, then delivery. Check both farmers and Admin for Delivered.
+4. From a second Farmer account post 200 kg of carrots from Madhyapur Thimi, same handling, date, market name and market pin. The driver can now select **Review updated trip** and **Update trip**. The original stop stays booked. Both farmers see the revised stop order. Suggested pickup times appear on booking. Live arrival estimates begin at departure. Admin sees one active trip.
+5. Post another 100 kg. It stays pending for another vehicle. On the trip day, select **Start trip** during the shift once the first pickup time arrives. Confirm arrival and loaded kg at each stop, then delivery. Check both farmers and Admin for Delivered.
 
-If both loads exist before the first review, open **Home → Routes → Review shared route**. A single pickup review only adds that load to the existing bookings. Each farmer using **Choose driver** must invite that vehicle. [Direct requests](BOOKING.md) are exclusive until resolved or the pickup window closes.
+If both loads exist before the first review, open **Home → Auto → Review shared route**. A single pickup review only adds that load to the existing bookings. Each farmer using **Choose driver** must invite that vehicle. [Direct requests](BOOKING.md) are exclusive until resolved or the pickup window closes.
 
 ## Compare shared routes
 
-**Home → Routes** compares combinations for the signed-in driver. It refreshes every 20 seconds while open and when the app returns to the foreground. **Find more pickups** on an accepted trip limits the results to that trip. A new combination is a suggestion. Refreshing cannot accept an invitation, approve an offer, change a booking or redirect a ride.
+**Home → Choose pickups** lets the driver select a vehicle and one or more posts. **Check route** previews all selected posts with prior bookings. One pickup uses the direct start → pickup → market path. Multiple pickups use the savings and 2-opt steps below. If a chosen post becomes unavailable, the driver must review the selection again. A pickup awaiting farmer approval stays outside a confirmed plan until approved.
+
+**Home → Auto** compares combinations for the signed-in driver. It refreshes every 20 seconds while open and when the app returns to the foreground. **Add pickups** on an accepted trip limits the results to that trip. A new combination is a suggestion. Refreshing cannot accept an invitation, approve an offer, change a booking or redirect a ride.
 
 | Screen | Driver action | Farmer action |
 | --- | --- | --- |
@@ -66,9 +68,11 @@ If both loads exist before the first review, open **Home → Routes → Review s
 3. The server checks availability and road timing again on each approval. If a farmer approves first, that stop becomes a booking. The driver can add the open load with **Review updated trip → Update trip**. If the open load was booked first, approval adds the second stop to it if it still fits. If two drivers race, only the first valid booking wins.
 4. Use the arrows to compare routes. **Most km saved** compares with a separate drive for each pickup. **Shortest first** compares total road kilometres. The arrows and filters change the preview only. Drivers can hold a control for help. Open [How this route fits](screens/route-checks.png) for the road and time breakdown.
 
+The Driver app sends { includeSolo: true } to include direct routes for stops with no shared match. A vehicleType filter restricts Auto to the driver's bikes, mini trucks or trucks. Each vehicle has its own declared payload, body, date, shift and starting point. Manual selection sends vehicleId and selected, an array of request IDs with current revisions. The API checks ownership, consent, revisions and availability before routing. A preview never reserves capacity.
+
 Each call to `POST /api/driver/pools` checks up to four groups of vehicle, Nepal date, market name and pin, and handling. **Next groups** opens the next page. Each road table includes the saved start, up to 23 stops including existing bookings, and the market. Identical pin sequences reuse the OSRM result for two minutes. A road failure leaves individual pickup listings available.
 
-With up to six total stops per group, the server tests every subset of new requests against the booked stops. Larger groups use one Clarke–Wright search per possible first new request. Oversized groups are split into batches. This bounded search can miss combinations across batches or feasible orders. It returns one itinerary per distinct pickup set and vehicle, with at least two distinct pickup requests and positive savings. Two requests from one farmer qualify. The dispatcher rechecks the exact selected IDs and revisions before a plan is issued. Only an explicit confirmation books that plan.
+With up to six total stops per group, the server tests every subset of new requests against the booked stops. Larger groups use one Clarke–Wright search per possible first new request. Oversized groups are split into batches. This bounded search can miss combinations across batches or feasible orders. Auto keeps one itinerary per pickup set and vehicle, preferring shared routes with positive savings. It includes an eligible direct route where no shared option exists. Two requests from one farmer qualify. The dispatcher rechecks the exact selected IDs and revisions before a plan is issued. Only an explicit confirmation books that plan.
 
 These screenshots use test accounts and simulated road distances. The app uses the existing Expo, Node.js and JSON prototype. The October proposal describes Flutter, Django and PostGIS. The implementation follows its routing and agricultural constraints on the existing stack.
 
@@ -96,13 +100,13 @@ Let D be the driver's start, A and B two pickups, and M the market. Compare two 
 - Shared distance = d(D,A) + d(A,B) + d(B,M)
 - Saving for A then B = d(A,M) + d(D,B) − d(A,B)
 
-The reverse order can have a different cost. ATPRO uses sequential open-route Clarke–Wright, growing the driver's selected route. It compares both orientations, also tries inserting a new stop between existing stops, and chooses the largest positive feasible saving. Ties favor greater payload, then candidate priority and a stable order. A committed trip keeps all its pickups. If no feasible saving adds the requested pickup, the existing trip remains unchanged.
+The reverse order can have a different cost. ATPRO uses sequential open-route Clarke–Wright, growing the driver's selected route. It compares both orientations, also tries inserting a new stop between existing stops, and chooses the largest positive feasible saving. Ties favor greater payload, then candidate priority and a stable order. A committed trip keeps all its pickups. A manual selection of up to six stops can still yield a feasible order with no distance savings. A failed check leaves the existing trip unchanged.
 
-Every trial starts from the later of shift start and current time at the saved starting pin. An early driver waits. The evaluation checks capacity, every pair of cargo requirements, each pickup window, maximum time from each collection to market including later waits, shift end and all market deadlines.
+Before departure, each trial starts at the latest of current time, shift start and the earliest requested pickup time on the proposed route. Active additions start at the current time from the parked position. An early driver waits. The evaluation checks capacity, every pair of cargo requirements, each pickup window, maximum time from each collection to market including later waits, shift end and all market deadlines.
 
 ### 4. Fixed-endpoint 2-opt
 
-The driver start and market stay fixed. The optimizer tries reversing each contiguous segment of pickups. It recalculates every directed road leg and the full timetable. It keeps the best feasible reduction, then repeats until no improvement exists or the iteration limit is reached. These heuristics do not guarantee a global optimum.
+The driver start and market stay fixed. The optimizer tries reversing each contiguous segment of pickups. It recalculates every directed road leg and the full timetable. It keeps the best feasible reduction, then repeats until no improvement exists or the iteration limit is reached. For a fixed set of up to six remaining pickups, ATPRO also evaluates all orders, up to 720, breaking distance ties by total duration. This gives the shortest feasible order for the supplied road matrix and constraints. It cannot predict traffic. Larger sets use bounded heuristics and can miss a better order. A separate test enumerates orders independently for 60 directed cases. See [route order tests](../apps/api/tests/route-orders.test.js).
 
 | Example | Separate trips | After merging | After 2-opt | Total saved |
 | --- | ---: | ---: | ---: | ---: |
@@ -115,7 +119,7 @@ In the two-stop example the best order was Banepa → Bhaktapur → Madhyapur Th
 
 A plan expires within five minutes, sooner if a selected invitation, pickup window or shift ends. Plans are in memory and expire on server restart. Acceptance checks the session, vehicle, selected request revisions, invitations, prior bookings, shift, elapsed time and route constraints again in one serialized store transaction. Two drivers may review one load. The first successful acceptance wins. Others must refresh.
 
-A truck with capacity left can add compatible bookings before departure. With driver proposals the farmer confirms the individual booking. **Start ride** locks the set of stops, recomputes the route from GPS or the saved start and sends each farmer an ETA. Drivers must confirm each stop in sequence before delivery. The API updates the trip and all assigned requests together. Use a single API process with this local JSON store.
+A truck with capacity left can add compatible bookings before departure. With driver proposals the farmer confirms the individual booking. **Start trip** recomputes the route from GPS or the saved start and sends each farmer an ETA. The driver can [add pickups while parked](RIDES.md#add-pickups-after-departure) with a fresh location. Loaded stops remain fixed. Drivers must confirm each stop in sequence before delivery. The API updates the trip and all assigned requests together. Use a single API process with this local JSON store.
 
 ## Code and verification
 

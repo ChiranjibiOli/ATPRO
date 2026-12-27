@@ -33,6 +33,7 @@ export type Screen =
   | { name: 'shift'; vehicleId?: string; date?: string }
   | { name: 'login'; email?: string }
   | { name: 'form'; existing?: TransportRequest }
+  | {name:'choose';tripId?:string}
   | { name: 'pickup' | 'ride' | 'monitor' | 'invitation' | 'pool'; id: string }
   | { name: 'detail'; id: string; source?: 'events' }
   | { name: 'plan'; plan: Plan };
