@@ -1,3 +1,4 @@
+import { MessageLink } from '../../src/components/Messages';
 import React from 'react';
 import { npr } from '../../src/components/Fare';
 import { Text, View } from 'react-native';
@@ -40,6 +41,7 @@ export function DriverOffersScreen({ id }: { id?: string }) {
               {o.pickupAt ? when(o.pickupAt) + ' NPT' : o.pickupDate}
               {o.distanceMeters !== undefined ? ' · ' + km(o.distanceMeters) + ' solo' : ''}
             </Text>
+            {o.fullLoad != null ? <Text style={s.label}>Full vehicle · {npr(o.fullLoad)}</Text> : null}
             {!id ? (
               <Button
                 label="View request"
@@ -51,6 +53,7 @@ export function DriverOffersScreen({ id }: { id?: string }) {
                 <Text style={s.tiny}>
                   {displayDate(o.pickupDate, 'BS')} · Until {when(o.expiresAt)} NPT
                 </Text>
+                <MessageLink id={o.requestId} vehicleId={o.vehicleId} />
                 {o.needsShift ? (
                   <Button
                     label="Set shift for this date"
@@ -156,6 +159,13 @@ export function PlanScreen({ plan: p }: { plan: Plan }) {
           ) : null}
         </View>
         <View style={s.line} />
+        {p.fare?.fareMode === 'shared' ? (
+          <Text style={s.tiny}>
+            {p.farmerCount}{' '}
+            {p.farmerCount === 1 ? 'farmer covers the whole truck' : 'farmers split unused space equally'} ·{' '}
+            {p.remainingKg} kg free
+          </Text>
+        ) : null}
         <Waypoint name={p.startName} detail={p.live ? 'Parked here' : 'Scheduled start'} />
         {p.live && p.loadedKg ? (
           <Text style={s.tiny}>
@@ -253,7 +263,10 @@ export function PlanScreen({ plan: p }: { plan: Plan }) {
             All stops fit the shift, cargo rules and delivery windows with {p.plannedLoadMinutes ?? 5} min
             loading per stop.
           </Text>
-          <Text style={s.tiny}>NPR 10/kg collected · OSRM · © OpenStreetMap contributors</Text>
+          <Text style={s.tiny}>
+            {p.fare?.fareMode === 'shared' ? 'Truck price includes unused space' : 'NPR 10/kg collected'} ·
+            OSRM · © OpenStreetMap contributors
+          </Text>
         </View>
       ) : null}
     </Page>

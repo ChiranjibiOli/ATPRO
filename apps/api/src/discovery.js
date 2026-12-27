@@ -1,4 +1,4 @@
-import { weightShare } from './fare-preview.js';
+import { weightShare, vehiclePrice } from './fare-preview.js';
 import { missingPins, validateCoordinates } from './geo.js';
 import { openPickup } from './requests.js';
 import { localDate, vehicleMatch } from './pooling.js';
@@ -67,7 +67,13 @@ export function publishPickup(db, r, now, announce, repaired = false) {
     const { distanceToPickup } = proximity(db, u, [v], r);
     const ready = new Date(Date.parse(r.pickupAt) + 345 * 60000).toISOString().slice(11, 16);
     const parts = [
-      r.productName + ' · ' + r.quantityKg + ' kg · NPR ' + weightShare(r.quantityKg).share,
+      r.productName +
+        ' · ' +
+        r.quantityKg +
+        ' kg · ' +
+        (r.fareMode === 'shared'
+          ? 'Full vehicle NPR ' + vehiclePrice(v).fullLoad
+          : 'NPR ' + weightShare(r.quantityKg).share),
       r.pickupAddress + ' → ' + r.marketName,
       localDate(r.pickupAt) + ' · ' + ready + ' NPT',
     ];

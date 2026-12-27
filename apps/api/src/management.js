@@ -101,6 +101,7 @@ function accountDetails(db, u, now) {
           Loaded: dateTime(a?.pickedUpAt),
           Delivered: dateTime(a?.deliveredAt),
           'Rate per kg': money(t?.perKg ?? a?.plannedShare?.perKg ?? r.historyReceipt?.perKg),
+          'Unused space': money(a?.emptyCost ?? a?.plannedShare?.emptyCost ?? r.historyReceipt?.emptyCost),
           Fare: money(a?.share ?? a?.plannedShare?.share ?? r.historyReceipt?.share),
           'Actual loaded weight': kg(a?.actualKg ?? r.historyReceipt?.actualKg),
           Created: dateTime(r.createdAt),
@@ -227,7 +228,9 @@ function accountDetails(db, u, now) {
             Driver: name(db, o.driverId),
             Vehicle: plate(db, o.vehicleId),
             'Estimated fare': money(
-              o.status === 'pending' && r ? weightShare(r.quantityKg).share : o.quote?.share,
+              o.status === 'pending' && r && r.fareMode !== 'shared'
+                ? weightShare(r.quantityKg).share
+                : o.quote?.share,
             ),
             Created: dateTime(o.createdAt),
           },
@@ -263,6 +266,8 @@ function retainReceipt(r, a, t) {
     actualKg: a.actualKg ?? a.weightKg,
     share: a.share,
     loadCost: a.loadCost,
+    emptyCost: a.emptyCost,
+    farmerTotal: a.farmerTotal,
     distanceCost: a.distanceCost,
     carriedMeters: a.carriedMeters,
     perKg: t.perKg,
@@ -310,7 +315,8 @@ function deleteRequest(db, r, stamp, notify, cleared) {
           notify(
             other.farmerId,
             'Route changed',
-            'A pickup was removed. The driver will review the route again.',
+            'A pickup was removed. The driver will review the route again.' +
+              (a.plannedShare ? ' Your new estimate is NPR ' + a.plannedShare.share + '.' : ''),
             { screen: 'detail', id: other.id },
           );
       }

@@ -20,6 +20,9 @@ export function previewRequestMatches(db, request, now = Date.now()) {
   const groupRequests = (db.requests ?? []).filter(
     (r) =>
       openPickup(r, now) &&
+      (r.id === request.id ||
+        r.fareMode !== 'shared' ||
+        (r.publishPickup && (r.allowProposals || r.openMatching))) &&
       normalizeMarket(r.marketName) === marketKey &&
       (!request.marketCoordinates ||
         !r.marketCoordinates ||

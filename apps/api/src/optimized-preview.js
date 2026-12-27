@@ -54,6 +54,7 @@ export async function optimizedFarmerPreview(
       (r) =>
         r.id !== request.id &&
         openPickup(r, now) &&
+        (r.fareMode !== 'shared' || (r.publishPickup && (r.allowProposals || r.openMatching))) &&
         marketKey(r.marketName) === marketKey(market.marketName) &&
         nepalDate(r.pickupAt) === matches.group.pickupDate &&
         grams(r.quantityKg) + grams(request.quantityKg) <= remaining &&
@@ -71,7 +72,7 @@ export async function optimizedFarmerPreview(
   const { improved, ownRoute } = route;
   const ownIndex = committed.length + 1;
   const ownPosition = improved.order.indexOf(ownIndex) + 1;
-  const fare = farePreview(vehicle, selectedRequests, improved.order);
+  const fare = farePreview(vehicle, selectedRequests, improved.order, match.onboard);
   return {
     ready: true,
     vehicleId: vehicle.id,

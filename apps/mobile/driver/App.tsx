@@ -1,4 +1,5 @@
 import { DocumentPhotos } from '../src/components/DocumentPhotos';
+import { PickupChat, Messages } from '../src/components/Messages';
 import React from 'react';
 import { AlertListener, EventsScreen } from './alerts';
 import { AppShell } from '../src/AppShell';
@@ -29,6 +30,8 @@ function entry(page: Screen) {
   return <DriverWelcome />;
 }
 function workspace(page: Screen) {
+  if (page.name === 'chat') return <PickupChat id={page.id} vehicleId={page.vehicleId} />;
+  if (page.name === 'messages') return <Messages />;
   switch (page.name) {
     case 'events':
       return <EventsScreen />;

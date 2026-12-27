@@ -1,12 +1,12 @@
 # Pickup alerts, shared routes and fares
 
-The Farmer, Driver and Admin apps share one API. **Every new trip uses NPR 10 per kg**. Road distance determines pickup order and travel time. A farmer's price depends on the weight collected.
+The Farmer, Driver and Admin apps share one API. For new posts the driver’s total is **NPR 10 × vehicle capacity in kg**. Farmers pay for the weight collected and split the unused space equally. Road distances affect the pickup order and travel time. See [calendar, prices and messages](SHARING.md).
 
 ## Try one 700 kg trip
 
 1. Open **Driver → Vehicle** and register a covered truck with 700 kg payload. After registration, open **Profile** to submit documents. Approve the test driver in **Admin → Reviews**. See [verification](#verify-people-and-vehicles) below.
 2. In Driver, open **Schedule** and save a start pin and shift for the pickup day. Give the driver enough time to reach the farms and market. Use a public meeting place at each farm.
-3. In two Farmer accounts, post 100 kg of tomatoes and 600 kg of cauliflower. Choose **Open matching** on both posts, standard handling, compatible times, the same date and the same market name **and pin**. Pin both pickups. Check the price estimate under Weight.
+3. In two Farmer accounts, post 100 kg of tomatoes and 600 kg of cauliflower. Choose **Open matching** with a 700 kg vehicle limit on both posts, standard handling, compatible times, the same date and the same market name **and pin**. Pin both pickups. Check the price estimate under Weight.
 4. Use **Home → Auto** to compare routes. Or open **Choose pickups**, tap the vehicle and one or more pickup cards, then **Check route**. The number beside Route shows selected kilograms and space left. Check the fare, distance and order before confirming. **How this route fits** shows the calculations.
 5. **Accept route** reserves space and sends each farmer a suggested pickup time. With **Review offers**, each farmer decides on their own offer first. To change the time spent loading, open **Trips → View booking → Loading time → Update schedule**. This also refreshes older bookings. Only farmers whose suggested minute or stop number changes get an update.
 6. Use **Practice trip** to step through a future booking without sending alerts or starting tracking. At the later of the first farmer’s pickup time and shift start, choose **Start trip** for GPS or **Start from saved pin**. ATPRO rechecks the entire route. If feasible, the driver sees the next stop and farmers receive live estimates.
@@ -18,7 +18,7 @@ The Farmer, Driver and Admin apps share one API. **Every new trip uses NPR 10 pe
 
 ## Kapan and Sukedhara example
 
-For a 700 kg truck, 150 kg from Kapan and 145 kg from Sukedhara leave 405 kg free. At NPR 10/kg the estimated split is NPR 1,500 and NPR 1,450. The demonstration below uses test accounts and simulated road times. The phone uses the saved pins and the routing service.
+For a 700 kg truck, 150 kg from Kapan and 145 kg from Sukedhara leave 405 kg free. If each load belongs to a different farmer, each pays an extra NPR 2,025 for unused space. Their shares are NPR 3,525 and NPR 3,475. One farmer posting both loads covers the entire NPR 7,000. The older route screenshots below illustrate the controls with test accounts, the previous weight-only fare and simulated roads. See the [current fare screens](SHARING.md#check-the-fare).
 
 | Select the truck and pickups | Review the order | Farmer’s suggested time |
 | --- | --- | --- |
@@ -44,7 +44,7 @@ The initial booking budgets five minutes of loading per stop. The saved loading 
 
 ## How much each farmer pays
 
-ATPRO estimates each share from booked kg and replaces that estimate with the weight the driver confirms at pickup. Each gram costs one paisa. The trip total is the sum of the individual fares. Unused space costs nothing. Changing the order, distance, or another farmer’s weight cannot change your price.
+ATPRO starts with the booked weight, then uses the weight the driver confirms at each pickup. On a full truck there is no unused space charge.
 
 | Pickup | Loaded | Charge |
 | --- | ---: | ---: |
@@ -52,13 +52,9 @@ ATPRO estimates each share from booked kg and replaces that estimate with the we
 | Cauliflower | 600 kg | NPR 6,000 |
 | Full truck | 700 kg | **NPR 7,000** |
 
-If the second farmer brings only 550 kg, that farmer pays NPR 5,500, the first still pays NPR 1,000 and the driver’s total becomes NPR 6,500. The route optimizer still looks for a shorter feasible journey. The driver benefits from consolidating work, while the farmer knows the unit price in advance.
+If the second farmer brings 550 kg, the 50 kg of unused capacity costs NPR 500. Each farmer pays an extra NPR 250, giving NPR 1,250 and NPR 5,750. The trip total stays at NPR 7,000. See [the fare calculation](SHARING.md#check-the-fare) for rounding and multiple posts.
 
-The API controls the price. Driver-supplied rates are ignored. Existing unstarted bookings are quoted at the new rate. Completed receipts and rides already underway keep their earlier terms. ATPRO calculates amounts due without taking payments.
-
-| Farmer enters weight | Driver reviews both shares | Farmer sees own fare |
-| --- | --- | --- |
-| ![Estimated charge](screens/pickup-price.png) | ![Charge per pickup](screens/route-review.png) | ![Booked farmer fare](screens/shared-fare.png) |
+The API controls the price. Existing weight-only posts and bookings keep their terms. Editing a post or rescheduling an expired booking requires reviewing the new terms. ATPRO calculates amounts due without taking payments.
 
 ## Find pickups
 

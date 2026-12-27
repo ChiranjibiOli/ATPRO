@@ -1,4 +1,4 @@
-import { PER_KG, weightShare, vehiclePrice } from './fare-preview.js';
+import { sharedFare, PER_KG, weightShare, vehiclePrice } from './fare-preview.js';
 import { verified } from './verification.js';
 import { validateCoordinates } from './geo.js';
 import { departureTime, routeStop, localDate, sameDestination, grams } from './pooling.js';
@@ -101,7 +101,25 @@ export function allocate(trip, stops) {
       0,
     ) / 1000;
   trip.weightKg = total / 1000;
-  trip.remainingKg = (Math.round(trip.capacityKg * 1000) - total) / 1000;
+  trip.remainingKg = (Math.floor(trip.capacityKg * 1000 + 1e-7) - total) / 1000;
+  if (trip.fareMode === 'shared') {
+    const quote = sharedFare(
+      trip.capacityKg,
+      stops.map((a, i) => ({ id: a.requestId, farmerId: a.farmerId, quantityKg: weights[i] / 1000 })),
+    );
+    trip.cost = quote.total;
+    stops.forEach((a, i) => {
+      const s = quote.shares[i];
+      Object.assign(a, {
+        share: s.share,
+        loadCost: s.loadCost,
+        distanceCost: 0,
+        emptyCost: s.emptyCost,
+        farmerTotal: s.farmerTotal,
+      });
+    });
+    return;
+  }
   // Retain the agreed charge only for rides already underway before the tariff changed.
   if (!(trip.status === 'in_transit' && trip.rate && !trip.perKg)) {
     trip.perKg = PER_KG;
@@ -272,9 +290,17 @@ export function releaseExpired(db, r, trip, reason = 'expired') {
     trip.twoOptMeters = 0;
     trip.capacityKg ??= db.vehicles.find((v) => v.id === trip.vehicleId).maximumWeightKg;
     trip.weightKg = rest.reduce((sum, a) => sum + grams(a.weightKg), 0) / 1000;
-    trip.remainingKg = (Math.round(trip.capacityKg * 1000) - grams(trip.weightKg)) / 1000;
+    trip.remainingKg = (Math.floor(trip.capacityKg * 1000 + 1e-7) - grams(trip.weightKg)) / 1000;
     trip.loadedKg = 0;
     trip.revision = (trip.revision ?? 1) + 1;
+    if (trip.fareMode === 'shared') {
+      const { shares, ...fare } = sharedFare(
+        trip.capacityKg,
+        rest.map((a) => ({ id: a.requestId, farmerId: a.farmerId, quantityKg: a.weightKg })),
+      );
+      trip.plannedFare = fare;
+      rest.forEach((a, i) => (a.plannedShare = shares[i]));
+    }
     trip.needsReplan = true;
     delete trip.estimatedDelivery;
     trip.distanceMeters = trip.durationSeconds = trip.savedMeters = 0;

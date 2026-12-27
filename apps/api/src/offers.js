@@ -1,3 +1,4 @@
+import { vehiclePrice } from './fare-preview.js';
 import { randomUUID } from 'node:crypto';
 import { departureTime, activeTrip, localDate, routeStop, vehicleMatch } from './pooling.js';
 import { missingPins } from './geo.js';
@@ -65,6 +66,7 @@ export function proposedOffer(db, request, ready, matrix, now) {
     offer: {
       id: randomUUID(),
       farmerId: request.farmerId,
+      fullLoad: request.fareMode === 'shared' ? vehiclePrice(vehicle).fullLoad : undefined,
       driverId: vehicle.driverId,
       shift: shiftKey(declaration),
       vehicleId: vehicle.id,

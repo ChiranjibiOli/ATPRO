@@ -59,6 +59,12 @@ export function validateTransportRequest(data, now = Date.now()) {
     fields.deliveryTime = 'Market deadline must be after pickup on the same day.';
   if (data?.openMatching === true && data?.publishPickup !== true)
     fields.openMatching = 'Use a public meeting place to allow matching.';
+  const limit = data?.maxTruckKg;
+  if (
+    (data?.openMatching === true || limit != null) &&
+    (!Number.isFinite(limit) || limit < data?.quantityKg || limit <= 0 || limit > 50000)
+  )
+    fields.maxTruckKg = 'Choose the largest vehicle you agree to pay for. It must fit this load.';
   const pickup = optionalCoordinates(data?.pickupCoordinates, 'pickupCoordinates');
   const market = optionalCoordinates(data?.marketCoordinates, 'marketCoordinates');
   Object.assign(fields, pickup.fields, market.fields);
@@ -75,6 +81,9 @@ export function validateTransportRequest(data, now = Date.now()) {
       quantityKg: data?.quantityKg,
       // Existing private addresses stay private until explicitly published.
       publishPickup: data?.publishPickup === true,
+      fareMode: 'shared',
+      maxTruckKg: limit ?? null,
+      shareDate: data?.publishPickup === true && data?.shareDate === true,
       pickupCoordinates: pickup.point,
       marketCoordinates: market.point,
       pickupAddress: typeof data?.pickupAddress === 'string' ? data.pickupAddress.trim() : '',

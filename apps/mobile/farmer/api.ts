@@ -78,19 +78,25 @@ export const farmerOptimizedPreview = (token: string, id: string, vehicleId?: st
     token,
   );
 
-export const createFarmerOffer = (token: string, requestId: string, vehicleId: string) =>
+export const createFarmerOffer = (token: string, requestId: string, vehicleId: string, maxFare?: number) =>
   apiRequest<{ offer: TransportOffer }>(
     '/api/farmer/requests/' + encodeURIComponent(requestId) + '/offers',
     'POST',
-    { vehicleId },
+    { vehicleId, maxFare },
     token,
   );
 
-export const requestDriver = (token: string, id: string, vehicleId: string, revision: number) =>
+export const requestDriver = (
+  token: string,
+  id: string,
+  vehicleId: string,
+  revision: number,
+  maxFare?: number,
+) =>
   apiRequest<{ offer: TransportOffer }>(
     '/api/farmer/requests/' + encodeURIComponent(id) + '/direct',
     'POST',
-    { vehicleId, revision },
+    { vehicleId, revision, maxFare },
     token,
   );
 
@@ -102,11 +108,11 @@ export const withdrawDirect = (token: string, id: string, offerId: string, revis
     token,
   );
 
-export const answerProposal = (token: string, id: string, decision: 'accept' | 'decline') =>
+export const answerProposal = (token: string, id: string, decision: 'accept' | 'decline', maxFare?: number) =>
   apiRequest<{ decision: string }>(
     '/api/farmer/proposals/' + encodeURIComponent(id) + '/' + decision,
     'POST',
-    {},
+    { maxFare },
     token,
   );
 

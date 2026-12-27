@@ -19,6 +19,7 @@ function listing(request) {
   return {
     id,
     productName,
+    fareMode: request.fareMode,
     category,
     quantityKg,
     handling,
@@ -70,6 +71,7 @@ export function board(db, admin, now, driverId, origin) {
         const info = {
           vehicleId: vehicle.id,
           plate: vehicle.registrationPlate,
+          fullLoad: r.fareMode === 'shared' ? vehiclePrice(vehicle).fullLoad : undefined,
           canPropose: !!proposal && !proposal.error && !offer,
           sent: !!sent,
         };
@@ -182,6 +184,7 @@ export function offerView(db, offer, now) {
   return {
     ...summary,
     direct: !!offer.direct,
+    fullLoad: offer.fullLoad,
     needsShift,
     productName: current ? request.productName : undefined,
     pickupAt: current ? request.pickupAt : undefined,
@@ -222,6 +225,7 @@ export function tripsFor(db, driverId, now = Date.now()) {
             actualKg: a.actualKg,
             share: a.share,
             loadCost: a.loadCost,
+            emptyCost: a.emptyCost,
             distanceCost: a.distanceCost,
             plannedShare: a.plannedShare,
             pickedUpAt: a.pickedUpAt,
@@ -281,6 +285,7 @@ export function tripsFor(db, driverId, now = Date.now()) {
         capacityKg: t.capacityKg ?? db.vehicles?.find((v) => v.id === vehicleId)?.maximumWeightKg,
         drivingSeconds: t.drivingSeconds,
         loadedKg: t.loadedKg,
+        fareMode: t.fareMode,
         perKg: t.perKg,
         fullLoad: t.fullLoad,
         cost: t.cost,
@@ -472,6 +477,7 @@ export function createPlanner(matrixProvider) {
       vehicle,
       group.map((i) => i.request),
       improved.order,
+      onboard,
     );
     const plan = {
       planId,
@@ -480,7 +486,13 @@ export function createPlanner(matrixProvider) {
       loadedCount: onboard.length,
       farmerCount: new Set([...onboard, ...selected.map((i) => i.request)].map((r) => r.farmerId)).size,
       plannedLoadMinutes: serviceSeconds / 60,
-      fare: { total: Math.round(quote.total * 100 + loadedGrams) / 100, ...vehiclePrice(vehicle) },
+      fare: {
+        total: quote.total,
+        fareMode: quote.fareMode,
+        farmerCount: quote.farmerCount,
+        emptyKg: quote.emptyKg,
+        ...vehiclePrice(vehicle),
+      },
       expiresAt: new Date(expires).toISOString(),
       marketName: market.marketName,
       startName: live ? 'Current position' : declaration.startAddress,
@@ -601,6 +613,7 @@ export function createPlanner(matrixProvider) {
     };
     Object.assign(trip, {
       needsReplan: false,
+      fareMode: plan.fare.fareMode,
       capacityKg: vehicle.maximumWeightKg,
       revision: (trip.revision ?? 0) + 1,
       updatedAt: stamp,
@@ -633,6 +646,7 @@ export function createPlanner(matrixProvider) {
     selected.forEach(({ request, offer, booked }, index) => {
       db.tripAssignments.push({
         tripId: trip.id,
+        farmerId: request.farmerId,
         requestId: request.id,
         sequence: onboard.length + index + 1,
         estimatedAt: new Date(start + 1000 * result.arrivalSeconds[index]).toISOString(),

@@ -20,6 +20,7 @@ export type Screen =
         | 'offers'
         | 'trips'
         | 'profile'
+        | 'messages'
         | 'events'
         | 'settings'
         | 'resetDemo'
@@ -33,6 +34,7 @@ export type Screen =
   | { name: 'shift'; vehicleId?: string; date?: string }
   | { name: 'login'; email?: string }
   | { name: 'form'; existing?: TransportRequest }
+  | {name:'chat';id:string;vehicleId:string}
   | {name:'choose';tripId?:string}
   | { name: 'pickup' | 'ride' | 'monitor' | 'invitation' | 'pool'; id: string }
   | { name: 'detail'; id: string; source?: 'events' }

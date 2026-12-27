@@ -1,3 +1,4 @@
+import { MessageLink } from '../../src/components/Messages';
 import React, { useState } from 'react';
 import { Text, View, Linking, StyleSheet } from 'react-native';
 import * as Location from 'expo-location';
@@ -394,6 +395,7 @@ function Itinerary({ t }: { t: Trip }) {
                 ? 'Suggested'
                 : 'Ready';
         const price = a.share ?? a.plannedShare?.share;
+        const emptyCost = a.emptyCost ?? a.plannedShare?.emptyCost;
         return (
           <View style={styles.stop} key={a.requestId}>
             <View style={s.row}>
@@ -407,6 +409,7 @@ function Itinerary({ t }: { t: Trip }) {
               <View style={s.grow}>
                 <Text style={s.label}>{a.pickupName}</Text>
                 {a.farmerName ? <Text style={s.tiny}>{a.farmerName}</Text> : null}
+                {t.status !== 'completed' ? <MessageLink id={a.requestId} vehicleId={t.vehicleId} /> : null}
               </View>
             </View>
             <View style={s.line} />
@@ -416,6 +419,9 @@ function Itinerary({ t }: { t: Trip }) {
               </Text>
               {price != null ? <Text style={[s.label, { color: c.green }]}>{npr(price)}</Text> : null}
             </View>
+            {emptyCost != null && emptyCost > 0 ? (
+              <Text style={s.tiny}>Includes {npr(emptyCost)} for unused space</Text>
+            ) : null}
             <View style={s.wrap}>
               {whenAt ? (
                 <Text style={s.tiny}>
@@ -446,7 +452,11 @@ function Itinerary({ t }: { t: Trip }) {
             {t.farmerCount ?? t.stops.length} {(t.farmerCount ?? t.stops.length) === 1 ? 'farmer' : 'farmers'}{' '}
             · {t.capacityKg} kg capacity
           </Text>
-          {t.perKg != null ? <Text style={s.body}>{npr(t.perKg)}/kg collected</Text> : null}
+          {t.perKg != null ? (
+            <Text style={s.body}>
+              {npr(t.perKg)}/kg {t.fareMode === 'shared' ? 'plus equally shared unused space' : 'collected'}
+            </Text>
+          ) : null}
           <Text style={s.body}>{t.loadMinutes ?? t.plannedLoadMinutes ?? 5} min loading per pickup</Text>
           {!t.needsReplan ? (
             <>

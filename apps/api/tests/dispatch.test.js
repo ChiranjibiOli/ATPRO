@@ -150,7 +150,8 @@ test('public registration, operator admin, boards, invitations, atomic shared tr
     startCoordinates: point(27.61),
   });
   const invite = async (token, r) =>
-    (await call(token, requests + '/' + r.id + '/offers', 201, { vehicleId: vehicle.id })).offer;
+    (await call(token, requests + '/' + r.id + '/offers', 201, { vehicleId: vehicle.id, maxFare: 5000 }))
+      .offer;
   const a = await invite(farmer, first);
   await invite(neighbor, second);
   await invite(farmer, extra);
@@ -198,19 +199,19 @@ test('public registration, operator admin, boards, invitations, atomic shared tr
   assert.equal(trip.stops.length, 2);
   assert.equal((await call(driver, board)).requests[0].id, extra.id);
   assert.equal((await call(admin, office)).summary.activeTrips, 1);
-  now=Date.parse('2029-06-02T03:45:00Z');
-  await call(driver,path+'/start',200,{revision:1,fullLoad:2000,rate:25,loadMinutes:5});
-  assert.equal((await call(admin,'admin/rides')).trips.length,1);
-  await call(farmer,'admin/rides',403);
-  await call(driver,path+'/location',200,{point:point(27.66)});
-  assert.equal((await call(admin,'admin/rides')).trips[0].location.point.latitude,27.66);
+  now = Date.parse('2029-06-02T03:45:00Z');
+  await call(driver, path + '/start', 200, { revision: 1, fullLoad: 2000, rate: 25, loadMinutes: 5 });
+  assert.equal((await call(admin, 'admin/rides')).trips.length, 1);
+  await call(farmer, 'admin/rides', 403);
+  await call(driver, path + '/location', 200, { point: point(27.66) });
+  assert.equal((await call(admin, 'admin/rides')).trips[0].location.point.latitude, 27.66);
   const pickup = (i) => path + '/pickups/' + trip.stops[i].requestId + '/confirm';
   await call(other, pickup(0), 404, {});
   await call(driver, pickup(1), 409, {});
-  await call(driver,pickup(0).replace('/confirm','/arrive'),200,{});
+  await call(driver, pickup(0).replace('/confirm', '/arrive'), 200, {});
   await call(driver, pickup(0), 200, {});
   await call(driver, path + '/deliver', 409, {});
-  await call(driver,pickup(1).replace('/confirm','/arrive'),200,{});
+  await call(driver, pickup(1).replace('/confirm', '/arrive'), 200, {});
   await call(driver, pickup(1), 200, {});
   await call(driver, path + '/deliver', 200, {});
   assert.equal((await call(farmer, requests + '/' + first.id)).progress.status, 'delivered');

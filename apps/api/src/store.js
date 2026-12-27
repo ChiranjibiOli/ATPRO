@@ -37,6 +37,9 @@ export class JsonStore {
           if (result.backup) {
             const before = await this.read();
             before.sessions = [];
+            // Do not retain temporary messages in a demo reset backup.
+            delete before.chats;
+            if(before.notifications)before.notifications=before.notifications.filter(e=>!e.data?.chatId);
             for (const u of before.users) {
             delete u.challenge;
             if (u.review?.photos) {

@@ -11,6 +11,10 @@ const registerAlerts = (token: string, device: string | null) =>
   apiRequest<{ enabled: boolean }>('/api/auth/notifications', 'POST', { token: device }, token);
 type Event = { id: string; title: string; body: string; at: string; data: Record<string, unknown> };
 function destination(data: Record<string, unknown>, app: string): Screen {
+  if (data.screen === 'chat' && typeof data.id === 'string' && typeof data.vehicleId === 'string')
+    return { name: 'chat', id: data.id, vehicleId: data.vehicleId };
+  if (app === 'driver' && data.screen === 'trips' && typeof data.id === 'string')
+    return { name: 'ride', id: data.id };
   if (app === 'driver' && data.screen === 'pickup' && typeof data.id === 'string')
     return { name: 'pickup', id: data.id };
   if (app === 'driver' && data.screen === 'invitation' && typeof data.id === 'string')
@@ -46,6 +50,7 @@ export function EventsScreen() {
   ].sort((a, b) => b.at.localeCompare(a.at));
   return (
     <Page title="Alerts" feed={feed}>
+      <Button label="Messages" variant="secondary" onPress={() => go({ name: 'messages' })} />
       {app === 'farmer' ? (
         <View
           style={[
@@ -179,9 +184,16 @@ export function AlertListener() {
     if (!previous || (push && alertsEnabled) || page.name === 'events') return;
     const entry = events.find(
       (e) =>
-        !previous.has(e.id) && ['pickup', 'invitation', 'detail', 'trips'].includes(String(e.data.screen)),
+        !previous.has(e.id) &&
+        ['pickup', 'invitation', 'detail', 'trips', 'chat'].includes(String(e.data.screen)),
     );
-    if (entry && !('id' in page && page.id === entry.data.id)) setBanner(entry);
+    if (entry) {
+      const samePage =
+        'id' in page &&
+        page.id === entry.data.id &&
+        (entry.data.screen !== 'chat' || (page.name === 'chat' && page.vehicleId === entry.data.vehicleId));
+      if (!samePage) setBanner(entry);
+    }
   }, [feed.data]);
   useEffect(() => {
     if (!banner) return;

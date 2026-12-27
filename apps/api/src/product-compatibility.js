@@ -3,6 +3,7 @@ const classes = new Set(['standard', 'fragile', 'chilled']);
 export const odorClasses = new Set(['neutral', 'strong_odor', 'odor_sensitive']);
 
 export function compatibleHandlingPair(a, b) {
+  if ((a?.fareMode === 'shared') !== (b?.fareMode === 'shared')) return false;
   if (!classes.has(a?.handling) || a.handling !== b?.handling) return false;
   const x = a.odor ?? 'neutral',
     y = b.odor ?? 'neutral';

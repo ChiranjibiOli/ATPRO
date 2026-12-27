@@ -12,6 +12,7 @@ type Props = {
   onChange: (v: string) => void;
   error?: string;
   optional?: boolean;
+  highlighted?: string[];
 };
 const styles = StyleSheet.create({
   cover: { flex: 1, backgroundColor: 'rgba(4,29,25,.52)', justifyContent: 'flex-end' },
@@ -52,7 +53,7 @@ function Sheet({ title, close, children }: { title: string; close: () => void; c
     </Modal>
   );
 }
-export function DateField({ label, value, onChange, error, optional }: Props) {
+export function DateField({ label, value, onChange, error, optional, highlighted }: Props) {
   const today = dateAhead(0),
     last = dateAhead(365);
   const [visible, setVisible] = useState(false),
@@ -131,14 +132,15 @@ export function DateField({ label, value, onChange, error, optional }: Props) {
             ))}
             {grid.days.map((day, i) => {
               const disabled = day < today || day > last,
-                active = day === value;
+                active = day === value,
+                shared = !disabled && highlighted?.includes(day);
               return (
                 <Pressable
                   key={day}
                   description="Select this calendar date in Nepal time."
                   accessibilityRole="button"
                   accessibilityState={{ disabled, selected: active }}
-                  accessibilityLabel={displayDate(day, era)}
+                  accessibilityLabel={displayDate(day, era) + (shared ? ' · Shared pickups' : '')}
                   disabled={disabled}
                   onPress={() => choose(day)}
                   style={[styles.cell, { width: '14.285%' }]}
@@ -147,17 +149,36 @@ export function DateField({ label, value, onChange, error, optional }: Props) {
                     style={[
                       styles.dot,
                       day === today && { borderColor: c.green, borderWidth: 1 },
+                      shared && { backgroundColor: c.mint },
                       active && { backgroundColor: c.pine },
                     ]}
                   >
                     <Text style={[s.label, disabled && { opacity: 0.24 }, active && { color: c.white }]}>
                       {i + 1}
                     </Text>
+                    {shared ? (
+                      <View
+                        style={{
+                          width: 6,
+                          height: 6,
+                          borderRadius: 3,
+                          position: 'absolute',
+                          bottom: 3,
+                          backgroundColor: active ? c.lime : c.green,
+                        }}
+                      />
+                    ) : null}
                   </View>
                 </Pressable>
               );
             })}
           </View>
+          {highlighted?.length ? (
+            <View style={s.row}>
+              <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: c.green }} />
+              <Text style={s.tiny}>Other farmers have pickups on these dates</Text>
+            </View>
+          ) : null}
           <View style={s.between}>
             <Pressable title="Today" onPress={() => choose(today)}>
               <Text style={[s.label, styles.clear]}>Today</Text>

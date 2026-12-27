@@ -1,4 +1,6 @@
-import { weightShare } from './fare-preview.js';
+import { calendarDays, sharedTripAlert } from './community.js';
+import { pickupChat, listChats, cleanChats } from './messages.js';
+import { joinQuote, fareAgreed } from './fare-preview.js';
 import { departureTime } from './pooling.js';
 import { nepalPickupAt, openPickup } from './requests.js';
 import { randomUUID } from 'node:crypto';
@@ -31,7 +33,12 @@ export function createOperations({
     );
     // Keep names and produce details off lock screens.
     const preview =
-      title === 'Ride started' ? body.split(' · ').slice(-2).join(' · ') : 'Open ATPRO to view details.';
+      title === 'Ride started'
+        ? body
+            .split(' · ')
+            .filter((part) => part.startsWith('Pickup ') || part.startsWith('Market '))
+            .join(' · ')
+        : 'Open ATPRO to view details.';
     const messages = [...tokens].map((to) => ({
       to,
       title,
@@ -52,6 +59,8 @@ export function createOperations({
   }
   function notifyTrip(db, tripId, event, onlyId) {
     const trip = db.trips.find((t) => t.id === tripId);
+    if (event === 'Booking confirmed' || event === 'Route changed')
+      sharedTripAlert(db, trip, now(), announce);
     for (const a of ordered(db, tripId)) {
       if (onlyId && a.requestId !== onlyId) continue;
       const r = db.requests.find((x) => x.id === a.requestId);
@@ -78,6 +87,13 @@ export function createOperations({
           ' · Market ' +
           npt(trip.estimatedDelivery);
       if (event === 'Loaded') message = r.productName + ' · ' + a.actualKg + ' kg';
+      const fare = a.plannedShare ?? a;
+      if (trip.fareMode === 'shared' && fare.share != null) {
+        message +=
+          ' · This pickup NPR ' + fare.share + ' including NPR ' + fare.emptyCost + ' for unused space';
+        if (fare.farmerTotal !== fare.share) message += ' · Your total NPR ' + fare.farmerTotal;
+        if (trip.status === 'accepted') message += ' · Alone you cover NPR ' + trip.fullLoad + '.';
+      }
       announce(db, r.farmerId, event, message, { screen: 'detail', id: r.id });
     }
   }
@@ -100,6 +116,9 @@ export function createOperations({
     return result.value;
   }
   async function handle(req, path, bodyJson) {
+    const calendar = path === '/api/farmer/calendar';
+    const inbox = path === '/api/auth/chats';
+    const chat = /^\/api\/auth\/chats\/([\da-f-]{36})\/([\da-f-]{36})$/.exec(path);
     const start = /^\/api\/driver\/trips\/([\da-f-]{36})\/start$/.exec(path);
     const preview = /^\/api\/driver\/trips\/([\da-f-]{36})\/(preview|schedule)$/.exec(path);
     const arrival = /^\/api\/driver\/trips\/([\da-f-]{36})\/pickups\/([\da-f-]{36})\/arrive$/.exec(path);
@@ -108,8 +127,24 @@ export function createOperations({
     const admin = path === '/api/admin/rides';
     const notices = path === '/api/auth/notifications';
     const password = path === '/api/auth/password';
-    if (!start && !preview && !arrival && !propose && !decision && !admin && !notices && !password) return;
-    if (req.method !== (admin ? 'GET' : 'POST') && !(notices && req.method === 'GET'))
+    if (
+      !chat &&
+      !inbox &&
+      !calendar &&
+      !start &&
+      !preview &&
+      !arrival &&
+      !propose &&
+      !decision &&
+      !admin &&
+      !notices &&
+      !password
+    )
+      return;
+    if (
+      req.method !== (admin || calendar || inbox ? 'GET' : 'POST') &&
+      !((notices || chat) && req.method === 'GET')
+    )
       return { status: 405, error: 'Method not allowed.' };
     const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? '')?.[1];
     if (!token) return expired;
@@ -121,6 +156,24 @@ export function createOperations({
       id = session(db)?.userId;
     const user = id && db.users.find((u) => u.id === id);
     if (!user) return expired;
+    if (calendar)
+      return user.role === 'farmer'
+        ? { status: 200, days: calendarDays(db, id, now()) }
+        : { status: 403, error: 'Farmer access required.' };
+    if (chat || inbox) {
+      if (!['driver', 'farmer'].includes(user.role)) return { status: 403, error: 'Private conversation.' };
+      cleanChats(db, now());
+      if (inbox) return { status: 200, chats: listChats(db, user, now()) };
+      if (req.method === 'GET') return pickupChat(db, user, chat[1], chat[2], now());
+      if (!limiter('message:' + id))
+        return { status: 429, error: 'Please wait before sending another message.' };
+      const input = await bodyJson(req);
+      return commit((data) => {
+        const sender = data.users.find((u) => u.id === session(data)?.userId && u.id === id);
+        if (!sender) return expired;
+        return pickupChat(data, sender, chat[1], chat[2], now(), input ?? {}, announce);
+      });
+    }
     if (!password && !notices && user.role !== (admin ? 'admin' : decision ? 'farmer' : 'driver'))
       return { status: 403, error: 'Access denied.' };
     const save = (action) => commit((data) => (session(data)?.userId === id ? action(data) : expired));
@@ -138,6 +191,7 @@ export function createOperations({
       return { status: 200, trips };
     }
     if (notices && req.method === 'GET') {
+      cleanChats(db, now());
       const own = (db.requests ?? []).filter((r) => r.farmerId === id);
       const archived = new Set(own.filter((r) => r.archivedAt).map((r) => r.id));
       const history =
@@ -162,6 +216,10 @@ export function createOperations({
         .filter(
           (e) =>
             e.userId === id &&
+            (!e.data?.spaceFor ||
+              db.requests.some(
+                (r) => r.id === e.data.id && r.revision === e.data.revision && openPickup(r, now()),
+              )) &&
             (e.data?.screen !== 'pickup' ||
               db.requests?.some(
                 (r) => r.id === e.data.id && r.revision === e.data.revision && openPickup(r, now()),
@@ -171,12 +229,23 @@ export function createOperations({
         .map(({ userId, ...e }) => e);
       if (user.role === 'driver')
         for (const o of db.offers ?? [])
-          if (o.driverId === id)
+          if (
+            o.driverId === id &&
+            o.status === 'proposed' &&
+            Date.parse(o.expiresAt) > now() &&
+            db.requests.some(
+              (r) => r.id === o.requestId && openPickup(r, now()) && (r.revision ?? 1) === o.requestRevision,
+            )
+          )
             events.push({
               id: o.id,
               at: o.createdAt,
               title: 'Pickup request',
-              body: o.weightKg + ' kg · ' + o.pickupDate,
+              body:
+                o.weightKg +
+                ' kg · ' +
+                o.pickupDate +
+                (o.fullLoad != null ? ' · Vehicle NPR ' + o.fullLoad : ''),
               data: { screen: 'invitation', id: o.id },
             });
       return {
@@ -256,7 +325,7 @@ export function createOperations({
               a.estimatedAt?.slice(0, 16) !== estimatedAt.slice(0, 16)
             )
               changed.push(a.requestId);
-            Object.assign(a, { sequence, estimatedAt, plannedShare: weightShare(a.weightKg) });
+            Object.assign(a, { sequence, estimatedAt });
           }
           for (const field of [
             'startPoint',
@@ -276,7 +345,12 @@ export function createOperations({
           Object.assign(fresh.trip, {
             updatedAt: new Date(now()).toISOString(),
             plannedLoadMinutes: input.loadMinutes,
-            plannedFare: { total: trip.cost, perKg: trip.perKg, fullLoad: trip.fullLoad },
+            plannedFare: {
+              ...fresh.trip.plannedFare,
+              total: trip.cost,
+              perKg: trip.perKg,
+              fullLoad: trip.fullLoad,
+            },
             needsReplan: false,
           });
           for (const requestId of changed) notifyTrip(data, trip.id, 'Pickup time updated', requestId);
@@ -329,6 +403,8 @@ export function createOperations({
     const target = proposalTarget(db, driverId, requestId, vehicleId, now());
     if (!target || (decision && target.shift !== bid.shift)) return stale;
     const approved = decision?.[2] === 'accept';
+    if (approved && !fareAgreed(r, target.v, input.maxFare))
+      return { status: 409, error: 'Confirm the full price if no other farmer joins.' };
     let review;
     if (target.pendingPins && (approved || (propose && input.pendingPins !== true)))
       return { status: 409, error: 'The farmer must confirm the missing map pins before booking.' };
@@ -341,7 +417,7 @@ export function createOperations({
       if (!fresh || target.shift !== fresh.shift || r.revision !== fresh.r.revision) return stale;
       if (propose) {
         const quote = target.pendingPins
-          ? weightShare(r.quantityKg)
+          ? joinQuote(data, fresh.v, fresh.r, fresh.trip)
           : review.plan.stops.find((s) => s.id === requestId)?.quote;
         const sent = storeBid(data, id, requestId, input, now(), target.shift, quote);
         if (sent.status === 201)
@@ -349,7 +425,20 @@ export function createOperations({
             data,
             r.farmerId,
             target.pendingPins ? 'Offer received · Add map pin' : 'Pickup offer',
-            user.name + ' · ' + r.productName,
+            user.name +
+              ' · ' +
+              r.productName +
+              ' · ' +
+              r.quantityKg +
+              ' kg' +
+              (quote?.emptyCost != null
+                ? ' · Estimate NPR ' +
+                  quote.share +
+                  ' · If you are the only farmer, you pay NPR ' +
+                  quote.fullLoad +
+                  '.'
+                : ''),
+
             {
               screen: 'detail',
               id: r.id,
@@ -360,9 +449,11 @@ export function createOperations({
       }
       const pending = currentBids(data, fresh.r).find((b) => b.id === bid.id);
       if (!pending) return stale;
+      let tripId;
       if (approved) {
         const booked = planner.accept(data, driverId, review.plan.planId, now());
         if (booked.status !== 200) return booked;
+        tripId = booked.trip.id;
         notifyTrip(
           data,
           booked.trip.id,
@@ -374,11 +465,43 @@ export function createOperations({
         data,
         driverId,
         approved ? 'Pickup approved' : 'Pickup declined',
-        r.productName + ' · ' + r.quantityKg + ' kg',
-        { screen: approved ? 'trips' : 'dashboard', requestId: r.id, offerId: bid.id },
+        r.productName +
+          ' · ' +
+          r.quantityKg +
+          ' kg' +
+          (approved
+            ? ' · Truck total NPR ' +
+              review.plan.fare.total +
+              ' · ' +
+              review.plan.farmerCount +
+              (review.plan.farmerCount === 1 ? ' farmer' : ' farmers')
+            : ''),
+        { screen: approved ? 'trips' : 'dashboard', id: tripId, requestId: r.id, offerId: bid.id },
       );
       return { status: 200, decision: pending.status };
     });
   }
-  return { handle, commit, notifyTrip, announce };
+  function bookedTrip(db, tripId) {
+    const trip = db.trips.find((t) => t.id === tripId);
+    const live = trip.status === 'in_transit';
+    notifyTrip(db, tripId, live ? 'Route updated' : 'Booking confirmed');
+    const farmers = new Set(
+      ordered(db, tripId).map((a) => a.farmerId ?? db.requests.find((r) => r.id === a.requestId)?.farmerId),
+    ).size;
+    announce(
+      db,
+      trip.driverId,
+      live ? 'Route updated' : 'Trip booked',
+      trip.marketName +
+        ' · ' +
+        farmers +
+        (farmers === 1 ? ' farmer' : ' farmers') +
+        ' · ' +
+        trip.weightKg +
+        ' kg · NPR ' +
+        (trip.plannedFare?.total ?? trip.cost),
+      { screen: 'trips', id: tripId },
+    );
+  }
+  return { handle, commit, notifyTrip, announce, bookedTrip };
 }

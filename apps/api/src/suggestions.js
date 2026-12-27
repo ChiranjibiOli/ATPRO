@@ -23,12 +23,19 @@ function eligibleGroups(db, driverId, listings, now, allowSolo) {
           x.vehicle === vehicle &&
           x.date === date &&
           x.handling === r.handling &&
+          x.fareMode === r.fareMode &&
           sameDestination(r, x.market),
       );
       if (!g) {
         const ready = offerReadiness(db, r, vehicle.id, now);
         if (ready.error) continue;
-        g = { ...ready, market: ready.destination ?? r, handling: r.handling, items: [] };
+        g = {
+          ...ready,
+          market: ready.destination ?? r,
+          fareMode: r.fareMode,
+          handling: r.handling,
+          items: [],
+        };
         groups.push(g);
       }
       g.items.push({ r, action: match.reason ? (match.sent ? 'sent' : 'offer') : 'review' });
@@ -112,7 +119,9 @@ function alternatives(g, matrix, items, allowSolo, exact) {
         legMeters: roads.distancesMeters[improved.order[j - 1] ?? 0][i],
       };
     });
-    const farmers = new Set(improved.order.map((i) => requests[i - 1].farmerId)).size;
+    const farmers = new Set(
+      [...(g.onboard ?? []), ...improved.order.map((i) => requests[i - 1])].map((r) => r.farmerId),
+    ).size;
     if (exact && stops.length !== pool.length) continue;
     if (stops.length === 1 ? !allowSolo : improved.distanceMeters >= separateMeters && !exact) continue;
     const key = stops
@@ -141,8 +150,7 @@ function alternatives(g, matrix, items, allowSolo, exact) {
       durationSeconds: improved.durationSeconds,
       savedMeters: Math.max(0, separateMeters - improved.distanceMeters),
       marketLegMeters: roads.distancesMeters[improved.order.at(-1)].at(-1),
-      total:
-        Math.round(farePreview(vehicle, requests, improved.order).total * 100 + (g.loadedGrams ?? 0)) / 100,
+      total: farePreview(vehicle, requests, improved.order, g.onboard).total,
       // Preserve the selected savings seed for a reproducible review.
       seed: requests[offset].id,
       stops,
@@ -192,7 +200,7 @@ function pendingLoads(db, driverId, listings, now) {
       if (candidates.length + load.committed.length < 2) continue;
       const key = JSON.stringify([vehicle.id, ...candidates.map((r) => r.id).sort()]);
       if (options.has(key)) continue;
-      const all = [...load.committed, ...candidates];
+      const all = [...load.committed, ...candidates.map((row) => byId.get(row.id))];
       weight += capacity(vehicle) - load.remaining;
       if (weight > capacity(vehicle) || !compatibleHandlingLoad(all)) continue;
       options.set(key, {

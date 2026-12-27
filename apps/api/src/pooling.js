@@ -103,7 +103,11 @@ export function vehicleMatch(db, request, vehicle, now, { pendingPins = false } 
       !verified(db.users.find((u) => u.id === request.farmerId)))
   )
     reasons.push('Both accounts and this vehicle require verification.');
-  if (!declaration && (vehicle.status !== 'registered' || grams(request.quantityKg) > capacity(vehicle)))
+  if (
+    (!declaration && vehicle.status !== 'registered') ||
+    (grams(request.quantityKg) > capacity(vehicle) &&
+      (!declaration || request.quantityKg <= vehicle.maximumWeightKg))
+  )
     reasons.push('Vehicle or payload unavailable.');
   if (request.handling === 'chilled' && vehicle.bodyType !== 'refrigerated')
     reasons.push('Chilled produce requires a refrigerated vehicle.');
@@ -114,7 +118,15 @@ export function vehicleMatch(db, request, vehicle, now, { pendingPins = false } 
     !['vegetable', 'fruit', 'grain', 'other'].includes(request.category)
   )
     reasons.push('Unsupported product or handling.');
+  if (
+    request.fareMode === 'shared' &&
+    request.maxTruckKg != null &&
+    vehicle.maximumWeightKg > request.maxTruckKg
+  )
+    reasons.push('This vehicle exceeds the farmer’s agreed maximum price.');
   const load = loadFor(db, vehicle, date, now);
+  if (load.trip && (load.trip.fareMode === 'shared') !== (request.fareMode === 'shared'))
+    reasons.push('This trip has different fare terms. Finish it first.');
   if (load.error) reasons.push(load.error);
   else if (load.trip) {
     // A provisional offer can refer to the same named market. A road plan

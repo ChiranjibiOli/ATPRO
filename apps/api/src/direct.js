@@ -1,4 +1,4 @@
-import { vehiclePrice } from './fare-preview.js';
+import { vehiclePrice, joinQuote, fareAgreed } from './fare-preview.js';
 import { verified } from './verification.js';
 import { randomUUID } from 'node:crypto';
 import { validateCoordinates } from './geo.js';
@@ -21,6 +21,17 @@ export function directoryEntry(db, request, vehicle, now) {
     canRequest,
     startPinned,
     joiningTrip: !!trip,
+    quote: canRequest ? joinQuote(db, vehicle, request, trip) : undefined,
+    bookedPickups: canRequest && trip ? trip.stopCount : 0,
+    bookedFarmers:
+      canRequest && trip
+        ? new Set(
+            (db.tripAssignments ?? [])
+              .filter((a) => a.tripId === trip.id)
+              .map((a) => db.requests.find((x) => x.id === a.requestId)?.farmerId),
+          ).size
+        : 0,
+    bookedKg: canRequest && trip ? trip.weightKg : 0,
     remainingWeightKg: (remaining ?? 0) / 1000,
     eligible: reasons.length === 0,
     reasons,
@@ -77,9 +88,12 @@ export function directRequest(db, farmerId, id, input, now) {
     return { status: 409, error: 'Pin both public places first.' };
   const entry = directoryEntry(db, request, vehicle, now);
   if (!entry.canRequest) return { status: 409, error: 'This vehicle cannot take that load or date.' };
+  if (!fareAgreed(request, vehicle, input.maxFare))
+    return { status: 409, error: 'Review and confirm the full vehicle price.' };
   const stamp = new Date(now).toISOString();
   // A direct request supersedes older invitations and any open-match plan.
   Object.assign(request, {
+    shareDate: false,
     allowProposals: false,
     openMatching: false,
     revision: input.revision + 1,
@@ -88,6 +102,7 @@ export function directRequest(db, farmerId, id, input, now) {
   const offer = {
     id: randomUUID(),
     direct: true,
+    fullLoad: request.fareMode === 'shared' ? entry.fullLoad : undefined,
     driverId: vehicle.driverId,
     vehicleId: vehicle.id,
     farmerId,
@@ -147,7 +162,15 @@ export async function notifyDriver(store, offerId, now, send) {
   const messages = [...new Set(tokens)].map((to) => ({
     to,
     title: 'New pickup request',
-    body: r.quantityKg + ' kg · ' + offer.pickupDate + ' · ' + time + ' NPT. Open to review.',
+    body:
+      r.quantityKg +
+      ' kg · ' +
+      offer.pickupDate +
+      ' · ' +
+      time +
+      ' NPT.' +
+      (offer.fullLoad != null ? ' Vehicle NPR ' + offer.fullLoad + '.' : '') +
+      ' Open to review.',
     sound: 'default',
     channelId: 'requests',
     data: { screen: 'invitation', id: offer.id },

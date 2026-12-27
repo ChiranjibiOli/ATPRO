@@ -67,6 +67,8 @@ export type FarmerOverview = {
 
 export type Coordinates = { latitude: number; longitude: number };
 export type RequestInput = {
+  shareDate?:boolean;
+  maxTruckKg?:number|null;
   productName: string;
   category: 'vegetable' | 'fruit' | 'grain' | 'other';
   handling: 'standard' | 'fragile' | 'chilled';
@@ -84,10 +86,11 @@ export type RequestInput = {
   pickupTime: string;
   maxTransitHours: number;
 };
-export type FareShare = {weightKg:number;perKg:number;share:number;loadCost:number;distanceCost:number};
-export type FareTotal = {total:number;perKg:number;fullLoad:number};
+export type FareShare = {emptyCost?:number;farmerTotal?:number;farmerCount?:number;fullLoad?:number;emptyKg?:number;weightKg:number;perKg:number;share:number;loadCost:number;distanceCost:number};
+export type FareTotal = {fareMode?:'shared';emptyKg?:number;farmerCount?:number;total:number;perKg:number;fullLoad:number};
 export type HistoryEntry = {id:string;status:'delivered'|'cancelled';productName:string;quantityKg:number;marketName:string;at:string;fare?:number};
 export type TransportRequest = Omit<RequestInput, 'pickupDate' | 'pickupTime' | 'deliveryTime'> & {
+  fareMode?:'shared';
   proposalCount?: number;
   canReschedule?: boolean;
   canCancel?:boolean;
@@ -158,6 +161,10 @@ export type RequestMatchPreview = {
     startPinned?: boolean;
     remainingWeightKg?: number;
     joiningTrip?: boolean;
+    bookedPickups?:number;
+    bookedFarmers?:number;
+    bookedKg?:number;
+    quote?:FareShare;
     eligible: boolean;
     reasons: string[];
   }>;
@@ -207,6 +214,7 @@ export type FarmerOptimizedPreview =
     };
 
 export type TransportOffer = {
+  fullLoad?:number;
   direct?: boolean;
   farmerVerified?: boolean;
   needsShift?: boolean;
@@ -231,6 +239,7 @@ export type TransportOffer = {
 
 export type Position = { point: Coordinates; updatedAt: string };
 export type TripProgress = {
+  vehicleId?:string;emptyCost?:number;farmerTotal?:number;
   plannedShare?:FareShare;
   needsReplan?:boolean;
   tripId?: string;
@@ -291,6 +300,7 @@ export type Listing = Pick<
   | 'maxTransitHours'
 > & {
   pickupName: string | null;
+  fareMode?:'shared';
   missingPins?: ('pickup' | 'market')[];
   revision?: number;
   allowProposals?: boolean;
@@ -312,6 +322,7 @@ export type Listing = Pick<
     invited?: boolean;
     extending?: boolean;
     extendingTripId?: string;
+    fullLoad?:number;
     canPropose?: boolean;
     sent?: boolean;
     reason?: string;
@@ -359,6 +370,7 @@ export type Plan = {
   stops: (Listing & { legMeters?: number; estimatedAt: string; booked: boolean; quote?:FareShare })[];
 };
 export type Trip = {
+  fareMode?:'shared';
   departAt?:string;
   suggestedDelivery?:string;
   shiftStart?: string;
@@ -405,6 +417,7 @@ export type Trip = {
     arrivedAt?: string;
     pickedUpAt?: string;
     share?: number;
+    emptyCost?:number;
     plannedShare?:FareShare;
     status: 'pending_pickup' | 'picked_up' | 'delivered';
     weightKg: number;

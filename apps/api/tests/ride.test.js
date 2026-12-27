@@ -65,7 +65,7 @@ test('a new origin at departure reverses the pickup order and includes loading a
   assert.equal(assignments[1].share, 1000);
   assert.equal(assignments[0].share, 1000);
 });
-test('actual kg change only that farmer’s fare and totals reconcile in paisa', () => {
+test('on legacy bookings, actual kg change only that farmer’s fare and totals reconcile in paisa', () => {
   const trip = { capacityKg: 800, rate: 31.22, fullLoad: 1200.23 };
   const stops = [1, 2, 3].map((n) => ({
     weightKg: 90.33 * n,
@@ -134,4 +134,52 @@ test('a ride already on the road before the pricing change can finish on its ori
     stops.map((s) => s.share),
     [900, 520],
   );
+});
+
+test('unused truck cost is equal per distinct farmer down to the paisa', async () => {
+  const { sharedFare } = await import('../src/fare-preview.js');
+  const cases = [
+    [[500], [10000]],
+    [
+      [600, 300],
+      [6500, 3500],
+    ],
+    [
+      [300, 200, 100],
+      [4333.34, 3333.33, 2333.33],
+    ],
+    [
+      [600, 400],
+      [6000, 4000],
+    ],
+    [
+      [0.001, 999.999],
+      [0.01, 9999.99],
+    ],
+  ];
+  for (const [weights, expected] of cases) {
+    const loads = weights.map((quantityKg, i) => ({ quantityKg, id: 'request' + i, farmerId: 'farmer' + i }));
+    const { total, shares } = sharedFare(1000, loads);
+    assert.equal(total, 10000);
+    assert.equal(
+      shares.reduce((sum, x) => sum + Math.round(x.share * 100), 0),
+      1000000,
+    );
+    assert.deepEqual(
+      shares.map((x) => x.share),
+      expected,
+    );
+    assert.deepEqual(sharedFare(1000, loads.reverse()).shares.reverse(), shares);
+  }
+  const repeat = [
+    { id: 'p1', farmerId: 'A', quantityKg: 450 },
+    { id: 'p2', farmerId: 'A', quantityKg: 150 },
+    { id: 'p3', farmerId: 'B', quantityKg: 300 },
+  ];
+  const { shares, farmerCount } = sharedFare(1000, repeat);
+  assert.equal(farmerCount, 2);
+  assert.equal(shares[0].share + shares[1].share, 6500);
+  assert.equal(shares[0].farmerTotal, 6500);
+  assert.equal(shares[2].share, 3500);
+  assert.throws(() => sharedFare(899.999, repeat), RangeError);
 });

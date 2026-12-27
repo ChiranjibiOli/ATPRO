@@ -53,7 +53,7 @@ export function BottomNav({ select }: { select: (target: Screen) => void }) {
   const current =
     app === 'admin' && ['users', 'member', 'activity', 'record', 'profile', 'resetDemo'].includes(page.name)
       ? 'settings'
-      : page.name === 'detail' && page.source === 'events'
+      : page.name==='messages'||page.name==='chat'||(page.name === 'detail' && page.source === 'events')
         ? 'events'
         : page.name === 'ride' || page.name === 'pool' || page.name === 'plan'
           ? 'trips'

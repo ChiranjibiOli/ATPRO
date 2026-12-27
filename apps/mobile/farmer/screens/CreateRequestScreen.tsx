@@ -5,14 +5,21 @@ import { createFarmerRequest, updateFarmerRequest, type RequestInput, type Trans
 import { dateAhead, nepal, type Place } from '../../src/domain/forms';
 import { Button, Choices, confirmAction, Field, Note, Page, s } from '../../src/components/ui';
 import { DateField, TimeField } from '../../src/components/Schedule';
-import {WeightPrice} from '../../src/components/Fare';
+import { SharedDates, type Groups } from './SharedDates';
+import { apiRequest } from '../../src/auth/client';
+import { WeightPrice, npr } from '../../src/components/Fare';
 import { PlaceField } from '../../src/components/PlaceField';
-import { useNav, useTask } from '../../src/navigation';
+import { useNav, useTask, useFeed } from '../../src/navigation';
 
 export function CreateRequestScreen({ existing: r }: { existing?: TransportRequest }) {
   const { token, replace, back } = useNav(),
     task = useTask(),
     errors = task.fields;
+  const calendar = useFeed(
+    () => apiRequest<{ days: Groups }>('/api/farmer/calendar', 'GET', undefined, token),
+    20000,
+  );
+  const [limit, setLimit] = useState(r?.maxTruckKg ? String(r.maxTruckKg) : '');
   const local = r ? nepal(r.pickupAt) : '';
   const [product, setProduct] = useState(r?.productName ?? ''),
     [kg, setKg] = useState(r ? String(r.quantityKg) : '');
@@ -42,6 +49,8 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
       pickupDate: date,
       pickupTime: time,
       publishPickup: true,
+      shareDate: mode !== 'invite_only',
+      maxTruckKg: mode === 'open_matching' ? Number(limit) : null,
       odor,
       deliveryTime: deadline.trim(),
       allowProposals: mode === 'review_offers',
@@ -49,9 +58,23 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
       pickupCoordinates: pickup.point ?? null,
       marketCoordinates: market.point ?? null,
     };
+    if (
+      mode === 'open_matching' &&
+      (!Number.isFinite(Number(limit)) ||
+        Number(limit) < Number(kg) ||
+        Number(limit) <= 0 ||
+        Number(limit) > 50000)
+    ) {
+      task.setFields({ maxTruckKg: 'Enter the largest truck you agree to cover. It must fit your load.' });
+      return;
+    }
     const missing = !pickup.point || !market.point;
     if (missing) {
-      task.setError('Choose a map pin for ' + (!pickup.point ? 'your pickup place' : 'the destination market') + ' before posting.');
+      task.setError(
+        'Choose a map pin for ' +
+          (!pickup.point ? 'your pickup place' : 'the destination market') +
+          ' before posting.',
+      );
       return;
     }
     confirmAction(
@@ -73,10 +96,15 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
         time +
         ' NPT\n\nDrivers see public place names.' +
         (mode === 'open_matching'
-          ? ' Eligible drivers can book.'
+          ? ' Eligible drivers may book. If no other farmer shares, you pay the full vehicle price, up to ' +
+            npr(Math.floor(Number(limit) * 1000 + 1e-7) / 100) +
+            '.'
           : mode === 'review_offers'
             ? ' Approve a driver before booking.'
             : ' Only invited drivers can book.') +
+        (mode !== 'invite_only'
+          ? ' Other farmers can see the date, time, category, load and market pin.'
+          : '') +
         ' Pins go to OSRM for routing.',
       r ? 'Update' : mode === 'invite_only' ? 'Save & continue' : 'Post',
       () => {
@@ -112,7 +140,7 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
         placeholder="e.g. 150"
         error={errors.quantityKg}
       />
-      <WeightPrice kg={Number(kg)}/>
+      <WeightPrice kg={Number(kg)} shared />
       <Choices
         label="Handling"
         choices={['standard', 'fragile', 'chilled'] as const}
@@ -147,6 +175,27 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
             ? 'Approve a driver’s offer before they can add your pickup to a trip.'
             : 'Choose a driver after saving.'}
       </Text>
+      {mode === 'open_matching' ? (
+        <View style={s.card}>
+          <Field
+            label="Largest vehicle you’ll cover (kg)"
+            value={limit}
+            onChangeText={setLimit}
+            keyboardType="decimal-pad"
+            placeholder="e.g. 1000"
+            error={errors.maxTruckKg}
+          />
+          {Number(limit) > 0 && Number(limit) <= 50000 ? (
+            <Text style={s.label}>
+              Maximum solo fare · {npr(Math.floor(Number(limit) * 1000 + 1e-7) / 100)}
+            </Text>
+          ) : null}
+          <Text style={s.tiny}>
+            If nobody joins, you pay the full vehicle price. Choose Review offers to decide after seeing a
+            truck.
+          </Text>
+        </View>
+      ) : null}
       <Text style={s.h}>Route</Text>
       <PlaceField
         label="Pickup place"
@@ -159,7 +208,7 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
         label="Destination market"
         value={market}
         market
-        near={pickup.point??undefined}
+        near={pickup.point ?? undefined}
         onChange={setMarket}
         error={errors.marketName || errors.marketCoordinates}
         placeholder="e.g. Kalimati Market, Kathmandu"
@@ -167,7 +216,40 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
       {!pickup.point || !market.point ? <Note message="Pin both places for booking." /> : null}
       <View style={s.line} />
       <Text style={s.h}>Schedule · Nepal</Text>
-      <DateField label="Pickup date" value={date} onChange={setDate} error={errors.pickupDate} />
+      <DateField
+        label="Pickup date"
+        value={date}
+        onChange={setDate}
+        error={errors.pickupDate}
+        highlighted={Object.keys(calendar.data?.days ?? {})}
+      />
+      {calendar.error ? (
+        <Note message="Shared dates unavailable. You can still choose a date." />
+      ) : calendar.data ? (
+        <SharedDates
+          groups={calendar.data.days[date] ?? []}
+          day={date}
+          handling={handling}
+          odor={odor}
+          kg={Number(kg)}
+          apply={(group, at) => {
+            const use = () => {
+              setTime(at);
+              if (group.pin) setMarket({ name: group.market, point: group.pin });
+            };
+            if (group.pin)
+              confirmAction(
+                'Use ' + group.market + '?',
+                'Set pickup to ' +
+                  at +
+                  ' NPT and use the shared market pin. Check the delivery point before posting.',
+                'Use time and pin',
+                use,
+              );
+            else use();
+          }}
+        />
+      ) : null}
       <View style={s.row}>
         <View style={s.grow}>
           <TimeField label="Pickup time" value={time} onChange={setTime} />
@@ -182,7 +264,7 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
           />
         </View>
       </View>
-      <Text style={s.tiny}>Choose today or a future date. After booking, your driver’s route gives you a suggested time within the pickup hour.</Text>
+      <Text style={s.tiny}>Allow one hour for pickup from this time.</Text>
       <Field
         label="Max. hours in transit"
         placeholder="e.g. 6"

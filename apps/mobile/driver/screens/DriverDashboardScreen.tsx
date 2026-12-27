@@ -1,3 +1,4 @@
+import { MessageLink } from '../../src/components/Messages';
 import React from 'react';
 import { Text, View } from 'react-native';
 import { HelpPress as Pressable } from '../../src/components/Help';
@@ -5,7 +6,7 @@ import { RouteChoices, useRoutes } from './RouteChoices';
 import { CalendarDays, Route, Truck, type LucideIcon } from 'lucide-react-native';
 import { requestBoard, reviewPickup, proposePickup, ownTrip } from '../api';
 import type { Listing, Vehicle } from '../../src/auth/client';
-import { WeightPrice } from '../../src/components/Fare';
+import { WeightPrice, npr } from '../../src/components/Fare';
 import { DateField } from '../../src/components/Schedule';
 import { nepal, words } from '../../src/domain/forms';
 import * as Location from 'expo-location';
@@ -34,7 +35,7 @@ export function PickupScreen({ id }: { id: string }) {
       {item ? (
         <>
           <LoadCard item={item} />
-          <WeightPrice kg={item.quantityKg} />
+          <WeightPrice kg={item.quantityKg} shared={item.fareMode === 'shared'} />
           {invited ? (
             <Link label="Review or decline in Inbox" onPress={() => go({ name: 'offers' })} />
           ) : null}
@@ -89,6 +90,8 @@ function MatchActions({ item, reload }: { item: Listing; reload: () => void }) {
               <Text style={[s.label, s.grow]}>{m.plate}</Text>
               {m.remainingKg != null ? <Text style={s.tiny}>{m.remainingKg} kg free</Text> : null}
             </View>
+            {m.fullLoad != null ? <Text style={s.label}>Full vehicle · {npr(m.fullLoad)}</Text> : null}
+            <MessageLink id={item.id} vehicleId={m.vehicleId} />
             {m.canPropose &&
               !!m.reason &&
               (m.sent ? (
@@ -113,6 +116,9 @@ function MatchActions({ item, reload }: { item: Listing; reload: () => void }) {
                         ' · ' +
                         item.quantityKg +
                         ' kg. ' +
+                        (m.fullLoad != null
+                          ? 'The trip pays ' + npr(m.fullLoad) + ' split across all farmers. '
+                          : '') +
                         (pendingPins
                           ? 'The farmer can accept after adding the missing pins and passing route checks.'
                           : 'The farmer can confirm this booking.'),

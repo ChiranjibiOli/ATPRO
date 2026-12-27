@@ -10,15 +10,19 @@ Open **Settings → Users → Farmers or Drivers**. Select a person to inspect a
 
 ## Book a driver
 
-**NPR 10/kg** applies to every new pickup. A 100 kg pickup costs NPR 1,000. With **Open matching**, post two loads for the same date and market pin, then choose **Driver → Home → Auto → Review shared route**. **Review offers** lets the farmer decide on each driver first.
+Use **Farmer → New → Pickup date** to see other farmers’ public pickups in AD or BS. Pick a time and market, post the load, then compare drivers by estimated share. Tap **Message driver** for a pickup question. Both apps have **Alerts → Messages**.
+
+**New pickups share the whole vehicle price.** The load costs NPR 10/kg. Each distinct farmer also pays an equal share of the unused capacity. A single farmer pays the full price. On a 1,000 kg truck, 600 kg and 300 kg cost **NPR 6,500** and **NPR 3,500**. [See the calculation, booking alerts and screenshots](docs/SHARING.md).
+
+With **Open matching**, set the largest truck you agree to cover alone. For a demo, post two loads for the same date and market pin, then choose **Driver → Home → Auto → Review shared route**. **Review offers** lets the farmer decide on each driver first.
 
 **Missing a pin?** Open the pickup in Driver and tap **Send offer and request pins**. In Farmer, confirm the missing place and tap **Save map pins**. Each approval can add a stop to the same unstarted trip, even for two posts from one farmer. [See the 295 kg example](docs/DISPATCH.md#combine-pickups-with-a-missing-pin).
 
-[Choose pickups](docs/screens/manual-choices.png) · [Driver board](docs/screens/auto-choices.png) · [Pickup filters](docs/screens/driver-filters.png) · [Verification](docs/screens/driver-documents.png) · [Route review](docs/screens/route-review.png)
+[Choose pickups](docs/screens/manual-choices.png) · [Driver board](docs/screens/auto-choices.png) · [Pickup filters](docs/screens/driver-filters.png) · [Verification](docs/screens/driver-documents.png) · [Route review](docs/screens/shared-cost.png)
 
 [Ride walkthrough, screenshots, cost example and verification setup](docs/RIDES.md)
 
-[Active pickups](docs/screens/active-pickups.png) · [Delivery history](docs/screens/delivery-history.png) · [Offer pickup](docs/screens/offer-combination.png) · [Receive an alert](docs/screens/live-banner.png) · [Farmer fare](docs/screens/shared-fare.png)
+[Active pickups](docs/screens/active-pickups.png) · [Delivery history](docs/screens/delivery-history.png) · [Offer pickup](docs/screens/offer-combination.png) · [Receive an alert](docs/screens/live-banner.png) · [Farmer fare](docs/screens/my-share.png)
 
 **Auto** checks for eligible single and shared routes every 20 seconds while the board is open. Use **Filters → Vehicle for Auto** if you have more than one vehicle category. **Choose pickups** lets you select one vehicle and exactly the farmer posts to check. The route keeps previous bookings. See [route selection and constraints](docs/DISPATCH.md#compare-shared-routes).
 

@@ -26,6 +26,7 @@ const load = {
   maxTransitHours: 4,
   publishPickup: true,
   openMatching: true,
+  maxTruckKg:50000,
   pickupCoordinates: point(27.65),
   marketCoordinates: point(27.69),
 };
@@ -330,7 +331,7 @@ test('only the owner can accept a driver proposal, booking exactly the chosen lo
   assert.equal((await api('Sita', url)).proposals[0].id, id);
   assert.equal((await api('Sita', 'auth/notifications')).events[0].data.id, request.id);
   assert.equal(messages[0].to, 'ExpoPushToken[example_farmer]');
-  assert.equal((await api('Rita', 'auth/notifications')).events.length, 0);
+  assert.deepEqual((await api('Rita', 'auth/notifications')).events.map(n=>n.title), ['Pickup posted']);
   const approve = 'farmer/proposals/' + id + '/accept';
   await api('Hari', approve, 403, {});
   await api('Rita', approve, 404, {});
@@ -351,10 +352,10 @@ test('only the owner can accept a driver proposal, booking exactly the chosen lo
     point: point(27.601),
   });
   const a = base + '/pickups/' + request.id;
-  assert.equal((await api('Sita', url)).progress.share, 3000);
+  assert.equal((await api('Sita', url)).progress.share, 5000);
   await api('Hari', a + '/arrive', 200, {});
   await api('Hari', a + '/confirm', 200, { actualKg: 290 });
-  assert.equal((await api('Sita', url)).progress.share, 2900);
+  assert.equal((await api('Sita', url)).progress.share, 5000);
   assert.equal((await api('Hari', base)).trip.loadedKg, 290);
 });
 test('a declined proposal cannot be accepted and a changed post voids old offers', async (t) => {
@@ -488,7 +489,7 @@ test('the server prices each kg and ignores old and substituted driver prices', 
   advance(7200000);
   const start = 'driver/trips/' + trip.id + '/start';
   await api('Hari', start, 200, {revision:1,...prices,perKg:42,loadMinutes:5});
-  assert.equal((await api('Sita',url)).progress.share,3000);
+  assert.equal((await api('Sita',url)).progress.share,5000);
 });
 
 test('pooling quotes, cancellation and history stay consistent across accounts and restarts', async (t) => {
@@ -498,7 +499,7 @@ test('pooling quotes, cancellation and history stay consistent across accounts a
   const route=id=>'driver/requests/'+id+'/vehicles/'+vehicleId+'/route';
   const accept=p=>api('Hari','driver/plans/'+p.planId+'/accept',200,{});
   const first=(await api('Hari',route(request.id),200,{})).plan;
-  assert.equal(first.fare.total,3000);
+  assert.equal(first.fare.total,5000);
   const trip=(await accept(first)).trip;
   const path='driver/trips/'+trip.id;
   const other=(await api('Rita','farmer/requests',201,{...load,quantityKg:200,pickupAddress:'Thimi',pickupCoordinates:point(27.67)})).request;
@@ -526,8 +527,8 @@ test('pooling quotes, cancellation and history stay consistent across accounts a
   assert.equal(remaining.remainingKg,300);
   assert.equal(remaining.stops.length,1);
   assert.equal(remaining.needsReplan,true);
-  assert.equal(remaining.plannedFare,undefined);
-  assert.equal((await api('Rita',otherUrl)).progress.plannedShare,undefined);
+  assert.equal(remaining.plannedFare.total,5000);
+  assert.equal((await api('Rita',otherUrl)).progress.plannedShare.share,5000);
   assert.equal((await api('Hari','auth/notifications')).events[0].title,'Pickup cancelled');
   assert.equal((await api('Sita','auth/notifications')).history[0].status,'cancelled');
   assert.equal((await api('Rita','auth/notifications')).history.length,0);
@@ -965,7 +966,7 @@ test('live suggestions are driver-scoped, ordered and read-only, with separate c
   const {routes:[route]}=await live();
   assert.equal(route.weightKg,425);
   assert.equal(route.savedMeters,1000);
-  assert.equal(route.total,4250);
+  assert.equal(route.total,5000);
   assert.deepEqual(route.stops.map(s=>s.action).sort(),['offer','review']);
   assert.doesNotMatch(JSON.stringify(route),/latitude|longitude|farmerId|planId|email/);
   assert.deepEqual(await store.read(),before);
@@ -1045,7 +1046,7 @@ test('Kapan and Sukedhara from one account fit one 700 kg truck after pin confir
   const [preview] = pendingLoads;
   assert.equal(preview.weightKg, 295);
   assert.equal(preview.remainingKg, 405);
-  assert.equal(preview.total, 2950);
+  assert.equal(preview.total, 7000);
   assert.equal(preview.items.length, 2);
   assert.doesNotMatch(JSON.stringify(preview), /latitude|longitude|farmerId|duration|distance|planId/);
   const item = (await api('Hari', 'driver/requests')).requests.find((r) => r.id === second.id);
@@ -1091,7 +1092,7 @@ test('Kapan and Sukedhara from one account fit one 700 kg truck after pin confir
   assert.equal(trip.stops.length, 2);
   assert.equal(trip.weightKg, 295);
   assert.equal(trip.capacityKg - trip.weightKg, 405);
-  assert.equal(trip.plannedFare.total, 2950);
+  assert.equal(trip.plannedFare.total, 7000);
   assert.equal((await api('Sita', detail)).progress.estimatedAt, undefined);
 });
 
@@ -1228,7 +1229,7 @@ test('Auto and Choose pickups use the same vehicle and enforce the exact chosen 
  assert.equal(solo.stops.length,1);
  assert.equal(solo.vehicleType,'truck');
  assert.equal(solo.bodyType,'covered');
- assert.equal(solo.total,3000);
+ assert.equal(solo.total,5000);
  assert.equal(solo.distanceMeters,2000);
  assert.deepEqual((await choose(selectedRefs(request))).routes,[solo]);
  await choose([],400);
@@ -1246,7 +1247,7 @@ test('Auto and Choose pickups use the same vehicle and enforce the exact chosen 
  await choose(selectedRefs(request,second,third),409);
  const [paired]=(await choose(selectedRefs(second,request))).routes;
  assert.equal(paired.weightKg,450);
- assert.equal(paired.total,4500);
+ assert.equal(paired.total,5000);
  assert.equal(paired.checkedAll,true);
  assert.deepEqual(paired.stops.map(s=>s.id).sort(),[request.id,second.id].sort());
  assert.deepEqual(paired.stops.map(s=>s.suggestedAt),[date+'T03:20:00.000Z',date+'T03:30:00.000Z']);
@@ -1400,4 +1401,238 @@ test('an active addition must fit all uncollected stops and cannot bypass a late
  await collect(later,409);
  advance(2400000);
  await api('Hari',path+'/pickups/'+later.id+'/confirm',200,{});
+});
+
+test('Nepal calendar excludes own and private posts and shows shared market details and bookable space', async (t) => {
+  const { api, vehicleId, request, advance } = await fixture(t);
+  const days = async (name) => (await api(name, 'farmer/calendar')).days;
+  await api('Hari', 'farmer/calendar', 403);
+  assert.deepEqual(await days('Sita'), {});
+  const [slot] = (await days('Rita'))[date];
+  assert.equal(slot.market, 'Kalimati');
+  assert.equal(slot.pin, null);
+  assert.deepEqual(slot.times, ['09:00']);
+  assert.deepEqual(slot.categories, ['vegetable']);
+  assert.equal(slot.farmers, 1);
+  assert.equal(slot.weightKg, 300);
+  assert.doesNotMatch(JSON.stringify(slot), /Bhaktapur|Sita|latitude|driverId|farmerId|requestId/);
+  await api('Rita', 'farmer/requests', 201, {
+    ...load,
+    openMatching: false,
+    allowProposals: false,
+    maxTruckKg: null,
+  });
+  assert.deepEqual(await days('Sita'), {});
+  const other = (
+    await api('Rita', 'farmer/requests', 201, {
+      ...load,
+      shareDate: true,
+      category: 'fruit',
+      quantityKg: 100,
+      pickupCoordinates: point(27.66),
+    })
+  ).request;
+  const [shared] = (await days('Sita'))[date];
+  assert.equal(shared.count, 1);
+  assert.deepEqual(shared.pin, point(27.69));
+  assert.deepEqual(shared.categories, ['fruit']);
+  assert.doesNotMatch(JSON.stringify(shared), /27.66|Rita/);
+  await api('Hari', 'driver/vehicles/' + vehicleId + '/availability', 200, shift);
+  await chooseAndBook(api, vehicleId, request);
+  const [trip] = (await days('Rita'))[date];
+  assert.equal(trip.remainingKg, 200);
+  assert.equal(trip.capacityKg, 500);
+  const match = (await api('Rita', 'farmer/requests/' + other.id + '/matches')).candidates.find(
+    (x) => x.vehicleId === vehicleId,
+  );
+  const notice = (await api('Rita', 'auth/notifications')).events.find(
+    (n) => n.title === 'Space on a shared trip',
+  );
+  assert.equal(notice.data.id, other.id);
+  assert.match(notice.body, /Hari.*1 farmer.*1 pickup.*200 kg free/);
+  assert.equal(match.bookedPickups, 1);
+  assert.equal(match.bookedFarmers, 1);
+  assert.equal(match.bookedKg, 300);
+  assert.equal(match.quote.share, 1500);
+  advance(3 * 3600000);
+  assert.deepEqual(await days('Rita'), {});
+});
+
+test('farmers set an open booking limit or explicitly agree to a full vehicle before confirming', async (t) => {
+  const { api, vehicleId } = await fixture(t);
+  const create = 'farmer/requests';
+  await api('Sita', create, 400, { ...load, maxTruckKg: null });
+  await api('Sita', create, 400, { ...load, maxTruckKg: 250 });
+  const small = (await api('Sita', create, 201, { ...load, maxTruckKg: 400 })).request;
+  const url = create + '/' + small.id;
+  assert.equal(
+    (await api('Sita', url + '/matches')).candidates.some((v) => v.canRequest),
+    false,
+  );
+  await api('Sita', url + '/direct', 409, { vehicleId, revision: 1, maxFare: 5000 });
+  await api('Hari', 'driver/vehicles/' + vehicleId + '/availability', 200, shift);
+  await api('Hari', 'driver/requests/' + small.id + '/vehicles/' + vehicleId + '/route', 409, {});
+  const post = { ...load, openMatching: false, allowProposals: true, maxTruckKg: null, quantityKg: 100 };
+  const { request } = await api('Rita', create, 201, post);
+  const invite = create + '/' + request.id + '/direct';
+  await api('Rita', invite, 409, { vehicleId, revision: 1 });
+  const bid = await api('Hari', 'driver/requests/' + request.id + '/propose', 201, {
+    vehicleId,
+    revision: 1,
+  });
+  assert.match((await api('Rita', 'auth/notifications')).events[0].body, /only farmer.*5000/);
+  const approve = 'farmer/proposals/' + bid.id + '/accept';
+  await api('Rita', approve, 409, {});
+  await api('Rita', approve, 409, { maxFare: 1000 });
+  await api('Rita', approve, 200, { maxFare: 5000 });
+  assert.match((await api('Rita', 'auth/notifications')).events[0].body, /5000/);
+  assert.match((await api('Hari', 'auth/notifications')).events[0].body, /5000/);
+});
+
+test('one private introduction per post and driver, with recipient consent, decline and cancellation', async (t) => {
+  const { api, url, request, vehicleId, rival, store } = await fixture(t);
+  const rooms = 'auth/chats',
+    base = rooms + '/' + request.id + '/',
+    chat = base + vehicleId;
+  const send = { action: 'send', text: 'Can you take tomatoes?' };
+  await api('Admin', chat, 403);
+  await api('Rita', chat, 404);
+  await api('Maya', chat, 404, send);
+  await api('Sita', chat, 400, { ...send, text: '  ' });
+  await api('Sita', chat, 400, { ...send, text: 'x'.repeat(501) });
+  assert.equal((await api('Sita', chat, 200, send)).state, 'waiting');
+  await api('Sita', chat, 409, send);
+  const second = (
+    await api('Hari', 'driver/vehicles', 201, {
+      registrationPlate: 'BA 789',
+      vehicleType: 'truck',
+      bodyType: 'covered',
+      maximumWeightKg: 500,
+    })
+  ).vehicle;
+  await api('Sita', base + second.id, 409, send);
+  await api('Sita', chat, 409, { action: 'accept' });
+  await api('Hari', chat, 409, send);
+  assert.equal((await api('Hari', rooms)).chats[0].incoming, true);
+  assert.equal((await api('Hari', chat, 200, { action: 'accept' })).state, 'connected');
+  await api('Hari', chat, 200, { action: 'send', text: 'Yes, at 9.' });
+  const replies = (await api('Sita', chat)).messages;
+  assert.deepEqual(
+    replies.map((m) => m.mine),
+    [true, false],
+  );
+  assert.equal(replies[1].text, 'Yes, at 9.');
+  assert.doesNotMatch(JSON.stringify((await api('Sita', 'auth/notifications')).events), /Yes, at 9/);
+  await api('Maya', base + rival, 200, send);
+  await api('Sita', base + rival, 200, { action: 'decline' });
+  await api('Maya', base + rival, 409, send);
+  assert.deepEqual((await api('Rita', rooms)).chats, []);
+  await api('Sita', url + '/cancel', 200, { revision: 1 });
+  await api('Hari', chat, 404);
+  assert.deepEqual((await api('Hari', rooms)).chats, []);
+  assert.deepEqual((await store.read()).chats, []);
+});
+
+test('booking opens chat and updates all shares for actual weight, delivery removes messages and links', async (t) => {
+  const { api, store, vehicleId, rival, request, url, advance } = await fixture(t);
+  await api('Hari', 'driver/vehicles/' + vehicleId + '/availability', 200, shift);
+  const second = (
+    await api('Rita', 'farmer/requests', 201, {
+      ...load,
+      quantityKg: 100,
+      pickupCoordinates: point(27.67),
+      shareDate: true,
+    })
+  ).request;
+  const chat = 'auth/chats/' + request.id + '/';
+  const send = { action: 'send', text: 'Space for tomatoes?' };
+  await api('Sita', chat + vehicleId, 200, send);
+  await api('Maya', chat + rival, 200, send);
+  const { trip, path } = await chooseAndBook(api, vehicleId, request, second);
+  assert.equal((await api('Hari', path)).trip.plannedFare.total, 5000);
+  assert.equal((await api('Sita', url)).progress.plannedShare.share, 3500);
+  assert.equal((await api('Hari', chat + vehicleId)).state, 'connected');
+  assert.deepEqual((await api('Maya', 'auth/chats')).chats, []);
+  await api('Maya', chat + rival, 404);
+  advance(7200000);
+  await api('Hari', path + '/start', 200, { revision: 1, loadMinutes: 5 });
+  const read = async () => (await api('Hari', path)).trip;
+  for (const stop of (await read()).stops) {
+    const p = path + '/pickups/' + stop.requestId;
+    await api('Hari', p + '/arrive', 200, {});
+    await api('Hari', p + '/confirm', 200, { actualKg: stop.requestId === request.id ? 250 : 100 });
+  }
+  await api('Hari', chat + vehicleId, 200, { action: 'send', text: 'At the market.' });
+  assert.equal((await api('Sita', url)).progress.share, 3250);
+  assert.equal((await api('Rita', 'farmer/requests/' + second.id)).progress.share, 1750);
+  assert.equal((await read()).cost, 5000);
+  await api('Hari', path + '/deliver', 200, {});
+  await api('Sita', chat + vehicleId, 404, send);
+  assert.deepEqual((await api('Sita', 'auth/chats')).chats, []);
+  const db = await store.read();
+  assert.deepEqual(db.chats, []);
+  assert.equal(
+    db.notifications.some((n) => n.data?.chatId),
+    false,
+  );
+  assert.equal((await api('Sita', url)).progress.emptyCost, 750);
+});
+
+test('new invitations require the full fare, close unrelated chats and confirm both sides of a solo booking', async (t) => {
+  const { api, vehicleId, rival, request, url } = await fixture(t);
+  const rooms = 'auth/chats/' + request.id + '/';
+  const send = { action: 'send', text: 'Can we arrange pickup?' };
+  await api(
+    'Sita',
+    url,
+    200,
+    { ...load, openMatching: false, allowProposals: true, shareDate: true, maxTruckKg: null, revision: 1 },
+    'PATCH',
+  );
+  await api('Maya', rooms + rival, 200, send);
+  await api('Hari', 'driver/vehicles/' + vehicleId + '/availability', 200, shift);
+  await api('Sita', url + '/offers', 409, { vehicleId });
+  await api('Sita', url + '/direct', 409, { vehicleId, revision: 2, maxFare: 3000 });
+  const { offer } = await api('Sita', url + '/direct', 201, { vehicleId, revision: 2, maxFare: 5000 });
+  assert.equal(offer.fullLoad, 5000);
+  assert.deepEqual((await api('Rita', 'farmer/calendar')).days, {});
+  await api('Maya', rooms + rival, 404);
+  assert.deepEqual((await api('Maya', 'auth/chats')).chats, []);
+  assert.match((await api('Hari', 'auth/notifications')).events[0].body, /Vehicle NPR 5000/);
+  await api('Hari', rooms + vehicleId, 200, send);
+  await api('Hari', 'driver/offers/' + offer.id + '/accept', 200, {});
+  const farmer = (await api('Sita', 'auth/notifications')).events[0];
+  assert.equal(farmer.title, 'Booking confirmed');
+  assert.match(farmer.body, /NPR 5000/);
+  const driver = (await api('Hari', 'auth/notifications')).events[0];
+  assert.equal(driver.title, 'Trip booked');
+  assert.match(driver.body, /NPR 5000/);
+  assert.equal((await api('Sita', rooms + vehicleId)).state, 'connected');
+});
+
+test('two more stops join a booked truck together and a repeat farmer pays one unused share', async (t) => {
+  const { api, vehicleId, request, url } = await fixture(t);
+  await api('Hari', 'driver/vehicles/' + vehicleId + '/availability', 200, shift);
+  const { path } = await chooseAndBook(api, vehicleId, request);
+  const add = async (name, lat) =>
+    (await api(name, 'farmer/requests', 201, { ...load, quantityKg: 50, pickupCoordinates: point(lat) }))
+      .request;
+  const a = await add('Sita', 27.64);
+  const b = await add('Rita', 27.68);
+  assert.match(
+    (await api('Rita', 'auth/notifications')).events[0].body,
+    /Hari.*1 farmer.*1 pickup.*200 kg free/,
+  );
+  const { routes } = await api('Hari', 'driver/pools', 200, { vehicleId, selected: selectedRefs(a, b) });
+  assert.equal(routes[0].farmerCount, 2);
+  assert.equal(routes[0].weightKg, 400);
+  assert.equal(routes[0].total, 5000);
+  await chooseAndBook(api, vehicleId, a, b);
+  assert.equal((await api('Hari', path)).trip.stops.length, 3);
+  const first = (await api('Sita', url)).progress.plannedShare;
+  const second = (await api('Sita', 'farmer/requests/' + a.id)).progress.plannedShare;
+  const third = (await api('Rita', 'farmer/requests/' + b.id)).progress.plannedShare;
+  assert.equal(first.farmerTotal, 4000);
+  assert.equal(first.emptyCost + second.emptyCost, 500);
+  assert.equal(third.share, 1000);
 });

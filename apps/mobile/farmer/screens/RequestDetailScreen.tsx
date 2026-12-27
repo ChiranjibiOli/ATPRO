@@ -1,14 +1,16 @@
+import { MessageLink } from '../../src/components/Messages';
 import { PinRepair } from './PinRepair';
-import {Truck} from 'lucide-react-native';
+import { Truck } from 'lucide-react-native';
 import React, { useState } from 'react';
 import { Text, View } from 'react-native';
-import {FareShareDetails,WeightPrice,npr} from '../../src/components/Fare';
+import { FareShareDetails, WeightPrice, npr } from '../../src/components/Fare';
 import { RouteMap } from '../../src/components/RouteMap';
 import { displayDate } from '../../src/domain/calendar';
 import {
   farmerRequestDetail,
   farmerRequestMatches,
-  cancelFarmerRequest,archiveFarmerRequest,
+  cancelFarmerRequest,
+  archiveFarmerRequest,
   requestDriver,
   withdrawDirect,
   answerProposal,
@@ -35,13 +37,29 @@ import {
 import { useFeed, useNav, useTask } from '../../src/navigation';
 import { MapLink } from '../../src/components/PlaceField';
 
-function DriverTerms({ driver: v, showPrice=true }: { showPrice?:boolean; driver: { verified?: boolean; perKg?: number; fullLoad?: number } }) {
+function solo(price?: number) {
+  return price == null
+    ? ''
+    : 'If you are the only farmer, you pay ' +
+        npr(price) +
+        '. Otherwise, farmers split unused space equally. The estimate changes with cancellations and loaded weights.';
+}
+function DriverTerms({
+  driver: v,
+  showPrice = true,
+}: {
+  showPrice?: boolean;
+  driver: { verified?: boolean; perKg?: number; fullLoad?: number };
+}) {
   return (
     <View style={s.group}>
-      <View style={s.row}>{v.verified?<Truck size={17} color={c.green}/>:null}<Text style={[s.tiny, { color: v.verified ? c.green : c.rust }]}>
-        {v.verified ? 'Verified driver and vehicle' : 'Unverified driver or vehicle'}
-      </Text></View>
-      {showPrice?<Text style={s.label}>NPR {v.perKg??10}/kg</Text>:null}
+      <View style={s.row}>
+        {v.verified ? <Truck size={17} color={c.green} /> : null}
+        <Text style={[s.tiny, { color: v.verified ? c.green : c.rust }]}>
+          {v.verified ? 'Verified driver and vehicle' : 'Unverified driver or vehicle'}
+        </Text>
+      </View>
+      {showPrice ? <Text style={s.label}>NPR {v.perKg ?? 10}/kg</Text> : null}
     </View>
   );
 }
@@ -63,8 +81,15 @@ export function RequestDetailScreen({ id }: { id: string }) {
     [expanded, setExpanded] = useState('');
   const pending = offers?.find((o) => o.direct && o.status === 'proposed');
   const history = offers?.filter((o) => o !== pending);
-  const offered = new Set(feed.data?.proposals?.map(p=>p.vehicleId));
-  const choices = matches?.candidates.filter((v) => v.canRequest && !offered.has(v.vehicleId)) ?? [];
+  const offered = new Set(feed.data?.proposals?.map((p) => p.vehicleId));
+  const choices =
+    matches?.candidates
+      .filter((v) => v.canRequest && !offered.has(v.vehicleId))
+      .sort(
+        (a, b) =>
+          (a.quote?.share ?? Infinity) - (b.quote?.share ?? Infinity) ||
+          Number(!!b.joiningTrip) - Number(!!a.joiningTrip),
+      ) ?? [];
   const drivers = choices.filter((v) =>
     [v.driverName, words(v.vehicleType), words(v.bodyType)]
       .join(' ')
@@ -91,7 +116,9 @@ export function RequestDetailScreen({ id }: { id: string }) {
             }
             item={{ ...r, pickupName: r.pickupAddress }}
           />
-          {r.status === 'pending' && !offered.size ? <WeightPrice kg={r.quantityKg} /> : null}
+          {r.status === 'pending' && !offered.size ? (
+            <WeightPrice kg={r.quantityKg} shared={r.fareMode === 'shared'} />
+          ) : null}
           {r.archivedAt ? <Note message="Removed from your history." /> : null}
 
           {progress ? (
@@ -108,16 +135,25 @@ export function RequestDetailScreen({ id }: { id: string }) {
                   }
                 />
               </View>
+              {progress.vehicleId && progress.rideStatus !== 'completed' ? (
+                <MessageLink id={r.id} vehicleId={progress.vehicleId} />
+              ) : null}
               {r.canReschedule ? (
                 <>
                   <Note message="Pickup expired. Choose a new date and book again." />
                   <Button label="Reschedule pickup" onPress={() => go({ name: 'form', existing: r })} />
                 </>
               ) : progress.rideStatus === 'accepted' ? (
-                <View style={{backgroundColor:c.mint,padding:14,gap:6,borderRadius:12}}>
+                <View style={{ backgroundColor: c.mint, padding: 14, gap: 6, borderRadius: 12 }}>
                   <Text style={s.label}>Suggested pickup</Text>
-                  <Text style={[s.h,{color:c.pine}]}>{progress.suggestedAt ? when(progress.suggestedAt)+' NPT' : 'Awaiting route update'}</Text>
-                  {progress.suggestedDelivery?<Text style={s.tiny}>{r.marketName} · {when(progress.suggestedDelivery)} NPT</Text>:null}
+                  <Text style={[s.h, { color: c.pine }]}>
+                    {progress.suggestedAt ? when(progress.suggestedAt) + ' NPT' : 'Awaiting route update'}
+                  </Text>
+                  {progress.suggestedDelivery ? (
+                    <Text style={s.tiny}>
+                      {r.marketName} · {when(progress.suggestedDelivery)} NPT
+                    </Text>
+                  ) : null}
                   <Text style={s.tiny}>Live arrival times begin at departure.</Text>
                 </View>
               ) : null}
@@ -127,6 +163,9 @@ export function RequestDetailScreen({ id }: { id: string }) {
               ) : null}
               {progress.plannedShare ? (
                 <FareShareDetails fare={progress.plannedShare} label="Estimated fare before departure" />
+              ) : null}
+              {r.fareMode === 'shared' && progress.rideStatus === 'accepted' ? (
+                <Text style={[s.tiny, { color: c.rust }]}>{solo(progress.fullLoad)}</Text>
               ) : null}
               {progress.needsReplan ? (
                 <Note message="The driver will recalculate the route before starting." />
@@ -138,7 +177,15 @@ export function RequestDetailScreen({ id }: { id: string }) {
                     label={progress.rideStatus === 'completed' ? 'Your fare' : 'Estimated fare'}
                     value={npr(progress.share)}
                   />
-                  {progress.perKg != null ? (
+                  {progress.emptyCost != null ? (
+                    <View style={s.group}>
+                      <Pair label="Load charge" value={npr(progress.loadCost ?? 0)} />
+                      <Pair label="Unused space" value={npr(progress.emptyCost)} />
+                      {progress.farmerTotal != null && progress.farmerTotal !== progress.share ? (
+                        <Pair label="All your pickups" value={npr(progress.farmerTotal)} />
+                      ) : null}
+                    </View>
+                  ) : progress.perKg != null ? (
                     <Pair label="Rate" value={'NPR ' + progress.perKg + '/kg'} />
                   ) : (
                     <Text style={s.tiny}>Earlier fare agreement</Text>
@@ -188,7 +235,11 @@ export function RequestDetailScreen({ id }: { id: string }) {
                     {words(p.vehicleType)} · {words(p.bodyType)} · {p.capacityKg} kg
                   </Text>
                   <DriverTerms driver={p} showPrice={!p.quote} />
-                  {p.quote ? <FareShareDetails fare={p.quote} label="Estimate when offered" compact /> : null}
+                  {p.quote ? <FareShareDetails fare={p.quote} label="Current estimate" compact /> : null}
+                  {r.fareMode === 'shared' ? (
+                    <Text style={[s.tiny, { color: c.rust }]}>{solo(p.fullLoad)}</Text>
+                  ) : null}
+                  {p.vehicleId ? <MessageLink id={r.id} vehicleId={p.vehicleId} /> : null}
                   {p.pendingPins ? (
                     <Text style={[s.label, { color: c.rust }]}>
                       Add the missing location to accept this offer.
@@ -200,9 +251,14 @@ export function RequestDetailScreen({ id }: { id: string }) {
                       onPress={() =>
                         confirmAction(
                           'Book ' + p.driverName + '?',
-                          r.productName + ' · ' + r.quantityKg + ' kg',
+                          r.productName +
+                            ' · ' +
+                            r.quantityKg +
+                            ' kg' +
+                            (r.fareMode === 'shared' ? '\n' + solo(p.fullLoad) : ''),
                           'Book',
-                          () => task.run(() => answerProposal(token, p.id, 'accept'), feed.refresh),
+                          () =>
+                            task.run(() => answerProposal(token, p.id, 'accept', p.fullLoad), feed.refresh),
                         )
                       }
                     />
@@ -233,6 +289,10 @@ export function RequestDetailScreen({ id }: { id: string }) {
                 <View style={s.card}>
                   <Text style={s.kicker}>Request sent</Text>
                   <Text style={s.h}>{pending.driverName}</Text>
+                  {pending.fullLoad != null ? (
+                    <Text style={[s.tiny, { color: c.rust }]}>{solo(pending.fullLoad)}</Text>
+                  ) : null}
+                  <MessageLink id={r.id} vehicleId={pending.vehicleId} />
                   <Text style={s.body}>
                     {pending.needsShift ? 'Waiting for a shift' : 'Waiting for acceptance'} · Until{' '}
                     {when(pending.expiresAt)} NPT
@@ -276,6 +336,9 @@ export function RequestDetailScreen({ id }: { id: string }) {
                     <Text style={s.body}>
                       {displayDate(matches.group.pickupDate, 'BS')} · {when(r.pickupAt).slice(-5)} NPT
                     </Text>
+                    {choices.length > 1 && r.fareMode === 'shared' ? (
+                      <Text style={s.tiny}>Lowest current share first. Compare the solo price too.</Text>
+                    ) : null}
                     {choices.length > 2 ? (
                       <Field
                         label="Search"
@@ -329,9 +392,19 @@ export function RequestDetailScreen({ id }: { id: string }) {
                           </Text>
                           <Text style={s.tiny}>#{v.vehicleId.slice(0, 6).toUpperCase()}</Text>
                         </View>
-                        <DriverTerms driver={v} />
+                        <DriverTerms driver={v} showPrice={!v.quote} />
+                        {v.quote ? <FareShareDetails compact fare={v.quote} label="If booked now" /> : null}
+                        {r.fareMode === 'shared' ? (
+                          <Text style={[s.tiny, { color: c.rust }]}>{solo(v.fullLoad)}</Text>
+                        ) : null}
+                        <MessageLink id={r.id} vehicleId={v.vehicleId} />
                         {v.joiningTrip ? (
-                          <Text style={s.body}>Shared trip · {v.remainingWeightKg} kg free</Text>
+                          <Text style={s.body}>
+                            {v.bookedFarmers} {v.bookedFarmers === 1 ? 'farmer' : 'farmers'} ·{' '}
+                            {v.bookedPickups} {v.bookedPickups === 1 ? 'pickup' : 'pickups'}
+                            {'\n'}
+                            {v.bookedKg} kg booked · {v.remainingWeightKg} kg free
+                          </Text>
                         ) : null}
                         <Button
                           label={v.shift ? 'Request driver' : 'Request this date'}
@@ -342,11 +415,12 @@ export function RequestDetailScreen({ id }: { id: string }) {
                               when(r.pickupAt) +
                                 ' NPT · ' +
                                 r.quantityKg +
-                                ' kg\nOnly this driver can accept. This replaces other invitations. Booking is confirmed on acceptance.',
+                                ' kg\nOnly this driver can accept. This replaces other invitations. Booking is confirmed on acceptance.' +
+                                (r.fareMode === 'shared' ? '\n' + solo(v.fullLoad) : ''),
                               'Send request',
                               () =>
                                 task.run(
-                                  () => requestDriver(token, id, v.vehicleId, r.revision),
+                                  () => requestDriver(token, id, v.vehicleId, r.revision, v.fullLoad),
                                   () => void feed.refresh(),
                                 ),
                             )
@@ -422,11 +496,12 @@ export function RequestDetailScreen({ id }: { id: string }) {
                                     onPress={() =>
                                       confirmAction(
                                         'Send short invite?',
-                                        'Other eligible drivers can still accept under your current booking settings.',
+                                        'Other eligible drivers can still accept under your current booking settings.' +
+                                          (r.fareMode === 'shared' ? '\n' + solo(v.fullLoad) : ''),
                                         'Invite',
                                         () =>
                                           task.run(
-                                            () => createFarmerOffer(token, id, v.vehicleId),
+                                            () => createFarmerOffer(token, id, v.vehicleId, v.fullLoad),
                                             () => void feed.refresh(),
                                           ),
                                       )

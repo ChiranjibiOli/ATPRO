@@ -1,4 +1,5 @@
 import { DocumentPhotos } from '../src/components/DocumentPhotos';
+import { PickupChat, Messages } from '../src/components/Messages';
 import React from 'react';
 import { AlertListener, EventsScreen } from '../src/components/Alerts';
 import { AppShell } from '../src/AppShell';
@@ -26,6 +27,8 @@ function entry(page: Screen) {
   return <HomeScreen />;
 }
 function workspace(page: Screen) {
+  if (page.name === 'chat') return <PickupChat id={page.id} vehicleId={page.vehicleId} />;
+  if (page.name === 'messages') return <Messages />;
   if (page.name === 'events') return <EventsScreen />;
   if (page.name === 'form') return <CreateRequestScreen existing={page.existing} />;
   if (page.name === 'detail') return <RequestDetailScreen id={page.id} />;

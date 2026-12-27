@@ -35,7 +35,7 @@ A saved place name can be missing its map coordinates. Driver can send a conditi
 3. Tap **Save map pins**. This preserves pending offers for that post. Editing other details invalidates them. A conditional offer reserves zero kg. Each pickup in **Review offers** still needs separate approval.
 4. Open **Driver → Home → Auto** again or let the board refresh. Once all pins are present, ATPRO checks road times and savings. After approval, open **Trips → View booking** and check both stops before starting the ride.
 
-For example, 150 kg from Kapan and 145 kg from Sukedhara to Kalimati use **295 of 700 kg**, leaving **405 kg**. At NPR 10/kg the estimated charges are **NPR 1,500** and **NPR 1,450**. Both pickups may belong to the same account. Only a confirmed booking reserves space.
+For example, 150 kg from Kapan and 145 kg from Sukedhara to Kalimati use **295 of 700 kg**, leaving **405 kg**. Two farmers each cover half of the NPR 4,050 unused space. The shares are **NPR 3,525** and **NPR 3,475**. If one farmer owns both posts, that farmer pays NPR 7,000 in total. Only a confirmed booking reserves space.
 
 [Capacity preview](screens/pending-pool.png) · [Offer from Driver](screens/send-pins.png) · [Repair in Farmer](screens/repair-pins.png) · [Shared route](screens/pooled-pickups.png)
 
@@ -146,4 +146,4 @@ npm test
 
 ## Shared fare and feasibility at booking
 
-The driver reviews route feasibility, the proposed stop order, driving time plus waiting and five minutes of loading per stop, and an estimated fare for each farmer. The server charges NPR 10 per kg. Preview totals use booked weights and final charges use actual weights. Route comparisons show distance saved. The fare is independent of road distance. See the worked example and cancellation rules in [RIDES.md](RIDES.md).
+The driver reviews route feasibility, the proposed stop order, driving time plus waiting and five minutes of loading per stop, and an estimated fare for each farmer. The server charges NPR 10 per kg of load plus an equal share of the unused vehicle capacity per farmer. See [shared fares](SHARING.md). Preview totals use booked weights and final charges use actual weights. Route comparisons show distance saved. The fare is independent of road distance. See the worked example and cancellation rules in [RIDES.md](RIDES.md).

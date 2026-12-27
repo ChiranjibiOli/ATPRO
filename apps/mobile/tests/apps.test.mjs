@@ -132,7 +132,7 @@ test('three app clients share requests and delivery state while keeping sessions
   assert.equal(listing.id, request.id);
   assert.equal((await admin.requestBoard(a)).requests[0].id, request.id);
   assert.equal((await driver.driverOffers(d)).offers.length, 0);
-  const { offer } = await farmer.createFarmerOffer(f, request.id, vehicle.id);
+  const { offer } = await farmer.createFarmerOffer(f, request.id, vehicle.id,5000);
   const { plan } = await driver.reviewRoute(d, offer.id);
   const { trip } = await driver.acceptRoute(d, plan.planId);
   assert.equal((await farmer.farmerRequestDetail(f, request.id)).request.status, 'assigned');
@@ -189,6 +189,7 @@ test('board booking and later re-optimization update both farmers and admin with
     pickupAddress: 'Thimi',
     publishPickup: true,
     openMatching: true,
+    maxTruckKg:500,
     pickupDate: date,
     pickupTime: '09:00',
     marketName: 'Kalimati',

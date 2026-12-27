@@ -1,5 +1,7 @@
 import { suggestPools } from './suggestions.js';
-import { pendingPrices } from './fare-preview.js';
+import {pendingPrices,fareAgreed} from './fare-preview.js';
+import { cleanChats } from './messages.js';
+import { pickupOutreach } from './community.js';
 import { publishPickup } from './discovery.js';
 import { marketKey, validateCoordinates } from './geo.js';
 import { createManagement } from './management.js';
@@ -66,7 +68,11 @@ export function createApp({
     strictVerification:{value:strict,configurable:true},
     routingOrigin:{value:tracking.routingOrigin,configurable:true}
   });
-  const store={read:async()=>mark(pendingPrices(await storage.read())),transaction:fn=>storage.transaction(db=>fn(mark(pendingPrices(db))))};
+  const store={read:async()=>mark(pendingPrices(await storage.read())),transaction:fn=>storage.transaction(async db=>{
+    const result=await fn(mark(pendingPrices(db)));
+    if(result?.write)cleanChats(db,now());
+    return result;
+  })};
   const identity=createVerification({store,now,sms,limiter,strict});
   const roads=matrixProvider;
   matrixProvider=async points=>capMatrix(await roads(points),speedCap());
@@ -248,6 +254,7 @@ export function createApp({
           if(strict&&!verified(farmer))return {status:403,error:'Verify your account first.'};
           (data.requests??=[]).push(request);
           publishPickup(data,request,now(),ops.announce);
+          pickupOutreach(data,request,now(),ops.announce);
           return {status:201,request};
         });
         return respond(res,result.status,result.error?{error:result.error}:{request});
@@ -416,7 +423,7 @@ export function createApp({
             if (driver?.id !== user.id || driver.role !== 'driver')
               return {status:401,error:'Session expired.'};
             const result = planner.accept(data,driver.id,confirm[1],now());
-            if(result.trip)ops.notifyTrip(data,result.trip.id,result.trip.status==='in_transit'?'Route updated':'Booking confirmed');
+            if(result.trip)ops.bookedTrip(data,result.trip.id);
             return result;
           });
         const {status,...payload} = outcome;
@@ -435,7 +442,15 @@ export function createApp({
           if(user.role!=='driver')return {status:403,error:'Driver access required.'};
           const id=(pickupParts||deliveryParts)[1];
           const outcome=transitionTrip(data,id,user.id,pickupParts?pickupParts[2]:null,now(),input?.actualKg);
-          if(outcome.status===200)ops.notifyTrip(data,id,pickupParts?'Loaded':'Delivered',pickupParts?.[2]);
+          if(outcome.status===200){
+            ops.notifyTrip(data,id,pickupParts?'Loaded':'Delivered',pickupParts?.[2]);
+            const trip=data.trips.find(t=>t.id===id);
+            if(pickupParts&&trip?.fareMode==='shared'){
+              const loaded=data.tripAssignments.find(a=>a.tripId===id&&a.requestId===pickupParts[2]);
+              if(loaded.actualKg!==loaded.weightKg)for(const other of data.tripAssignments)
+                if(other.tripId===id&&other.requestId!==loaded.requestId)ops.notifyTrip(data,id,'Fare updated',other.requestId);
+            }
+          }
           return outcome;
         });
         if(result.status===200)tracking.endSearch((pickupParts||deliveryParts)[1]);
@@ -470,14 +485,15 @@ export function createApp({
           if (!review.plan) return respond(res,review.status,{error:review.error});
           if (review.plan.stops.length !== 1)
             return respond(res,409,{error:'Review the shared route in the Driver app before accepting.'});
-          const result = await store.transaction(data=>{
+          const result = await ops.commit(data=>{
             const session = data.sessions.find(s=>s.tokenHash===tokenDigest(token) && Date.parse(s.expiresAt)>now());
             if (session?.userId !== user.id || !data.users.some(u=>u.id===user.id && u.role==='driver'))
               return {status:401,error:'Session expired.'};
             const result = planner.accept(data,user.id,review.plan.planId,now());
-            if (result.status !== 200) return {value:result};
+            if (result.status !== 200) return result;
+            ops.bookedTrip(data,result.trip.id);
             const offer = data.offers.find(o=>o.id===driverDecisionParts[1]);
-            return {write:true,value:{...result,offer:offerPublic(offer)}};
+            return {...result,offer:offerPublic(offer)};
           });
           const {status,...payload}=result;
           return respond(res,status,payload);
@@ -497,11 +513,12 @@ export function createApp({
         if(!request)return respond(res,404,{error:'Request not found.'});
         const input=await bodyJson(req);
         if(!input||typeof input!=='object'||Array.isArray(input)||
-          Object.keys(input).length!==1||!/^[0-9a-f-]{36}$/.test(input.vehicleId??''))
+          Object.keys(input).some(k=>!['vehicleId','maxFare'].includes(k))||!/^[0-9a-f-]{36}$/.test(input.vehicleId??''))
           return respond(res,400,{error:'A valid vehicleId is required.'});
         if(activeDirect(db,request,now()))return respond(res,409,{error:'A direct request is pending.'});
         const ready=offerReadiness(db,request,input.vehicleId,now());
         if(ready.error)return respond(res,409,{error:ready.error});
+        if(!fareAgreed(request,ready.vehicle,input.maxFare))return respond(res,409,{error:'Confirm the full vehicle price.'});
         if(!limiter('offer-proposal:'+user.id))return respond(res,429,{error:'Too many proposals. Try again later.'});
         let proposal;
         try {proposal=proposedOffer(db,request,ready,await matrixProvider(ready.points),now());}
@@ -550,7 +567,7 @@ export function createApp({
             .map(o => offerView(db,o,now())).reverse();
           const assignment = (db.tripAssignments ?? []).find(a => a.requestId === own.id);
           const trip = assignment && (db.trips ?? []).find(t => t.id === assignment.tripId);
-          const progress = trip ? { location:tracking.current(trip,now()), sequence:assignment.sequence, status:assignment.status,
+          const progress = trip ? { vehicleId:trip.vehicleId,emptyCost:assignment.emptyCost,farmerTotal:assignment.farmerTotal,location:tracking.current(trip,now()), sequence:assignment.sequence, status:assignment.status,
             driverName:db.users.find(u => u.id === trip.driverId)?.name,
             totalStops:db.tripAssignments.filter(a => a.tripId === trip.id).length,
             rideStatus:trip.status,plannedShare:trip.status==='accepted'?assignment.plannedShare:undefined,needsReplan:trip.needsReplan,startedAt:trip.startedAt,arrivedAt:assignment.arrivedAt,actualKg:assignment.actualKg,
@@ -609,6 +626,7 @@ export function createApp({
             const expired=expiredBooking(data,current,now());
             if(expired){
               releaseExpired(data,current,expired);
+              if(data.trips.some(t=>t.id===expired.id))ops.notifyTrip(data,expired.id,'Route changed');
               ops.announce(data,expired.driverId,'Pickup rescheduled',current.productName+' · '+current.quantityKg+' kg',{screen:'trips',requestId:current.id});
             }
             if(current.status!=='pending')

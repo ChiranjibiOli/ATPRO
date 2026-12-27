@@ -1,4 +1,4 @@
-import { vehiclePrice, weightShare } from './fare-preview.js';
+import { vehiclePrice, joinQuote } from './fare-preview.js';
 import { verified } from './verification.js';
 import { randomUUID } from 'node:crypto';
 import { missingPins, validateCoordinates } from './geo.js';
@@ -22,7 +22,7 @@ export function proposalTarget(db, driverId, requestId, vehicleId, now) {
   if (invitation?.status === 'declined' || db.tripAssignments?.some((a) => a.requestId === r.id)) return;
   const ready = offerReadiness(db, r, vehicleId, now, { provisional: true });
   if (ready.error) return;
-  return { r, v, pendingPins: !!ready.pendingPins, shift: bidKey(ready) };
+  return { r, v, trip: ready.trip, pendingPins: !!ready.pendingPins, shift: bidKey(ready) };
 }
 export const currentBids = (db, r) =>
   (db.proposals ?? []).filter(
@@ -48,7 +48,7 @@ export function visibleBids(db, r, now) {
         vehicleType: v.vehicleType,
         bodyType: v.bodyType,
         capacityKg: v.maximumWeightKg,
-        quote: weightShare(r.quantityKg),
+        quote: joinQuote(db, v, r, target.trip),
       },
     ];
   });
