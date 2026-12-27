@@ -8,12 +8,40 @@ These earlier screenshots use sample accounts and dates. The map uses OpenStreet
 | --- | --- | --- |
 | ![Gregorian picker](screens/date.png) | ![Bikram Sambat picker](screens/bs.png) | ![Hour and minute picker](screens/time.png) |
 
+## Flexible pickups
+
+In **Farmer → New → Pickup window**, choose when the produce is ready. All times use Nepal time.
+
+| Option | When a driver can collect |
+| --- | --- |
+| Any time | From the start of the chosen date until midnight. For today, only the remaining time counts. |
+| Set hours | Within a same-day range such as 11:00–15:00. A range already in progress is allowed. |
+| 1 hour | Within an hour of the selected start. New start times must be more than ten minutes ahead. |
+
+Earlier requests keep their one-hour window. Edit a pending pickup to change it. Editing cancels previous invitations. The optional **Deliver by** time limits market arrival. The product transit limit still applies from collection to market.
+
+In **Driver → Schedule**, save a starting pin for each date and vehicle. Choose **All day** or **Set hours**. A farmer can request an unscheduled driver, who must save a shift before booking. In **Auto**, open a blocked pickup to see the reason or tap **Set schedule** to open the matching date and vehicle. Two dates need separate routes even when both loads go to Kalimati.
+
+### Example with two farmers
+
+The demo uses simulated road times. Sita has 600 kg ready any time. Rita has 300 kg ready from 11:00 to 15:00. Both use the same Kalimati market pin. The proposed route starts at 10:55, collects Rita’s load at 11:00 and Sita’s at 11:10, then reaches the market at 11:20. **Accept route** sends each farmer their suggested time. **Start trip** recalculates live estimates from the actual departure.
+
+| Farmer window | Missing shift | Driver schedule |
+| --- | --- | --- |
+| ![Farmer scheduling](screens/day-farmer.png) | ![Missing shift with a link to fix it](screens/day-blocked.png) | ![All day or selected hours](screens/day-shift.png) |
+
+| Driver review | Farmer booking |
+| --- | --- |
+| ![Pickup order with farmer names and weights](screens/day-review.png) | ![Vehicle, driver and suggested time](screens/day-details.png) |
+
+Drivers can see the farmer’s display name on open listings and invitations meant for them. Farmers see the driver’s name, plate, vehicle type, body and capacity on available vehicles, offers and bookings. The shared calendar stays anonymous. Admin can inspect both sides under **Operations** and review submitted documents separately under **Reviews**. The [existing verification settings](RIDES.md#verify-people-and-vehicles) still apply. Passwords and login tokens stay private.
+
 ## Request a driver
 
 1. In **Driver → Vehicle**, register a covered 500 kg vehicle. Leave tomorrow unscheduled and close Driver.
 2. In **Farmer → New pickup**, enter 300 kg of tomatoes. Select **Choose driver**. Pin a public meeting place and the market.
-3. Select tomorrow in AD or BS. The same day appears in both calendars. Choose an hour and minute in Nepal time, for example 09:00. Use the + or − button for a one-minute change. The earliest valid pickup is more than ten minutes away. The latest is 365 days ahead.
-4. Save the pickup. Choose a vehicle by driver name, type, capacity, shift and remaining space. Search appears when there are more than two options. **Request this date** lets you ask a driver who has no shift for that date. **Request driver** sends the request for a scheduled vehicle. Both require driver acceptance.
+3. Select tomorrow in AD or BS. The same day appears in both calendars. Choose **Any time** or set a pickup window. You can schedule up to 365 days ahead.
+4. Save the pickup. Choose a vehicle by driver name, plate, type, capacity, shift and remaining space. Search appears when there are more than two options. **Request this date** lets you ask a driver who has no shift for that date. **Request driver** sends the request for a scheduled vehicle. Both require driver acceptance.
 5. Reopen **Driver → Inbox**. Review the farmer's name, produce, weight, meeting place, market and time. If prompted, tap **Set shift for this date**. The app preselects the vehicle and date. Check the hours and pin the start. Save to return to Inbox.
 6. Choose **Decline** or **Review & accept**. The invitation review keeps existing bookings and adds only this request. Tap **Accept route** to book. To combine multiple invitations first, use **Home → Auto**. When adding to a trip, tap **Update trip**. The [pooling and optimization rules](DISPATCH.md) apply to both booking methods.
 
@@ -23,7 +51,7 @@ These earlier screenshots use sample accounts and dates. The map uses OpenStreet
 
 ### What other drivers see
 
-Sending a direct request switches off open matching. The updated mobile board hides it from other drivers. The API can still include the public listing, without exact pins, in the response for older clients. Only the selected vehicle can book it. Prior invitations and unconfirmed plans become invalid. The request stays in the driver's inbox across app closures and API restarts. The deadline is the earlier of the market deadline and one hour after the ready time.
+Sending a direct request switches off open matching. The updated mobile board hides it from other drivers. The API can still include the public listing, without exact pins, in the response for older clients. Only the selected vehicle can book it. Prior invitations and unconfirmed plans become invalid. The request stays in the driver's inbox across app closures and API restarts. The invitation closes at the end of the chosen pickup window or the market deadline, whichever comes first.
 
 After a decline, choose another driver or edit the pickup to reopen matching. Editing withdraws outstanding invitations. After the deadline, edit the date or time before retrying. An old pickup without published pins needs both pins saved before booking.
 
@@ -31,7 +59,7 @@ After a decline, choose another driver or edit the pickup to reopen matching. Ed
 
 ## Follow a delivery
 
-The first farmer’s requested time and the shift must both have begun. For an earlier rehearsal, use **Practice trip**. On the Nepal pickup date, open **Driver → Trips**, select a booking and tap **Start trip** or start from the saved pin and tap **Share live location**. Allow foreground location access. Keep On the road open. Admin can use **Live** to see an active trip. In **Farmer**, open the booked pickup. Use a second phone to test simultaneous tracking.
+The earliest pickup window and the shift must both have opened on the scheduled date. For an earlier rehearsal, use **Practice trip**. On the Nepal pickup date, open **Driver → Trips**, select a booking and tap **Start trip** or start from the saved pin and tap **Share live location**. Allow foreground location access. Keep On the road open. Admin can use **Live** to see an active trip. In **Farmer**, open the booked pickup. Use a second phone to test simultaneous tracking.
 
 - Driver sees the route origin, numbered remaining stops, road line and market. Tap a number to focus on that pickup, **All stops** to fit the route or **Refresh route** to fetch the latest road line. The live marker and the planned road line update separately. The driver confirms collections in order and then delivery.
 - Farmer sees their pickup, market, current stop status, estimates and a blue marker for the last shared driver position. Other farms' pins and the driver's start stay private. The location time is the last update time. Route estimates do not use live traffic.

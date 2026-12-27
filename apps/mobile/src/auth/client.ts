@@ -66,7 +66,15 @@ export type FarmerOverview = {
 };
 
 export type Coordinates = { latitude: number; longitude: number };
+export type VehicleSummary = {
+  plate?: string;
+  vehicleType?: string;
+  bodyType?: string;
+  capacityKg?: number;
+};
 export type RequestInput = {
+  pickupMode?: 'any' | 'range' | 'hour';
+  pickupEndTime?: string;
   shareDate?:boolean;
   maxTruckKg?:number|null;
   productName: string;
@@ -83,7 +91,7 @@ export type RequestInput = {
   marketCoordinates?: Coordinates | null;
   marketName: string;
   pickupDate: string;
-  pickupTime: string;
+  pickupTime?: string;
   maxTransitHours: number;
 };
 export type FareShare = {emptyCost?:number;farmerTotal?:number;farmerCount?:number;fullLoad?:number;emptyKg?:number;weightKg:number;perKg:number;share:number;loadCost:number;distanceCost:number};
@@ -95,7 +103,9 @@ export type TransportRequest = Omit<RequestInput, 'pickupDate' | 'pickupTime' | 
   canReschedule?: boolean;
   canCancel?:boolean;
   archivedAt?:string;
-  driverUpdate?: {
+  pickupUntil?: string | null;
+  driverUpdate?: VehicleSummary & {
+    suggestedAt?: string;
     name: string;
     rideStatus?: Trip['status'];
     status: TransportOffer['status'] | 'needs_shift';
@@ -127,6 +137,7 @@ export type Vehicle = {
 export type DriverOverview = { user: AuthUser; summary: { totalVehicles: number }; vehicles: Vehicle[] };
 
 export type DriverAvailability = {
+  allDay?: boolean;
   vehicleId: string;
   driverId: string;
   date: string;
@@ -148,6 +159,7 @@ export type RequestMatchPreview = {
   requestId: string;
   group: { marketName: string; pickupDate: string; pendingRequestCount: number; totalWeightKg: number };
   candidates: Array<{
+    plate?: string;
     vehicleId: string;
     vehicleType: Vehicle['vehicleType'];
     bodyType: Vehicle['bodyType'];
@@ -185,7 +197,7 @@ export type RequestMatchPreview = {
 };
 
 export type FarmerRoadPreview =
-  | { ready: false; reasons: string[]; vehicleId: string | null }
+  | { ready: false; explanation?: string; reasons: string[]; vehicleId: string | null }
   | {
       ready: true;
       vehicleId: string;
@@ -197,7 +209,7 @@ export type FarmerRoadPreview =
     };
 
 export type FarmerOptimizedPreview =
-  | { ready: false; reasons: string[]; vehicleId: string | null }
+  | { ready: false; explanation?: string; reasons: string[]; vehicleId: string | null }
   | {
       ready: true;
       vehicleId: string;
@@ -213,7 +225,12 @@ export type FarmerOptimizedPreview =
       note: string;
     };
 
-export type TransportOffer = {
+export type TransportOffer = VehicleSummary & {
+  reason?: string;
+  category?: string;
+  handling?: string;
+  pickupMode?: string;
+  pickupUntil?: string | null;
   fullLoad?:number;
   direct?: boolean;
   farmerVerified?: boolean;
@@ -238,7 +255,7 @@ export type TransportOffer = {
 };
 
 export type Position = { point: Coordinates; updatedAt: string };
-export type TripProgress = {
+export type TripProgress = VehicleSummary & {
   vehicleId?:string;emptyCost?:number;farmerTotal?:number;
   plannedShare?:FareShare;
   needsReplan?:boolean;
@@ -272,6 +289,7 @@ export type RequestDetail = {
   savedMarketPin?: Coordinates;
   request: TransportRequest;
   proposals?: {
+    plate?: string;
     pendingPins?: boolean;
     id: string;
     vehicleId?: string;
@@ -295,6 +313,8 @@ export type Listing = Pick<
   | 'quantityKg'
   | 'handling'
   | 'pickupAt'
+  | 'pickupMode'
+  | 'pickupUntil'
   | 'marketName'
   | 'status'
   | 'maxTransitHours'
@@ -315,7 +335,7 @@ export type Listing = Pick<
   openMatching?: boolean;
   onBoard?: boolean;
   trip?: TripProgress | null;
-  matches?: Array<{
+  matches?: Array<VehicleSummary & {
     vehicleId: string;
     plate: string;
     remainingKg?: number;
@@ -337,7 +357,8 @@ export type Board = {
   vehicleCount?: number;
   summary?: { farmers: number; drivers: number; vehicles: number; activeTrips: number };
 };
-export type Plan = {
+export type Plan = VehicleSummary & {
+  plannedDeparture?: string;
   checkedAll?:boolean;
   exactFallback?:boolean;
   live?: boolean;
@@ -369,7 +390,8 @@ export type Plan = {
   marketLegMeters?: number;
   stops: (Listing & { legMeters?: number; estimatedAt: string; booked: boolean; quote?:FareShare })[];
 };
-export type Trip = {
+export type Trip = VehicleSummary & {
+  plannedDeparture?: string;
   fareMode?:'shared';
   departAt?:string;
   suggestedDelivery?:string;
@@ -427,6 +449,9 @@ export type Trip = {
     estimatedAt?: string;
     pickupName?: string;
     pickupAt?: string;
+    pickupMode?: string;
+    pickupUntil?: string | null;
+    category?: string;
     handling?: string;
     point?: Coordinates | null;
   }>;

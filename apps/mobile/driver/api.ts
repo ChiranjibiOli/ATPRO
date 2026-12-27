@@ -43,6 +43,7 @@ export const saveDriverAvailability = (
   vehicleId: string,
   body: {
     date: string;
+    allDay?: boolean;
     startTime: string;
     endTime: string;
     startAddress: string;
@@ -225,6 +226,7 @@ export type RouteOption = Pick<
   | 'durationSeconds'
   | 'savedMeters'
 > & {
+  plannedDeparture?: string;
   seed: string;
   vehicleType?: string;
   bodyType?: string;
@@ -238,6 +240,7 @@ export type RouteOption = Pick<
   handling: string;
   marketLegMeters: number;
   stops: (Selection & {
+    farmerName?: string;
     suggestedAt?: string;
     action: 'review' | 'offer' | 'sent' | 'booked';
     pickupName: string | null;
@@ -269,6 +272,7 @@ export const routeOptions = (
   apiRequest<{
     pendingLoads: PendingLoad[];
     routes: RouteOption[];
+    issues?: { requestId: string; revision: number; vehicleId: string; reason: string }[];
     unavailable: number;
     limited: boolean;
     page: number;

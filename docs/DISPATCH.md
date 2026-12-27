@@ -20,11 +20,13 @@ npm run check-pickups
 | Visible · add both pins | In Driver, open the load and choose **Send offer and request pins**. In Farmer, open the same pickup and choose **Save map pins** after confirming the missing locations. |
 | Visible · review offers | Open **Pickups**, select the load and tap **Offer pickup**. The farmer approves or declines the proposal. |
 | Visible · open matching | Check the driver board for eligibility feedback under each vehicle. Set a shift and pin a starting place in Schedule. |
-| Closed | Edit the date and time in Farmer. A new time must be over ten minutes ahead. The one-hour pickup window and the optional market deadline use Nepal time. |
+| Closed | Edit the date or window in Farmer. Check the optional market deadline. All times use Nepal time. |
 | Assigned or in transit | The assigned driver sees the route in Trips. It has left the open board. |
 | Cancelled or delivered | Check Farmer history or Admin operations. This load is no longer available. |
 
-The old board removed a request at its **ready time**. A 09:00 pickup now stays open until 10:00 unless the farmer sets an earlier market deadline, cancels, or a driver books it. Road checks may still rule out a late arrival. A closed pending record remains editable.
+**Any time** stays open for the chosen Nepal day. **Set hours** closes at the selected end time. **1 hour** keeps the earlier behavior, so a 09:00 start closes at 10:00. An earlier market deadline, cancellation or booking closes the listing. Road checks can rule out an arrival before the listing expires.
+
+Auto and manual review report the timing constraint that failed. If market arrival would be 09:15 and the shift ends at 09:10, allow at least five more minutes or use a closer starting point. Separate dates, destination pins, handling conflicts and remaining load capacity are checked before routing.
 
 ## Combine pickups with a missing pin
 
@@ -102,7 +104,7 @@ Let D be the driver's start, A and B two pickups, and M the market. Compare two 
 
 The reverse order can have a different cost. ATPRO uses sequential open-route Clarke–Wright, growing the driver's selected route. It compares both orientations, also tries inserting a new stop between existing stops, and chooses the largest positive feasible saving. Ties favor greater payload, then candidate priority and a stable order. A committed trip keeps all its pickups. A manual selection of up to six stops can still yield a feasible order with no distance savings. A failed check leaves the existing trip unchanged.
 
-Before departure, each trial starts at the latest of current time, shift start and the earliest requested pickup time on the proposed route. Active additions start at the current time from the parked position. An early driver waits. The evaluation checks capacity, every pair of cargo requirements, each pickup window, maximum time from each collection to market including later waits, shift end and all market deadlines.
+Before departure, each trial starts at the latest of current time, shift start and the earliest pickup window opening. With flexible windows, the solver shifts departure later to reduce waiting at farms while preserving pickup, shift and delivery limits. When the driver and all farmers are available all day, 08:00 NPT is the preferred departure. An earlier deadline can bring that time forward. A booking later in the day uses the remaining time. Active additions start at the current time from the parked position. An early driver waits. The evaluation checks capacity, every pair of cargo requirements, each pickup window, maximum time from each collection to market including later waits, shift end and all market deadlines.
 
 ### 4. Fixed-endpoint 2-opt
 

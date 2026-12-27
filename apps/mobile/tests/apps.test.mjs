@@ -205,7 +205,7 @@ test('board booking and later re-optimization update both farmers and admin with
     bodyType: 'covered',
     maximumWeightKg: 500,
   });
-  assert.match((await driver.requestBoard(d)).requests[0].matches[0].reason, /availability/);
+  assert.match((await driver.requestBoard(d)).requests[0].matches[0].reason, /No shift on 2030-05-10/);
   await driver.saveDriverAvailability(d, vehicle.id, {
     date,
     startTime: '08:00',

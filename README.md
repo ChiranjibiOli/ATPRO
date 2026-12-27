@@ -10,7 +10,11 @@ Open **Settings → Users → Farmers or Drivers**. Select a person to inspect a
 
 ## Book a driver
 
-Use **Farmer → New → Pickup date** to see other farmers’ public pickups in AD or BS. Pick a time and market, post the load, then compare drivers by estimated share. Tap **Message driver** for a pickup question. Both apps have **Alerts → Messages**.
+Use **Farmer → New → Pickup date** to see other farmers’ public pickups in AD or BS. Choose **Any time** for a flexible date, **Set hours** for a range or **1 hour** for a fixed window. Pick a market, post the load and compare drivers by name, plate, vehicle type, capacity and estimated share.
+
+In **Driver → Schedule**, select the vehicle, date, **All day** or **Set hours**, then pin your start and save. If **Auto** has no route, check the reason beside each blocked pickup. The [booking guide](docs/BOOKING.md#flexible-pickups) shows a two-farmer example and how to fix a missing shift.
+
+Tap **Message driver** for a pickup question. Both apps have **Alerts → Messages**.
 
 **New pickups share the whole vehicle price.** The load costs NPR 10/kg. Each distinct farmer also pays an equal share of the unused capacity. A single farmer pays the full price. On a 1,000 kg truck, 600 kg and 300 kg cost **NPR 6,500** and **NPR 3,500**. [See the calculation, booking alerts and screenshots](docs/SHARING.md).
 
@@ -26,7 +30,7 @@ With **Open matching**, set the largest truck you agree to cover alone. For a de
 
 **Auto** checks for eligible single and shared routes every 20 seconds while the board is open. Use **Filters → Vehicle for Auto** if you have more than one vehicle category. **Choose pickups** lets you select one vehicle and exactly the farmer posts to check. The route keeps previous bookings. See [route selection and constraints](docs/DISPATCH.md#compare-shared-routes).
 
-**Accept route** reserves space and sends suggested pickup times. **Practice trip** rehearses the stops without changing bookings. **Start trip** unlocks during the shift at the first farmer’s pickup time in Nepal. After departure, use **Add pickups** while parked to check additional stops against the actual cargo and time left.
+**Accept route** reserves space and sends suggested pickup times. **Practice trip** rehearses the stops without changing bookings. **Start trip** unlocks on the scheduled Nepal date once the shift and the earliest pickup window have opened. After departure, use **Add pickups** while parked to check additional stops against the actual cargo and time left.
 
 Farmer Home shows active pickups by status. Alerts contains clickable delivery history. Farmers can cancel before departure or remove a closed record from their history. Admins can still view or delete that record. Use **Admin → Live** to follow active rides and **Admin → Reviews** for document checks.
 

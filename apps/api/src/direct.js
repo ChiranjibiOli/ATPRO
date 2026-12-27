@@ -2,7 +2,7 @@ import { vehiclePrice, joinQuote, fareAgreed } from './fare-preview.js';
 import { verified } from './verification.js';
 import { randomUUID } from 'node:crypto';
 import { validateCoordinates } from './geo.js';
-import { openPickup, pickupWindowEnd } from './requests.js';
+import { pickupLabel, openPickup, pickupWindowEnd } from './requests.js';
 import { vehicleMatch } from './pooling.js';
 
 // A request for an unscheduled date is allowed. A booking always needs a real shift.
@@ -18,6 +18,7 @@ export function directoryEntry(db, request, vehicle, now) {
   return {
     verified: verified(driver, vehicle.id),
     driverName: canRequest ? driver.name : undefined,
+    plate: canRequest ? vehicle.registrationPlate : undefined,
     canRequest,
     startPinned,
     joiningTrip: !!trip,
@@ -87,7 +88,11 @@ export function directRequest(db, farmerId, id, input, now) {
   )
     return { status: 409, error: 'Pin both public places first.' };
   const entry = directoryEntry(db, request, vehicle, now);
-  if (!entry.canRequest) return { status: 409, error: 'This vehicle cannot take that load or date.' };
+  if (!entry.canRequest)
+    return {
+      status: 409,
+      error: entry.reasons[0] ?? 'Refresh the driver list. This pickup or vehicle is unavailable.',
+    };
   if (!fareAgreed(request, vehicle, input.maxFare))
     return { status: 409, error: 'Review and confirm the full vehicle price.' };
   const stamp = new Date(now).toISOString();
@@ -158,7 +163,7 @@ export async function notifyDriver(store, offerId, now, send) {
     .filter((s) => s.userId === offer.driverId && s.pushToken && Date.parse(s.expiresAt) > now)
     .map((s) => s.pushToken);
   if (!tokens.length) return;
-  const time = new Date(Date.parse(r.pickupAt) + 345 * 60000).toISOString().slice(11, 16);
+  const time = pickupLabel(r);
   const messages = [...new Set(tokens)].map((to) => ({
     to,
     title: 'New pickup request',

@@ -3,7 +3,9 @@ import { verified } from './verification.js';
 import { validateCoordinates } from './geo.js';
 import { departureTime, routeStop, localDate, sameDestination, grams } from './pooling.js';
 import { compatibleHandlingLoad } from './product-compatibility.js';
-import { nepalPickupAt, pickupWindowEnd } from './requests.js';
+import { routeFailure } from './route-reasons.js';
+import { shiftEnd } from './availability.js';
+import { nepalPickupAt, pickupWindowEnd, timeNpt } from './requests.js';
 import {
   bestSmallOrder,
   clarkeWrightOpenRoutes,
@@ -42,17 +44,32 @@ export function rideContext(db, userId, id, input, now) {
   const shift = db.availability?.find(
     (s) => s.vehicleId === vehicle?.id && s.driverId === userId && s.date === trip.pickupDate,
   );
-  const end = shift && Date.parse(nepalPickupAt(shift.date, shift.endTime));
-  if (
-    !vehicle ||
-    !shift ||
-    !end ||
-    now >= end ||
-    now < Date.parse(nepalPickupAt(shift.date, shift.startTime))
-  )
-    return conflict('Start within your saved shift.');
+  if (!vehicle) return conflict('This vehicle is no longer registered.');
+  if (!shift) return conflict('No shift for this trip. Check the vehicle and pickup date.');
+  const end = shiftEnd(shift);
+  if (!end || now >= end || now < Date.parse(nepalPickupAt(shift.date, shift.startTime)))
+    return conflict('Start during your shift, ' + shift.startTime + '–' + shift.endTime + ' NPT.');
   const assignments = ordered(db, id);
   const loads = assignments.map((a) => db.requests.find((r) => r.id === a.requestId));
+  for (const [i, r] of loads.entries()) {
+    if (!r) return conflict('Stop ' + (i + 1) + ' is no longer available. Refresh the trip.');
+    if (r.deliverBy && Date.parse(r.deliverBy) <= now)
+      return conflict(
+        'The delivery deadline for stop ' +
+          (i + 1) +
+          ' was ' +
+          timeNpt(r.deliverBy) +
+          ' NPT. Ask the farmer to reschedule.',
+      );
+    if (pickupWindowEnd(r) <= now)
+      return conflict(
+        'Pickup ' +
+          (i + 1) +
+          ' closed at ' +
+          timeNpt(pickupWindowEnd(r)) +
+          ' NPT. Ask the farmer to reschedule.',
+      );
+  }
   if (
     !loads.length ||
     assignments.some((a) => a.status !== 'pending_pickup') ||
@@ -60,8 +77,6 @@ export function rideContext(db, userId, id, input, now) {
       (r) =>
         r?.status !== 'assigned' ||
         localDate(r.pickupAt) !== trip.pickupDate ||
-        pickupWindowEnd(r) <= now ||
-        (r.deliverBy && Date.parse(r.deliverBy) <= now) ||
         !sameDestination(r, {
           marketName: trip.marketName,
           marketCoordinates: trip.marketPoint ?? loads[0]?.marketCoordinates,
@@ -71,7 +86,7 @@ export function rideContext(db, userId, id, input, now) {
     ) ||
     !compatibleHandlingLoad(loads)
   )
-    return conflict('Check the booked cargo, pickup windows and market deadlines.');
+    return conflict('The booked goods, pickup date or market changed. Refresh the trip.');
   if (
     db.strictVerification &&
     (!verified(
@@ -193,7 +208,13 @@ export function launch(context, input, matrix, now) {
     )[0];
   const checked = bestSmallOrder(problem, () => true, best?.route);
   if (!checked)
-    return conflict('No route fits every booking. Check loading time, the shift and delivery deadlines.');
+    return conflict(
+      routeFailure(
+        problem,
+        now,
+        loads.map((_, i) => i + 1),
+      ),
+    );
   const route = checked;
   const separate = route.order.reduce(
     (sum, i) => sum + matrix.distancesMeters[0][i] + matrix.distancesMeters[i].at(-1),

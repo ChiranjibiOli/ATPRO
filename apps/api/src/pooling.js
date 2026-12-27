@@ -1,8 +1,8 @@
 import { verified } from './verification.js';
 import { marketKey, samePoint, validateCoordinates } from './geo.js';
 import { compatibleHandlingPair } from './product-compatibility.js';
-import { previewVehicleEligibility } from './availability.js';
-import { nepalPickupAt, pickupWindowEnd } from './requests.js';
+import { previewVehicleEligibility, shiftEnd } from './availability.js';
+import { nepalPickupAt, pickupWindowEnd, timeNpt } from './requests.js';
 
 export const localDate = (iso) =>
   new Date((typeof iso === 'number' ? iso : Date.parse(iso)) + 345 * 60000).toISOString().slice(0, 10);
@@ -90,7 +90,13 @@ export function vehicleMatch(db, request, vehicle, now, { pendingPins = false } 
   const { reasons: scheduleReasons } = previewVehicleEligibility(
     vehicle,
     declaration,
-    { date, time, weightKg: request.quantityKg },
+    {
+      date,
+      time,
+      weightKg: request.quantityKg,
+      anyTime: request.pickupMode === 'any',
+      windowEnd: pickupWindowEnd(request),
+    },
     now,
   );
   const reasons = declaration ? [...scheduleReasons] : [];
@@ -108,7 +114,11 @@ export function vehicleMatch(db, request, vehicle, now, { pendingPins = false } 
     (grams(request.quantityKg) > capacity(vehicle) &&
       (!declaration || request.quantityKg <= vehicle.maximumWeightKg))
   )
-    reasons.push('Vehicle or payload unavailable.');
+    reasons.push(
+      vehicle.status !== 'registered'
+        ? 'This vehicle is not registered.'
+        : request.quantityKg + ' kg exceeds this vehicle’s ' + vehicle.maximumWeightKg + ' kg payload limit.',
+    );
   if (request.handling === 'chilled' && vehicle.bodyType !== 'refrigerated')
     reasons.push('Chilled produce requires a refrigerated vehicle.');
   if (request.handling === 'fragile' && vehicle.bodyType === 'open')
@@ -123,7 +133,9 @@ export function vehicleMatch(db, request, vehicle, now, { pendingPins = false } 
     request.maxTruckKg != null &&
     vehicle.maximumWeightKg > request.maxTruckKg
   )
-    reasons.push('This vehicle exceeds the farmer’s agreed maximum price.');
+    reasons.push(
+      'This vehicle exceeds the farmer’s ' + request.maxTruckKg + ' kg limit. Select a smaller vehicle.',
+    );
   const load = loadFor(db, vehicle, date, now);
   if (load.trip && (load.trip.fareMode === 'shared') !== (request.fareMode === 'shared'))
     reasons.push('This trip has different fare terms. Finish it first.');
@@ -148,12 +160,21 @@ export function vehicleMatch(db, request, vehicle, now, { pendingPins = false } 
       reasons.push('Incompatible with cargo already booked.');
   }
   const start = declaration && Math.max(now, Date.parse(nepalPickupAt(date, declaration.startTime)));
-  const end =
-    declaration && Math.min(Date.parse(nepalPickupAt(date, declaration.endTime)), load.deadline ?? Infinity);
-  if (declaration && (!Number.isFinite(start) || !Number.isFinite(end) || end <= start))
+  const end = declaration && Math.min(shiftEnd(declaration), load.deadline ?? Infinity);
+  if (
+    declaration &&
+    !scheduleReasons.length &&
+    (!Number.isFinite(start) || !Number.isFinite(end) || end <= start)
+  )
     reasons.push('The shift has ended.');
   if (request.deliverBy && Date.parse(request.deliverBy) <= (start ?? now))
-    reasons.push('The market deadline is too early.');
+    reasons.push(
+      'Delivery is due by ' +
+        timeNpt(request.deliverBy) +
+        ' NPT. The earliest start is ' +
+        timeNpt(start ?? now) +
+        '. Choose a later deadline or an earlier shift.',
+    );
   if (
     load.committed?.some(
       (r) => pickupWindowEnd(r) <= start || (r.deliverBy && Date.parse(r.deliverBy) <= start),
@@ -187,7 +208,7 @@ export function routeStop(request, start) {
     id: request.id,
     weightKg: request.quantityKg,
     earliestArrivalSeconds: Math.max(0, ready),
-    latestArrivalSeconds: ready + 3600,
+    latestArrivalSeconds: (pickupWindowEnd(request) - start) / 1000,
     maxTransitSeconds: request.maxTransitHours * 3600,
     ...(request.deliverBy ? { deliveryDeadlineSeconds: (Date.parse(request.deliverBy) - start) / 1000 } : {}),
   };

@@ -90,6 +90,11 @@ function evaluateValidated(problem, order, compatible) {
     durationSeconds = 0,
     drivingSeconds = 0;
   const arrivals = new Map();
+  // For a flexible booking we may leave later to replace waiting at a
+  // farm with time at the depot. The actual ride always starts at "now".
+  const waits = problem.flexibleDeparture ? [] : null;
+  let totalWait = 0,
+    latestDelay = Infinity;
   for (let i = 0; i < nodes.length - 1; i++) {
     const a = nodes[i],
       b = nodes[i + 1];
@@ -98,30 +103,83 @@ function evaluateValidated(problem, order, compatible) {
     drivingSeconds += t[a][b];
     if (b !== market) {
       const p = pickups[b - 1];
-      if (p.earliestArrivalSeconds !== undefined && durationSeconds < p.earliestArrivalSeconds)
+      if (p.earliestArrivalSeconds !== undefined && durationSeconds < p.earliestArrivalSeconds) {
+        totalWait += p.earliestArrivalSeconds - durationSeconds;
         durationSeconds = p.earliestArrivalSeconds;
+      }
       if (p.latestArrivalSeconds !== undefined && durationSeconds > p.latestArrivalSeconds)
-        return { feasible: false, reason: 'pickup_window' };
+        return {
+          feasible: false,
+          reason: 'pickup_window',
+          stop: b,
+          actual: durationSeconds,
+          limit: p.latestArrivalSeconds,
+        };
+      if (waits) {
+        waits[b] = totalWait;
+        latestDelay = Math.min(
+          latestDelay,
+          totalWait + (p.latestArrivalSeconds ?? Infinity) - durationSeconds,
+        );
+      }
       arrivals.set(b, durationSeconds);
       durationSeconds += p.serviceSeconds ?? 0;
     }
   }
-  if (durationSeconds > maxRouteSeconds) return { feasible: false, reason: 'driver_availability' };
+  if (durationSeconds > maxRouteSeconds)
+    return {
+      feasible: false,
+      reason: 'driver_availability',
+      actual: durationSeconds,
+      limit: maxRouteSeconds,
+    };
+  let departureDelaySeconds = 0;
+  if (waits) {
+    const finishBy = Math.min(
+      maxRouteSeconds,
+      ...order.map((i) => pickups[i - 1].deliveryDeadlineSeconds ?? Infinity),
+    );
+    // A delay d moves stop i by max(0, d - cumulative wait through i).
+    // Use only slack that preserves every pickup, shift and delivery limit.
+    departureDelaySeconds = Math.max(
+      0,
+      Math.min(
+        Math.max(totalWait, problem.preferredDelaySeconds ?? 0),
+        latestDelay,
+        totalWait + finishBy - durationSeconds,
+      ),
+    );
+    for (const i of order) arrivals.set(i, arrivals.get(i) + Math.max(0, departureDelaySeconds - waits[i]));
+    durationSeconds += Math.max(0, departureDelaySeconds - totalWait);
+  }
   for (const index of order) {
     const latest = pickups[index - 1].deliveryDeadlineSeconds;
     if (latest !== undefined && durationSeconds > latest)
-      return { feasible: false, reason: 'market_deadline' };
+      return {
+        feasible: false,
+        reason: 'market_deadline',
+        stop: index,
+        actual: durationSeconds,
+        limit: latest,
+      };
     const max = pickups[index - 1].maxTransitSeconds;
     if (max !== undefined && durationSeconds - arrivals.get(index) > max)
-      return { feasible: false, reason: 'perishability' };
+      return {
+        feasible: false,
+        reason: 'perishability',
+        stop: index,
+        actual: durationSeconds - arrivals.get(index),
+        limit: max,
+      };
   }
   return {
     feasible: true,
     order: [...order],
     distanceMeters,
-    durationSeconds,
+    durationSeconds: durationSeconds - departureDelaySeconds,
+    ...(waits ? { departureDelaySeconds } : {}),
     drivingSeconds,
-    arrivalSeconds: [...arrivals.values()],
+    arrivalSeconds: [...arrivals.values()].map((t) => t - departureDelaySeconds),
     weightKg: weightGrams / 1000,
   };
 }

@@ -39,6 +39,7 @@ export function visibleBids(db, r, now) {
         id: b.id,
         pendingPins: target.pendingPins,
         vehicleId: v.id,
+        plate: v.registrationPlate,
         verified: verified(
           db.users.find((u) => u.id === v.driverId),
           v.id,

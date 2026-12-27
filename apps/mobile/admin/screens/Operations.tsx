@@ -3,7 +3,7 @@ import { View, Text, Image } from 'react-native';
 import { useNav, useFeed, useTask } from '../../src/navigation';
 import { Note, Button, Page, Pair, s, confirmAction } from '../../src/components/ui';
 import { RouteMap } from '../../src/components/RouteMap';
-import { km, when, words } from '../../src/domain/forms';
+import { km, when, words, vehicleLabel } from '../../src/domain/forms';
 import type { Coordinates } from '../../src/auth/client';
 import { reviews, rides, decide, reviewDocuments } from '../api';
 
@@ -118,6 +118,7 @@ export function AdminRides({ id }: { id?: string }) {
             {t.driverName} · {t.pickupDate}
           </Text>
           <Text style={s.h}>{t.marketName}</Text>
+          <Text style={s.label}>{vehicleLabel(t)}</Text>
           {!t.location ? <Text style={s.tiny}>Location unavailable</Text> : null}
           <Pair label="Collected" value={(t.loadedKg ?? 0) + ' / ' + t.capacityKg + ' kg'} />
           {t.estimatedDelivery ? <Pair label="Market ETA" value={when(t.estimatedDelivery)} /> : null}
@@ -147,7 +148,8 @@ export function AdminRides({ id }: { id?: string }) {
                     {a.sequence}. {a.pickupName} · {a.farmerName}
                   </Text>
                   <Text style={s.body}>
-                    {a.productName} · {a.actualKg ?? a.weightKg} kg ·{' '}
+                    {a.productName} · {a.category ? words(a.category) + ' · ' : ''}
+                    {a.actualKg ?? a.weightKg} kg ·{' '}
                     {a.pickedUpAt
                       ? 'Loaded'
                       : a.arrivedAt

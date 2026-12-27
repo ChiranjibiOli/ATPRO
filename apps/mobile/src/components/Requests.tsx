@@ -18,7 +18,7 @@ export function Requests({
     <>
       <Field
         label="Search requests"
-        placeholder="Crop, place or status"
+        placeholder="Crop, name, plate, place or status"
         value={search}
         onChangeText={setSearch}
       />

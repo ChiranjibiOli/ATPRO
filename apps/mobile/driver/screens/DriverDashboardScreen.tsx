@@ -8,7 +8,7 @@ import { requestBoard, reviewPickup, proposePickup, ownTrip } from '../api';
 import type { Listing, Vehicle } from '../../src/auth/client';
 import { WeightPrice, npr } from '../../src/components/Fare';
 import { DateField } from '../../src/components/Schedule';
-import { nepal, words } from '../../src/domain/forms';
+import { nepal, words, vehicleLabel, needsSchedule } from '../../src/domain/forms';
 import * as Location from 'expo-location';
 import type { Coordinates } from '../../src/auth/client';
 import { pickupsFor, refreshMs } from '../discovery';
@@ -71,10 +71,10 @@ function MatchActions({ item, reload }: { item: Listing; reload: () => void }) {
     <>
       {item.matches.map((m) =>
         m.reason && !m.canPropose ? (
-          <View key={m.vehicleId} style={s.group}>
-            <Text style={s.label}>{m.plate}</Text>
+          <View key={m.vehicleId} style={s.card}>
+            <Text style={s.label}>{vehicleLabel(m)}</Text>
             <Text style={s.body}>{m.reason}</Text>
-            {/declared availability|starting place|shift has ended/i.test(m.reason) ? (
+            {needsSchedule(m.reason) ? (
               <Button
                 label="Set schedule"
                 variant="secondary"
@@ -90,6 +90,7 @@ function MatchActions({ item, reload }: { item: Listing; reload: () => void }) {
               <Text style={[s.label, s.grow]}>{m.plate}</Text>
               {m.remainingKg != null ? <Text style={s.tiny}>{m.remainingKg} kg free</Text> : null}
             </View>
+            <Text style={s.tiny}>{vehicleLabel({ ...m, plate: undefined })}</Text>
             {m.fullLoad != null ? <Text style={s.label}>Full vehicle · {npr(m.fullLoad)}</Text> : null}
             <MessageLink id={item.id} vehicleId={m.vehicleId} />
             {m.canPropose &&
@@ -518,32 +519,43 @@ export function DriverDashboardScreen() {
               }
             />
           ) : null}
-          {rows.map((item) => (
-            <LoadCard key={item.id} compact item={item} onPress={() => go({ name: 'pickup', id: item.id })}>
-              <View style={s.between}>
-                <Text style={[s.label, { color: c.green }]}>
-                  {item.distanceToPickup != null
-                    ? '≈ ' + (item.distanceToPickup / 1000).toFixed(1) + ' km'
-                    : 'View pickup'}
-                </Text>
-                <Text style={s.tiny}>
-                  {item.missingPins?.length
-                    ? item.matches?.some((m) => m.sent)
-                      ? 'Waiting for pins'
-                      : 'Pin needed'
-                    : item.matches?.some((m) => m.invited)
-                      ? 'Direct request'
-                      : item.matches?.some((m) => m.sent)
-                        ? 'Offer sent'
-                        : item.allowProposals
-                          ? 'Offer pickup'
-                          : item.openMatching
-                            ? 'Open matching'
-                            : 'Invitation only'}
-                </Text>
-              </View>
-            </LoadCard>
-          ))}
+          {rows.map((item) => {
+            const blocked =
+              item.matches?.length && item.matches.every((m) => m.reason && !m.canPropose)
+                ? item.matches[0].reason
+                : undefined;
+            return (
+              <LoadCard key={item.id} compact item={item} onPress={() => go({ name: 'pickup', id: item.id })}>
+                <View style={s.between}>
+                  <Text style={[s.label, { color: c.green }]}>
+                    {item.distanceToPickup != null
+                      ? '≈ ' + (item.distanceToPickup / 1000).toFixed(1) + ' km'
+                      : 'View pickup'}
+                  </Text>
+                  <Text style={s.tiny}>
+                    {blocked
+                      ? needsSchedule(blocked)
+                        ? 'Check shift'
+                        : 'Check details'
+                      : item.missingPins?.length
+                        ? item.matches?.some((m) => m.sent)
+                          ? 'Waiting for pins'
+                          : 'Pin needed'
+                        : item.matches?.some((m) => m.invited)
+                          ? 'Direct request'
+                          : item.matches?.some((m) => m.sent)
+                            ? 'Offer sent'
+                            : item.allowProposals
+                              ? 'Offer pickup'
+                              : item.openMatching
+                                ? 'Open matching'
+                                : 'Invitation only'}
+                  </Text>
+                </View>
+                {blocked ? <Text style={[s.tiny, { color: c.rust }]}>{blocked}</Text> : null}
+              </LoadCard>
+            );
+          })}
         </>
       )}
     </Page>

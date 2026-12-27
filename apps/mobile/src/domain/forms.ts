@@ -8,7 +8,30 @@ export const when = (instant: string) => {
   const month = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ')[Number(local.slice(5, 7)) - 1];
   return Number(local.slice(8, 10)) + ' ' + month + ' · ' + local.slice(11, 16);
 };
+export const needsSchedule = (reason?: string) =>
+  /shift|start(ing)? (place|pin)|declared availability/i.test(reason ?? '');
+export function pickupWindow(row: {
+  pickupAt: string;
+  pickupMode?: string;
+  pickupUntil?: string | null;
+  windowEndsAt?: string;
+}) {
+  const label = when(row.pickupAt);
+  if (row.pickupMode === 'any') return label.split(' · ')[0] + ' · Any time';
+  const end = row.pickupUntil ?? row.windowEndsAt ?? Date.parse(row.pickupAt) + 3600000;
+  return label + ' – ' + nepal(end).slice(11, 16);
+}
 export const words = (value: string) => value.charAt(0).toUpperCase() + value.slice(1).replace(/_/g, ' ');
+export function vehicleLabel(v: import('../auth/client').VehicleSummary) {
+  return [
+    v.plate,
+    v.vehicleType && words(v.vehicleType),
+    v.bodyType && words(v.bodyType),
+    v.capacityKg && v.capacityKg + ' kg',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
 export const km = (meters: number) => (meters / 1000).toFixed(1) + ' km';
 export function formErrors(email: string, password: string, profile?: { name: string; confirm: string }) {
   const errors: Record<string, string> = {};
@@ -37,8 +60,15 @@ export const mapUrl = ({ latitude, longitude }: Coordinates) =>
 export function findListings(items: Listing[], query: string) {
   const term = query.trim().toLowerCase();
   return items.filter((r) =>
-    [r.productName, r.pickupName, r.marketName, r.farmerName, words(r.status), r.category].some((v) =>
-      v?.toLowerCase().includes(term),
-    ),
+    [
+      r.productName,
+      r.pickupName,
+      r.marketName,
+      r.farmerName,
+      r.trip?.driverName,
+      r.trip?.plate,
+      words(r.status),
+      r.category,
+    ].some((v) => v?.toLowerCase().includes(term)),
   );
 }

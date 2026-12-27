@@ -298,7 +298,11 @@ export function createOperations({
       if (!planned?.stops.length || trip.status !== 'accepted') return stale;
       const at = departureTime(
         planned.stops,
-        Math.max(now(), Date.parse(nepalPickupAt(shift.date, shift.startTime))),
+        Math.max(
+          now(),
+          Date.parse(nepalPickupAt(shift.date, shift.startTime)),
+          Date.parse(planned.plannedDeparture) || 0,
+        ),
       );
       const context = rideContext(copy, id, trip.id, input, at);
       if (context.error) return context;
@@ -344,6 +348,7 @@ export function createOperations({
             fresh.trip[field] = trip[field];
           Object.assign(fresh.trip, {
             updatedAt: new Date(now()).toISOString(),
+            plannedDeparture: new Date(at).toISOString(),
             plannedLoadMinutes: input.loadMinutes,
             plannedFare: {
               ...fresh.trip.plannedFare,

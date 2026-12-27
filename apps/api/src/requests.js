@@ -25,7 +25,17 @@ export function nepalPickupAt(date, time) {
   const [hour, minute] = time.split(':').map(Number);
   return new Date(Date.UTC(y, m - 1, d, hour, minute) - 345 * 60_000).toISOString();
 }
-export const pickupWindowEnd = (request) => Date.parse(request.pickupAt) + 3600000;
+// Existing time-only posts keep their one-hour windows. Never trust a
+// client-supplied ISO deadline. Build both boundaries from the same Nepal date.
+export const pickupWindowEnd = (request) =>
+  request.pickupUntil ? Date.parse(request.pickupUntil) : Date.parse(request.pickupAt) + 3600000;
+export const timeNpt = (instant) =>
+  new Date(new Date(instant).getTime() + 345 * 60000).toISOString().slice(11, 16);
+export function pickupLabel(r) {
+  if (r.pickupMode === 'any') return 'Any time';
+  const start = timeNpt(r.pickupAt);
+  return r.pickupMode === 'range' ? start + '–' + timeNpt(r.pickupUntil) : start;
+}
 export const openPickup = (request, now) =>
   request.status === 'pending' &&
   pickupWindowEnd(request) > now &&
@@ -48,15 +58,31 @@ export function validateTransportRequest(data, now = Date.now()) {
   if (!textField(data?.marketName, 3, 120)) fields.marketName = 'Market must contain 3–120 characters.';
   if (!Number.isInteger(data?.maxTransitHours) || data.maxTransitHours < 1 || data.maxTransitHours > 168)
     fields.maxTransitHours = 'Maximum transit time must be 1–168 whole hours.';
-  const pickupAt = nepalPickupAt(data?.pickupDate, data?.pickupTime);
-  if (!pickupAt) fields.pickupDate = 'Enter a real date (YYYY-MM-DD) and time (HH:mm) in Nepal time.';
-  else if (Date.parse(pickupAt) <= now + 10 * 60_000 || Date.parse(pickupAt) > now + 365 * 24 * 60 * 60_000)
-    fields.pickupDate = 'Pickup must be more than 10 minutes ahead and within 365 days.';
+  const pickupMode = data?.pickupMode ?? 'hour';
+  if (!['hour', 'range', 'any'].includes(pickupMode))
+    fields.pickupMode = 'Choose any time, a range or a one-hour pickup.';
+  const pickupAt = nepalPickupAt(data?.pickupDate, pickupMode === 'any' ? '00:00' : data?.pickupTime);
+  const start = Date.parse(pickupAt);
+  let pickupUntil = null;
+  if (!pickupAt) fields.pickupDate = 'Enter a real date and time in Nepal time.';
+  else if (pickupMode === 'hour') {
+    if (start <= now + 10 * 60000 || start > now + 365 * 86400000)
+      fields.pickupDate = 'Pickup must be more than 10 minutes ahead and within 365 days.';
+  } else {
+    pickupUntil =
+      pickupMode === 'any'
+        ? new Date(start + 86400000).toISOString()
+        : nepalPickupAt(data.pickupDate, data.pickupEndTime);
+    if (!pickupUntil || Date.parse(pickupUntil) <= start)
+      fields.pickupEndTime = 'Choose an end time after the start on the same day.';
+    else if (Date.parse(pickupUntil) <= now || start > now + 365 * 86400000)
+      fields.pickupDate = 'Choose a day with pickup time remaining within the next year.';
+  }
   const odor = data?.odor ?? 'neutral';
   if (!odorClasses.has(odor)) fields.odor = 'Choose a valid odor requirement.';
   const deliverBy = data?.deliveryTime ? nepalPickupAt(data.pickupDate, data.deliveryTime) : null;
-  if (data?.deliveryTime && (!deliverBy || Date.parse(deliverBy) <= Date.parse(pickupAt)))
-    fields.deliveryTime = 'Market deadline must be after pickup on the same day.';
+  if (data?.deliveryTime && (!deliverBy || Date.parse(deliverBy) <= Math.max(start, now)))
+    fields.deliveryTime = 'Choose a future market deadline after the pickup opens on the same day.';
   if (data?.openMatching === true && data?.publishPickup !== true)
     fields.openMatching = 'Use a public meeting place to allow matching.';
   const limit = data?.maxTruckKg;
@@ -89,6 +115,8 @@ export function validateTransportRequest(data, now = Date.now()) {
       pickupAddress: typeof data?.pickupAddress === 'string' ? data.pickupAddress.trim() : '',
       marketName: typeof data?.marketName === 'string' ? data.marketName.trim() : '',
       pickupAt,
+      pickupMode,
+      pickupUntil,
       maxTransitHours: data?.maxTransitHours,
     },
   };

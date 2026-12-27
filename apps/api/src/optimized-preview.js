@@ -2,14 +2,14 @@ import { farePreview } from './fare-preview.js';
 import { validateCoordinates, samePoint, marketKey } from './geo.js';
 import { compatibleHandlingLoad, compatibleHandlingPair } from './product-compatibility.js';
 import { departureTime, routeStop, vehicleMatch, grams } from './pooling.js';
-import { openPickup } from './requests.js';
+import { openPickup, pickupWindowEnd, nepalPickupAt } from './requests.js';
+import { routeFailure } from './route-reasons.js';
 import { previewRequestMatches } from './matching.js';
 import { bestSmallOrder, clarkeWrightOpenRoutes, improveFixedEndpointTwoOpt } from './optimization.js';
 
 const nepalDate = (iso) => new Date(Date.parse(iso) + 345 * 60000).toISOString().slice(0, 10);
 export function priority(a, b) {
-  const deadline = (r) =>
-    Math.min(Date.parse(r.pickupAt) + 3600000, r.deliverBy ? Date.parse(r.deliverBy) : Infinity);
+  const deadline = (r) => Math.min(pickupWindowEnd(r), r.deliverBy ? Date.parse(r.deliverBy) : Infinity);
   return (
     deadline(a) - deadline(b) ||
     a.maxTransitHours - b.maxTransitHours ||
@@ -44,7 +44,15 @@ export async function optimizedFarmerPreview(
           ? 'vehicle_not_eligible'
           : 'no_eligible_vehicle',
     );
-  if (reasons.length) return { ready: false, reasons, vehicleId: selected?.vehicleId ?? null };
+  if (reasons.length) {
+    const explanation = matches.candidates.find((c) => c.vehicleId === vehicleId)?.reasons[0];
+    return {
+      ready: false,
+      reasons,
+      ...(explanation ? { explanation } : {}),
+      vehicleId: selected?.vehicleId ?? null,
+    };
+  }
   const vehicle = db.vehicles.find((v) => v.id === selected.vehicleId);
   const match = vehicleMatch(db, request, vehicle, now);
   const { origin, start, end, committed, destination, remaining } = match;
@@ -67,8 +75,12 @@ export async function optimizedFarmerPreview(
   const selectedRequests = [...committed, request, ...group].slice(0, 23 - (match.onboard?.length ?? 0));
   const points = [origin, ...selectedRequests.map((r) => r.pickupCoordinates), market.marketCoordinates];
   const matrix = await matrixProvider(points);
-  const route = optimizePickups(selectedRequests, vehicle, start, end, matrix, committed.length, match);
-  if (!route) return { ready: false, reasons: ['no_feasible_route'], vehicleId: vehicle.id };
+  let explanation;
+  const route = optimizePickups(selectedRequests, vehicle, start, end, matrix, committed.length, {
+    ...match,
+    explain: (reason) => (explanation = reason),
+  });
+  if (!route) return { ready: false, reasons: ['no_feasible_route'], explanation, vehicleId: vehicle.id };
   const { improved, ownRoute } = route;
   const ownIndex = committed.length + 1;
   const ownPosition = improved.order.indexOf(ownIndex) + 1;
@@ -106,8 +118,21 @@ export function optimizePickups(
   context = {},
 ) {
   const departure = departureTime(selectedRequests, start, context.live);
-  if (!(departure < end)) return null;
+  if (!(departure < end)) {
+    context.explain?.(
+      'The pickup opens after this trip must finish. Choose a different shift or pickup window.',
+    );
+    return null;
+  }
   const problem = {
+    flexibleDeparture:
+      !context.live && selectedRequests.some((r) => r.pickupMode === 'any' || r.pickupMode === 'range'),
+    // Prefer a daytime start when both parties left the whole day open.
+    // The route evaluator moves this earlier for a short delivery deadline.
+    preferredDelaySeconds:
+      context.declaration?.allDay && selectedRequests.every((r) => r.pickupMode === 'any')
+        ? Math.max(0, (Date.parse(nepalPickupAt(context.date, '08:00')) - departure) / 1000)
+        : 0,
     pickups: selectedRequests.map((r) => ({
       ...routeStop(r, departure),
       serviceSeconds: context.serviceSeconds ?? 300,
@@ -152,6 +177,20 @@ export function optimizePickups(
       }
     }
   }
+  if (
+    context.explain &&
+    (!improved || (context.exact && improved.order.length !== selectedRequests.length))
+  ) {
+    const required = context.exact ? selectedRequests.length : committedCount + 1;
+    context.explain(
+      routeFailure(
+        problem,
+        departure,
+        Array.from({ length: required }, (_, i) => i + 1),
+        context,
+      ),
+    );
+  }
   if (!improved) return null;
   const twoOptMeters = allSelected ? ownRoute.distanceMeters - local.distanceMeters : 0;
   const market = selectedRequests.length + 1;
@@ -167,5 +206,13 @@ export function optimizePickups(
   // An earlier unselected candidate must not advance a trip's departure.
   if (selectedTime > departure)
     return optimizePickups(selectedRequests, vehicle, selectedTime, end, matrix, committedCount, context);
-  return { problem, ownRoute, improved, separateMeters, departure, twoOptMeters, exactFallback };
+  return {
+    problem,
+    ownRoute,
+    improved,
+    separateMeters,
+    departure: departure + (improved.departureDelaySeconds ?? 0) * 1000,
+    twoOptMeters,
+    exactFallback,
+  };
 }

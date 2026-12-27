@@ -39,7 +39,13 @@ export function SharedDates({
         {groups.length ? 'Other pickups on this date' : 'No other shared pickups on this date'}
       </Text>
       {groups.map((g, i) => {
-        const times = g.times.filter((t) => day + 'T' + t >= earliest.slice(0, 16));
+        const times = g.times.filter((t) => {
+          if (t === 'Any time') return true;
+          const [start, end] = t.split('–');
+          return end
+            ? day + 'T' + end > nepal(Date.now()).slice(0, 16)
+            : day + 'T' + start >= earliest.slice(0, 16);
+        });
         const reason =
           g.handling !== handling
             ? 'Different handling'

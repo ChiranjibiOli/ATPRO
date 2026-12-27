@@ -1,4 +1,5 @@
 import { HelpPress as Pressable } from '../../src/components/Help';
+import { when, vehicleLabel } from '../../src/domain/forms';
 import React, { useState } from 'react';
 import { Text, View } from 'react-native';
 import { farmerRequests } from '../api';
@@ -93,15 +94,23 @@ export function FarmerDashboardScreen() {
             </Text>
           ) : null}
           {r.driverUpdate ? (
-            <View style={s.between}>
-              <Text style={[s.label, s.grow]}>{r.driverUpdate.name}</Text>
-              <Text style={[s.tiny, { flexShrink: 1 }]}>
-                {r.driverUpdate.rideStatus === 'in_transit'
-                  ? r.status === 'in_transit'
-                    ? 'Produce loaded'
-                    : 'Driver on the way'
-                  : updates[r.driverUpdate.status]}
-              </Text>
+            <View style={s.group}>
+              <View style={s.between}>
+                <Text style={[s.label, s.grow]}>{r.driverUpdate.name}</Text>
+                <Text style={[s.tiny, { flexShrink: 1 }]}>
+                  {r.driverUpdate.rideStatus === 'in_transit'
+                    ? r.status === 'in_transit'
+                      ? 'Produce loaded'
+                      : 'Driver on the way'
+                    : updates[r.driverUpdate.status]}
+                </Text>
+              </View>
+              {r.driverUpdate.plate ? <Text style={s.tiny}>{vehicleLabel(r.driverUpdate)}</Text> : null}
+              {r.driverUpdate.suggestedAt ? (
+                <Text style={[s.label, { color: c.green }]}>
+                  Pickup · {when(r.driverUpdate.suggestedAt)} NPT
+                </Text>
+              ) : null}
             </View>
           ) : null}
         </LoadCard>

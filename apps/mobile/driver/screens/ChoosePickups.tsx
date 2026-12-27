@@ -4,7 +4,7 @@ import { Check, Truck, Route } from 'lucide-react-native';
 import { useFeed, useNav, useTask } from '../../src/navigation';
 import { HelpPress } from '../../src/components/Help';
 import { Page, Button, c, s, Link, Note } from '../../src/components/ui';
-import { when, words, nepal } from '../../src/domain/forms';
+import { pickupWindow, words, nepal, needsSchedule } from '../../src/domain/forms';
 import { requestBoard, routeOptions, type Selection } from '../api';
 import { refreshMs, visibleRoutes } from '../discovery';
 import { RouteChoices } from './RouteChoices';
@@ -106,59 +106,73 @@ export function ChoosePickups({ tripId }: { tripId?: string }) {
                 : match.reason && !match.canPropose
                   ? match.reason
                   : first && nepal(row.pickupAt).slice(0, 10) !== nepal(first.row.pickupAt).slice(0, 10)
-                    ? 'Different day'
+                    ? 'Different dates. Choose pickups on the same day.'
                     : first &&
                         row.marketName.trim().replace(/\s+/g, ' ').toLowerCase() !==
                           first.row.marketName.trim().replace(/\s+/g, ' ').toLowerCase()
-                      ? 'Different market'
+                      ? 'Different markets. Choose one destination.'
                       : first && row.handling !== first.row.handling
-                        ? 'Different handling'
+                        ? 'Different handling. Match the first pickup.'
                         : !checked && Math.round((kg + row.quantityKg) * 1000) > Math.round(space * 1000)
-                          ? 'Over capacity'
+                          ? 'Needs ' +
+                            row.quantityKg +
+                            ' kg. Only ' +
+                            Math.round((space - kg) * 1000) / 1000 +
+                            ' kg left.'
                           : undefined;
             const blocked = !!reason && !checked;
             return (
-              <HelpPress
-                key={row.id}
-                title={row.productName}
-                description={reason ?? 'Select this pickup. The route includes all previous bookings.'}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked, disabled: blocked }}
-                style={[s.card, s.row, checked && styles.selected]}
-                disabled={task.busy || blocked}
-                onPress={() =>
-                  reset(
-                    checked
-                      ? selected.filter((p) => p.id !== row.id)
-                      : [...selected, { id: row.id, revision: row.revision ?? 1 }],
-                  )
-                }
-              >
-                <View style={[styles.check, checked && { backgroundColor: c.green, borderColor: c.green }]}>
-                  {checked ? <Check size={16} color={c.white} /> : null}
-                </View>
-                <View style={s.grow}>
-                  <Text style={s.label}>
-                    {row.pickupName ?? 'Private pickup'} → {row.marketName}
-                  </Text>
-                  <Text style={s.tiny}>
-                    {row.productName} · {row.quantityKg} kg · {words(row.handling)}
-                  </Text>
-                  {row.distanceToPickup != null ? (
+              <View key={row.id} style={s.group}>
+                <HelpPress
+                  title={row.productName}
+                  description={reason ?? 'Select this pickup. The route includes all previous bookings.'}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked, disabled: blocked }}
+                  style={[s.card, s.row, checked && styles.selected]}
+                  disabled={task.busy || blocked}
+                  onPress={() =>
+                    reset(
+                      checked
+                        ? selected.filter((p) => p.id !== row.id)
+                        : [...selected, { id: row.id, revision: row.revision ?? 1 }],
+                    )
+                  }
+                >
+                  <View style={[styles.check, checked && { backgroundColor: c.green, borderColor: c.green }]}>
+                    {checked ? <Check size={16} color={c.white} /> : null}
+                  </View>
+                  <View style={s.grow}>
+                    <Text style={s.label}>
+                      {row.pickupName ?? 'Private pickup'} → {row.marketName}
+                    </Text>
                     <Text style={s.tiny}>
-                      ≈ {(row.distanceToPickup / 1000).toFixed(1)} km from shift start
+                      {row.productName} · {row.quantityKg} kg · {words(row.handling)}
                     </Text>
-                  ) : null}
-                  <Text style={s.tiny}>{when(row.pickupAt)} NPT</Text>
-                  {reason ? (
-                    <Text style={[s.tiny, { color: c.rust }]}>{reason}</Text>
-                  ) : match?.reason && match.canPropose ? (
-                    <Text style={[s.tiny, { color: c.green }]}>
-                      {match.sent ? 'Offer sent' : 'Farmer approval required'}
-                    </Text>
-                  ) : null}
-                </View>
-              </HelpPress>
+                    {row.distanceToPickup != null ? (
+                      <Text style={s.tiny}>
+                        ≈ {(row.distanceToPickup / 1000).toFixed(1)} km from shift start
+                      </Text>
+                    ) : null}
+                    {row.farmerName ? <Text style={s.label}>Farmer · {row.farmerName}</Text> : null}
+                    <Text style={s.tiny}>{pickupWindow(row)} NPT</Text>
+                    {reason ? (
+                      <Text style={[s.tiny, { color: c.rust }]}>{reason}</Text>
+                    ) : match?.reason && match.canPropose ? (
+                      <Text style={[s.tiny, { color: c.green }]}>
+                        {match.sent ? 'Offer sent' : 'Farmer approval required'}
+                      </Text>
+                    ) : null}
+                  </View>
+                </HelpPress>
+                {blocked && needsSchedule(reason) ? (
+                  <Link
+                    label="Set schedule"
+                    onPress={() =>
+                      go({ name: 'shift', vehicleId: truck.id, date: nepal(row.pickupAt).slice(0, 10) })
+                    }
+                  />
+                ) : null}
+              </View>
             );
           })}
           {selected.length ? (

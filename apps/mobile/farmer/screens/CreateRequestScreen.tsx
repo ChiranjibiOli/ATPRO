@@ -35,7 +35,13 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
   const [date, setDate] = useState(
       r?.canReschedule || r?.onBoard === false ? dateAhead(1) : local.slice(0, 10) || dateAhead(1),
     ),
-    [time, setTime] = useState(local.slice(11, 16) || '09:00');
+    [time, setTime] = useState(r?.pickupMode === 'any' ? '09:00' : local.slice(11, 16) || '09:00');
+  const [pickupMode, setPickupMode] = useState<'any' | 'range' | 'hour'>(
+    r ? (r.pickupMode ?? 'hour') : 'any',
+  );
+  const [until, setUntil] = useState(
+    r?.pickupMode === 'range' && r.pickupUntil ? nepal(r.pickupUntil).slice(11, 16) : '17:00',
+  );
   const [hours, setHours] = useState(String(r?.maxTransitHours ?? 6));
   function submit() {
     const input: RequestInput = {
@@ -47,7 +53,9 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
       pickupAddress: pickup.name,
       marketName: market.name,
       pickupDate: date,
-      pickupTime: time,
+      pickupMode,
+      pickupTime: pickupMode === 'any' ? undefined : time,
+      pickupEndTime: pickupMode === 'range' ? until : undefined,
       publishPickup: true,
       shareDate: mode !== 'invite_only',
       maxTruckKg: mode === 'open_matching' ? Number(limit) : null,
@@ -93,8 +101,12 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
         '\n' +
         date +
         ' · ' +
-        time +
-        ' NPT\n\nDrivers see public place names.' +
+        (pickupMode === 'any'
+          ? 'Any time'
+          : pickupMode === 'range'
+            ? time + '–' + until
+            : time + ' for 1 hour') +
+        ' NPT\n\nDrivers see your name and public place names.' +
         (mode === 'open_matching'
           ? ' Eligible drivers may book. If no other farmer shares, you pay the full vehicle price, up to ' +
             npr(Math.floor(Number(limit) * 1000 + 1e-7) / 100) +
@@ -234,7 +246,10 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
           kg={Number(kg)}
           apply={(group, at) => {
             const use = () => {
-              setTime(at);
+              const [from, to] = at.split('–');
+              setPickupMode(at === 'Any time' ? 'any' : to ? 'range' : 'hour');
+              if (at !== 'Any time') setTime(from);
+              if (to) setUntil(to);
               if (group.pin) setMarket({ name: group.market, point: group.pin });
             };
             if (group.pin)
@@ -250,21 +265,38 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
           }}
         />
       ) : null}
-      <View style={s.row}>
-        <View style={s.grow}>
-          <TimeField label="Pickup time" value={time} onChange={setTime} />
-        </View>
-        <View style={s.grow}>
-          <TimeField
-            label="Deliver by"
-            optional
-            value={deadline}
-            onChange={setDeadline}
-            error={errors.deliveryTime}
-          />
-        </View>
+      <View style={s.card}>
+        <Choices
+          label="Pickup window"
+          choices={['any', 'range', 'hour'] as const}
+          value={pickupMode}
+          onChange={setPickupMode}
+          format={(v) => (v === 'any' ? 'Any time' : v === 'range' ? 'Set hours' : '1 hour')}
+        />
+        {pickupMode !== 'any' ? (
+          <View style={s.row}>
+            <View style={s.grow}>
+              <TimeField label="From" value={time} onChange={setTime} error={errors.pickupTime} />
+            </View>
+            {pickupMode === 'range' ? (
+              <View style={s.grow}>
+                <TimeField label="Until" value={until} onChange={setUntil} error={errors.pickupEndTime} />
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+        <Text style={s.tiny}>
+          {pickupMode === 'any' ? 'Be ready any time on this date. ' : ''}You’ll get a suggested pickup time
+          when booked.
+        </Text>
+        <TimeField
+          label="Deliver by"
+          optional
+          value={deadline}
+          onChange={setDeadline}
+          error={errors.deliveryTime}
+        />
       </View>
-      <Text style={s.tiny}>Allow one hour for pickup from this time.</Text>
       <Field
         label="Max. hours in transit"
         placeholder="e.g. 6"

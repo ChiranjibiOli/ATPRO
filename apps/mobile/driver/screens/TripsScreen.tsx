@@ -18,7 +18,7 @@ import {
   type PracticeTrip,
   type Trip,
 } from '../api';
-import { km, when } from '../../src/domain/forms';
+import { km, when, words, vehicleLabel, pickupWindow } from '../../src/domain/forms';
 import { useFeed, useNav, useTask } from '../../src/navigation';
 
 type Stop = Trip['stops'][number];
@@ -27,7 +27,12 @@ const minutes = (seconds: number) => Math.ceil(seconds / 60) + ' min';
 const count = (n: number) => n + (n === 1 ? ' pickup' : ' pickups');
 const weight = (t: Trip) => t.weightKg + ' / ' + t.capacityKg + ' kg';
 const total = (t: Trip) => t.cost ?? t.plannedFare?.total;
-const shortDate = (t: Trip) => (t.departAt ? when(t.departAt) + ' NPT' : t.pickupDate);
+const shortDate = (t: Trip) =>
+  t.plannedDeparture
+    ? when(t.plannedDeparture) + ' NPT'
+    : t.departAt
+      ? when(t.departAt) + ' NPT'
+      : t.pickupDate;
 function position() {
   return Location.requestForegroundPermissionsAsync().then(async (permission) => {
     if (!permission.granted) throw new Error('Enable location access or choose the saved place.');
@@ -45,7 +50,10 @@ export function TripsScreen() {
       {feed.data?.trips.map((t) => (
         <View style={s.card} key={t.id}>
           <View style={s.between}>
-            <Text style={[s.h, s.grow]}>{t.marketName}</Text>
+            <View style={s.grow}>
+              <Text style={s.h}>{t.marketName}</Text>
+              <Text style={s.tiny}>{vehicleLabel(t)}</Text>
+            </View>
             <Badge status={t.status} />
           </View>
           <Text style={s.label}>
@@ -88,7 +96,10 @@ function Summary({ t }: { t: Trip }) {
   return (
     <View style={styles.summary}>
       <View style={s.between}>
-        <Text style={[s.h, s.grow, { color: c.white, fontSize: 22 }]}>{t.marketName}</Text>
+        <View style={s.grow}>
+          <Text style={[s.h, { color: c.white, fontSize: 22 }]}>{t.marketName}</Text>
+          <Text style={[s.tiny, { color: c.white }]}>{vehicleLabel(t)}</Text>
+        </View>
         <Text style={[s.label, { color: c.lime }]}>{count(t.stops.length)}</Text>
       </View>
       <View style={[s.line, { borderColor: '#396658' }]} />
@@ -181,14 +192,18 @@ function Departure({
     <View style={s.card}>
       <View style={s.between}>
         <View style={s.grow}>
-          <Text style={s.tiny}>{ready ? 'Ready to leave' : 'Scheduled start'}</Text>
+          <Text style={s.tiny}>
+            {t.plannedDeparture ? 'Suggested start' : ready ? 'Ready to leave' : 'Scheduled start'}
+          </Text>
           <Text style={s.h}>{shortDate(t)}</Text>
         </View>
         <Truck color={c.green} size={25} />
       </View>
       <Text style={s.label}>From {t.startName ?? 'saved pin'}</Text>
       {t.departure === 'later' ? (
-        <Text style={s.tiny}>Start unlocks at the first pickup time during your shift.</Text>
+        <Text style={s.tiny}>
+          Start unlocks {t.departAt ? when(t.departAt) + ' NPT' : 'during your shift'}.
+        </Text>
       ) : null}
       <Note error message={problem ?? task.error} />
       {notice ? <Note message={notice} /> : null}
@@ -425,9 +440,13 @@ function Itinerary({ t }: { t: Trip }) {
             <View style={s.wrap}>
               {whenAt ? (
                 <Text style={s.tiny}>
-                  {label} {when(whenAt)}
+                  {label}{' '}
+                  {label === 'Ready' && a.pickupAt
+                    ? pickupWindow({ ...a, pickupAt: a.pickupAt })
+                    : when(whenAt)}
                 </Text>
               ) : null}
+              {a.category ? <Text style={s.tiny}>· {words(a.category)}</Text> : null}
               {a.handling ? <Text style={s.tiny}>· {a.handling}</Text> : null}
             </View>
           </View>

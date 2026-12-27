@@ -34,7 +34,7 @@ import {
 import { c, font } from '../theme/palette';
 import { apiRequest } from '../auth/client';
 import { useFeed, useNav } from '../navigation';
-import { when, words } from '../domain/forms';
+import { pickupWindow, when, words } from '../domain/forms';
 import type { Listing } from '../auth/client';
 export { c, font };
 export { ActionButton as Button } from './ActionButton';
@@ -482,14 +482,11 @@ export function LoadCard({
           </Text>
         </View>
       ) : null}
+      {item.farmerName ? <Text style={s.label}>Farmer · {item.farmerName}</Text> : null}
       <Journey from={item.pickupName || 'Private pickup'} to={item.marketName} />
       <View style={s.line} />
       <View style={s.between}>
-        <Text style={[s.body, s.grow, { fontSize: 14 }]}>
-          {when(item.pickupAt)}
-          {item.windowEndsAt ? ' – ' + when(item.windowEndsAt).slice(-5) : ''} NPT
-          {item.farmerName ? ' · ' + item.farmerName : ''}
-        </Text>
+        <Text style={[s.body, s.grow, { fontSize: 14 }]}>{pickupWindow(item)} NPT</Text>
         {onPress ? <ChevronRight color={c.green} size={19} /> : null}
       </View>
       {children}

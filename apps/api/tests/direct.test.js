@@ -134,7 +134,8 @@ test('an offline driver receives a dated request, sets a shift and manually book
   assert.equal(entry.canRequest, true);
   assert.equal(entry.shift, null);
   assert.equal(entry.eligible, false);
-  assert.doesNotMatch(JSON.stringify(entry), /email|latitude|plate|token/i);
+  assert.equal(entry.plate, 'BA 123');
+  assert.doesNotMatch(JSON.stringify(entry), /email|latitude|password|document|token/i);
   const action = url + '/direct',
     data = { vehicleId, revision: 1 };
   await api('Rita', action, 404, data);
@@ -1183,7 +1184,7 @@ test('a new pin triggers actual road checks before booking, including an unreach
   assert.deepEqual(checked.routes, []);
   assert.deepEqual(checked.pendingLoads, []);
   const response = await api('Rita', 'farmer/proposals/' + bid.id + '/accept', 409, {});
-  assert.match(response.error, /time limits/);
+  assert.match(response.error, /window closes at 10:00/);
   assert.equal((await api('Sita', url)).progress.totalStops, 1);
   assert.equal(lookups, 3);
 });
@@ -1635,4 +1636,190 @@ test('two more stops join a booked truck together and a repeat farmer pays one u
   assert.equal(first.farmerTotal, 4000);
   assert.equal(first.emptyCost + second.emptyCost, 500);
   assert.equal(third.share, 1000);
+});
+
+test('flexible pickup stays open today, pools with a range and shows only booking details to participants', async (t) => {
+  const { api, url, vehicleId, advance } = await fixture(t);
+  const first = (
+    await api('Sita', url, 200, { ...load, revision: 1, pickupMode: 'any', pickupTime: undefined }, 'PATCH')
+  ).request;
+  assert.equal(first.pickupAt, '2030-05-09T18:15:00.000Z');
+  assert.equal(first.pickupUntil, date + 'T18:15:00.000Z');
+  const pool = () => api('Hari', 'driver/pools', 200, { includeSolo: true });
+  const empty = await pool();
+  assert.equal(empty.routes.length, 0);
+  assert.match(empty.issues[0].reason, /No shift on 2030-05-10/);
+  await api('Hari', 'driver/vehicles/' + vehicleId + '/availability', 200, {
+    ...shift,
+    startTime: '12:00',
+    endTime: '18:00',
+  });
+  const later = {
+    ...load,
+    pickupMode: 'range',
+    pickupTime: '14:00',
+    pickupEndTime: '16:00',
+    quantityKg: 100,
+    pickupCoordinates: point(27.67),
+  };
+  const second = (await api('Rita', 'farmer/requests', 201, later)).request;
+  const board = (await api('Hari', 'driver/requests')).requests;
+  assert.deepEqual(board.map((r) => r.farmerName).sort(), ['Rita', 'Sita']);
+  assert.equal(board[0].matches[0].plate, 'BA 123');
+  const options = await pool();
+  assert.deepEqual(options.issues, []);
+  const combined = options.routes.find((r) => r.stops.length === 2);
+  assert.deepEqual(combined.stops.map((r) => r.farmerName).sort(), ['Rita', 'Sita']);
+  assert.equal(combined.durationSeconds, 1500);
+  assert.equal(combined.weightKg, 400);
+  const { plan, path } = await chooseAndBook(api, vehicleId, first, second);
+  const { trip } = await api('Hari', path);
+  assert.equal(plan.plate, 'BA 123');
+  assert.equal(plan.vehicleType, 'truck');
+  assert.equal(trip.plannedDeparture, plan.plannedDeparture);
+  assert.equal(trip.departure, 'later');
+  assert.equal(trip.bodyType, 'covered');
+  assert.equal(trip.capacityKg, 500);
+  assert.equal(trip.stops[0].category, 'vegetable');
+  const stop = trip.stops.find((s) => s.requestId === second.id);
+  assert.ok(stop.suggestedAt >= second.pickupAt && stop.suggestedAt <= second.pickupUntil);
+  const { progress } = await api('Sita', url);
+  assert.equal(progress.driverName, 'Hari');
+  assert.equal(progress.plate, 'BA 123');
+  assert.equal(progress.vehicleType, 'truck');
+  assert.equal(progress.suggestedAt, trip.stops.find((s) => s.requestId === first.id).suggestedAt);
+  assert.equal(progress.estimatedAt, undefined);
+  const [mine] = (await api('Sita', 'farmer/requests')).requests;
+  assert.equal(mine.driverUpdate.suggestedAt, progress.suggestedAt);
+  assert.equal(mine.driverUpdate.plate, plan.plate);
+  assert.doesNotMatch(
+    JSON.stringify([board, combined, plan, trip, progress, mine]),
+    /password|salt|email|token|document|phone|@example/i,
+  );
+  assert.doesNotMatch(JSON.stringify(progress), /Rita/);
+  const admin = (await api('Admin', 'admin/requests')).requests.find((r) => r.id === first.id);
+  assert.equal(admin.farmerName, 'Sita');
+  assert.equal(admin.trip.driverName, 'Hari');
+  assert.equal(admin.trip.plate, plan.plate);
+  assert.equal(admin.trip.suggestedAt, progress.suggestedAt);
+  const input = { revision: trip.revision, loadMinutes: 5 };
+  await api('Hari', path + '/start', 409, input);
+  advance(7 * 3600000);
+  await api('Hari', path + '/start', 200, input);
+  const live = (await api('Sita', url)).progress;
+  assert.ok(live.estimatedAt);
+  assert.equal(live.suggestedAt, undefined);
+});
+test('flexible and timed bookings stay on their own Nepal dates and all-day drivers get a daytime plan', async (t) => {
+  const { api, url, vehicleId, request } = await fixture(t);
+  const tomorrow = '2030-05-11';
+  const post = { ...load, pickupMode: 'any', pickupTime: undefined, pickupDate: tomorrow, quantityKg: 100 };
+  const next = (await api('Rita', 'farmer/requests', 201, post)).request;
+  for (const day of [date, tomorrow]) {
+    const { availability } = await api('Hari', 'driver/vehicles/' + vehicleId + '/availability', 200, {
+      ...shift,
+      date: day,
+      allDay: true,
+      startTime: undefined,
+      endTime: undefined,
+    });
+    assert.equal(availability.allDay, true);
+  }
+  const { routes } = await api('Hari', 'driver/pools', 200, { includeSolo: true });
+  assert.equal(routes.length, 2);
+  const future = routes.find((r) => r.pickupDate === tomorrow);
+  assert.equal(future.plannedDeparture, tomorrow + 'T02:15:00.000Z');
+  assert.equal(future.stops[0].suggestedAt, tomorrow + 'T02:20:00.000Z');
+  const manual = await api('Hari', 'driver/pools', 409, { vehicleId, selected: selectedRefs(request, next) });
+  assert.match(manual.error, /Different pickup dates/);
+  const { path } = await chooseAndBook(api, vehicleId, next);
+  await api('Hari', path + '/start', 409, { revision: 1, loadMinutes: 5 });
+  assert.equal((await api('Sita', url)).request.status, 'pending');
+});
+test('flexible validation rejects closed dates and reversed ranges but allows a window already in progress', async (t) => {
+  const { api, url } = await fixture(t);
+  const update = (fields, expected = 400) =>
+    api('Sita', url, expected, { ...load, revision: 1, pickupMode: 'range', ...fields }, 'PATCH');
+  await update({ pickupMode: 'any', pickupDate: '2030-05-09' });
+  await update({ pickupMode: 'tomorrow' });
+  await update({ pickupTime: '07:00', pickupEndTime: '06:59' });
+  await update({ pickupTime: '06:00', pickupEndTime: '07:00' });
+  await update({ pickupTime: '06:00', pickupEndTime: '08:00', deliveryTime: '06:55' });
+  const { request } = await update({ pickupTime: '06:00', pickupEndTime: '08:00' }, 200);
+  assert.equal(request.pickupUntil, date + 'T02:15:00.000Z');
+});
+test('Auto, manual selection and direct review explain the same late market arrival', async (t) => {
+  const { api, vehicleId, request } = await fixture(t);
+  const set = (endTime) =>
+    api('Hari', 'driver/vehicles/' + vehicleId + '/availability', 200, { ...shift, endTime });
+  await set('09:10');
+  const result = await api('Hari', 'driver/pools', 200, { includeSolo: true });
+  assert.equal(result.routes.length, 0);
+  assert.match(result.issues[0].reason, /Market arrival is 09:15 NPT. The shift ends at 09:10/);
+  const manual = await api('Hari', 'driver/pools', 409, { selected: selectedRefs(request), vehicleId });
+  assert.equal(manual.error, result.issues[0].reason);
+  const review = await api(
+    'Hari',
+    'driver/requests/' + request.id + '/vehicles/' + vehicleId + '/route',
+    409,
+    {},
+  );
+  assert.equal(review.error, manual.error);
+  await set('09:30');
+  assert.equal((await api('Hari', 'driver/pools', 200, { includeSolo: true })).routes.length, 1);
+});
+
+test('flexible starts respect early delivery, shift changes and the remaining day', async (t) => {
+  const { api, url, vehicleId, advance } = await fixture(t);
+  const save = (body) =>
+    api('Hari', 'driver/vehicles/' + vehicleId + '/availability', 200, { ...shift, ...body });
+  const pools = () => api('Hari', 'driver/pools', 200, { includeSolo: true });
+  const edit = (revision, fields) =>
+    api(
+      'Sita',
+      url,
+      200,
+      { ...load, pickupMode: 'any', pickupTime: undefined, revision, ...fields },
+      'PATCH',
+    );
+  await edit(1, { deliveryTime: '07:35' });
+  await save({ allDay: true });
+  const [early] = (await pools()).routes;
+  assert.equal(early.plannedDeparture, date + 'T01:35:00.000Z');
+  assert.equal(early.stops[0].suggestedAt, date + 'T01:40:00.000Z');
+  await save({ startTime: '07:30' });
+  assert.match((await pools()).issues[0].reason, /07:45 NPT.*07:35 delivery deadline/);
+  await save({ startTime: '08:00' });
+  assert.match((await pools()).issues[0].reason, /Delivery is due by 07:35 NPT.*08:00/);
+  await edit(2, { pickupMode: 'range', pickupTime: '17:00', pickupEndTime: '18:00' });
+  assert.match((await pools()).issues[0].reason, /08:00–15:00 misses pickup 17:00–18:00/);
+  await edit(3, {});
+  advance(6 * 3600000);
+  const [today] = (await pools()).routes;
+  assert.equal(today.plannedDeparture, date + 'T07:15:00.000Z');
+  assert.equal(today.stops[0].suggestedAt, date + 'T07:20:00.000Z');
+});
+
+test('a short product transit limit explains why a day without a fixed pickup is still blocked', async (t) => {
+  const { api, url, vehicleId } = await fixture(t, {
+    matrixProvider: async () => ({
+      distancesMeters: [
+        [0, 1000, 2000],
+        [1000, 0, 1000],
+        [2000, 1000, 0],
+      ],
+      durationsSeconds: [
+        [0, 300, 4200],
+        [300, 0, 3900],
+        [4200, 3900, 0],
+      ],
+    }),
+  });
+  await api('Sita', url, 200, { ...load, revision: 1, pickupMode: 'any', maxTransitHours: 1 }, 'PATCH');
+  await api('Hari', 'driver/vehicles/' + vehicleId + '/availability', 200, { ...shift, allDay: true });
+  const result = await api('Hari', 'driver/pools', 200, { includeSolo: true });
+  assert.equal(result.routes.length, 0);
+  assert.match(result.issues[0].reason, /70 min from collection to market.*limit is 60 min/);
+  const preview = await api('Sita', url + '/optimized-preview?vehicleId=' + vehicleId);
+  assert.equal(preview.explanation, result.issues[0].reason);
 });

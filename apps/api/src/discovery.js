@@ -1,6 +1,6 @@
 import { weightShare, vehiclePrice } from './fare-preview.js';
 import { missingPins, validateCoordinates } from './geo.js';
-import { openPickup } from './requests.js';
+import { pickupLabel, openPickup } from './requests.js';
 import { localDate, vehicleMatch } from './pooling.js';
 import { verified } from './verification.js';
 
@@ -65,7 +65,7 @@ export function publishPickup(db, r, now, announce, repaired = false) {
     if (match.blockingReasons.length) continue;
     sent.add(u.id);
     const { distanceToPickup } = proximity(db, u, [v], r);
-    const ready = new Date(Date.parse(r.pickupAt) + 345 * 60000).toISOString().slice(11, 16);
+    const ready = pickupLabel(r);
     const parts = [
       r.productName +
         ' · ' +

@@ -1,3 +1,6 @@
+import { vehicleSummary } from './transport.js';
+import { routeFailure, selectionReason } from './route-reasons.js';
+import { shiftEnd } from './availability.js';
 import { missingPins } from './geo.js';
 import { approvedVehicle, proximity } from './discovery.js';
 import { farePreview, vehiclePrice } from './fare-preview.js';
@@ -24,6 +27,8 @@ function listing(request) {
     quantityKg,
     handling,
     pickupAt,
+    pickupMode: request.pickupMode,
+    pickupUntil: request.pickupUntil,
     marketName,
     status,
     maxTransitHours,
@@ -50,11 +55,16 @@ export function board(db, admin, now, driverId, origin) {
     const vehicles = (db.vehicles ?? []).filter((v) => v.driverId === driverId);
     const driver = db.users.find((u) => u.id === driverId);
     const readyForAlerts = vehicles.some((v) => approvedVehicle(db, driver, v));
+    const farmers = new Map(db.users.filter((u) => u.role === 'farmer').map((u) => [u.id, u]));
     const visible = db.strictVerification && !readyForAlerts ? [] : rows;
     const requests = visible.sort(priority).map((r) => ({
       ...proximity(db, driver, vehicles, r, origin),
       ...listing(r),
-      farmerVerified: verified(db.users.find((u) => u.id === r.farmerId)),
+      farmerName:
+        r.publishPickup && (r.openMatching || r.allowProposals || inbox.some((o) => o.requestId === r.id))
+          ? farmers.get(r.farmerId)?.name
+          : undefined,
+      farmerVerified: verified(farmers.get(r.farmerId)),
       matches: vehicles.map((vehicle) => {
         const { error, ready, offer, declined } = candidate(db, r, vehicle, now);
 
@@ -70,8 +80,9 @@ export function board(db, admin, now, driverId, origin) {
           );
         const info = {
           vehicleId: vehicle.id,
-          plate: vehicle.registrationPlate,
+          ...vehicleSummary(vehicle),
           fullLoad: r.fareMode === 'shared' ? vehiclePrice(vehicle).fullLoad : undefined,
+          invited: !!offer || inbox.some((o) => o.requestId === r.id && o.vehicleId === vehicle.id),
           canPropose: !!proposal && !proposal.error && !offer,
           sent: !!sent,
         };
@@ -88,7 +99,6 @@ export function board(db, admin, now, driverId, origin) {
           remainingKg: ready.remaining / 1000,
           extending: !!ready.trip,
           extendingTripId: ready.trip?.id,
-          invited: !!offer,
         };
       }),
     }));
@@ -116,6 +126,8 @@ export function board(db, admin, now, driverId, origin) {
     if (!trip) return null;
     return {
       tripId: trip.id,
+      ...vehicleSummary(db.vehicles?.find((v) => v.id === trip.vehicleId)),
+      suggestedAt: trip.status === 'accepted' && !trip.needsReplan ? stop.estimatedAt : undefined,
       rideStatus: trip.status,
       arrivedAt: stop.arrivedAt,
       loadedKg: trip.loadedKg,
@@ -188,11 +200,16 @@ export function offerView(db, offer, now) {
     needsShift,
     productName: current ? request.productName : undefined,
     pickupAt: current ? request.pickupAt : undefined,
+    pickupMode: current ? request.pickupMode : undefined,
+    pickupUntil: current ? request.pickupUntil : undefined,
     farmerVerified: visible ? verified(db.users.find((u) => u.id === offer.farmerId)) : undefined,
-    farmerName: visible && offer.direct ? db.users.find((u) => u.id === offer.farmerId)?.name : undefined,
+    farmerName: visible ? db.users.find((u) => u.id === offer.farmerId)?.name : undefined,
     driverName: db.users.find((u) => u.id === offer.driverId)?.name,
     pickupName: visible && request.publishPickup ? request.pickupAddress : null,
-    vehicleType: vehicle?.vehicleType,
+    ...vehicleSummary(vehicle),
+    category: current ? request.category : undefined,
+    handling: current ? request.handling : undefined,
+    reason: needsShift ? offerReadiness(db, request, offer.vehicleId, now).error : undefined,
   };
 }
 
@@ -230,9 +247,13 @@ export function tripsFor(db, driverId, now = Date.now()) {
             plannedShare: a.plannedShare,
             pickedUpAt: a.pickedUpAt,
             farmerName: status === 'completed' ? undefined : names.get(request?.farmerId),
+            category: request?.category,
             productName: request?.productName ?? 'Missing request',
             pickupName: request?.pickupAddress,
             pickupAt: request?.pickupAt,
+            pickupMode: request?.pickupMode,
+            pickupUntil: request?.pickupUntil,
+            deliverBy: request?.deliverBy,
             handling: request?.handling,
             point: status === 'completed' ? null : request?.pickupCoordinates,
           };
@@ -242,6 +263,8 @@ export function tripsFor(db, driverId, now = Date.now()) {
         id,
         vehicleId,
         pickupDate,
+        ...vehicleSummary(db.vehicles?.find((v) => v.id === vehicleId)),
+        plannedDeparture: t.needsReplan ? undefined : t.plannedDeparture,
         departAt: Number.isFinite(gate) ? new Date(gate).toISOString() : undefined,
         marketName,
         status,
@@ -254,8 +277,10 @@ export function tripsFor(db, driverId, now = Date.now()) {
             ? undefined
             : !shift
               ? 'missing'
-              : now >= Date.parse(nepalPickupAt(pickupDate, shift.endTime)) ||
-                  stops.some((s) => Date.parse(s.pickupAt) + 3600000 <= now)
+              : now >= shiftEnd(shift) ||
+                  stops.some(
+                    (s) => pickupWindowEnd(s) <= now || (s.deliverBy && Date.parse(s.deliverBy) <= now),
+                  )
                 ? 'expired'
                 : now < gate
                   ? 'later'
@@ -416,6 +441,18 @@ export function createPlanner(matrixProvider) {
     // The current apps send revisions for every selected stop. Do not silently
     // shrink a chosen combination or add another public post to a single review.
     const exact = boardSelection?.exact;
+    if (exact) {
+      const selected = [];
+      for (const ref of exact) {
+        const r = db.requests.find((r) => r.id === ref.id);
+        if (!r || (r.revision ?? 1) !== ref.revision) return conflict;
+        const item = candidate(db, r, vehicle, now);
+        if (item.error) return { status: 409, error: item.error };
+        selected.push(r);
+      }
+      const reason = selectionReason(selected, first.ready.remaining / 1000);
+      if (reason) return { status: 409, error: reason };
+    }
     if (
       exact &&
       (group.length !== committed.length + exact.length ||
@@ -428,7 +465,7 @@ export function createPlanner(matrixProvider) {
     )
       return conflict;
     const points = [origin, ...group.map((i) => i.request.pickupCoordinates), market.marketCoordinates];
-    let route;
+    let route, explanation;
     try {
       const matrix = await matrixProvider(points);
       route = optimizePickups(
@@ -438,7 +475,7 @@ export function createPlanner(matrixProvider) {
         end,
         matrix,
         committed.length,
-        { ...first.ready, exact: !!exact },
+        { ...first.ready, exact: !!exact, explain: (reason) => (explanation = reason) },
       );
     } catch {
       return { status: 503, error: 'Road routing is unavailable. Try again later.' };
@@ -446,16 +483,14 @@ export function createPlanner(matrixProvider) {
     if (!route)
       return {
         status: 409,
-        error: trip
-          ? 'No shorter shared route keeps all booked stops within their time limits.'
-          : 'The road time exceeds the pickup window, shift, market deadline or transit limit.',
+        error: explanation ?? 'No route keeps the booked stops. Try checking this pickup separately.',
       };
     const { improved, ownRoute, separateMeters, problem } = route;
     const selected = improved.order.map((i) => group[i - 1]);
     if (exact && selected.length !== group.length)
       return {
         status: 409,
-        error: 'These stops no longer fit together. Refresh routes or review one pickup.',
+        error: explanation ?? 'These stops no longer fit together. Refresh routes or review one pickup.',
       };
     if (!exact && boardSelection?.include && selected.length < 2)
       return {
@@ -481,6 +516,9 @@ export function createPlanner(matrixProvider) {
     );
     const plan = {
       planId,
+      plannedDeparture: new Date(route.departure).toISOString(),
+      vehicleType: vehicle.vehicleType,
+      bodyType: vehicle.bodyType,
       live: !!live,
       loadedKg: loadedGrams / 1000,
       loadedCount: onboard.length,
@@ -517,6 +555,7 @@ export function createPlanner(matrixProvider) {
       marketLegMeters: problem.distancesMeters[improved.order.at(-1)].at(-1),
       stops: selected.map((item, i) => ({
         ...listing(item.request),
+        farmerName: db.users.find((u) => u.id === item.request.farmerId)?.name,
         booked: !!item.booked,
         quote: quote?.shares[i],
         legMeters: problem.distancesMeters[improved.order[i - 1] ?? 0][improved.order[i]],
@@ -571,7 +610,7 @@ export function createPlanner(matrixProvider) {
     } = selected.find((i) => !i.booked).ready;
     const start = departureTime(
       selected.map((i) => i.request),
-      earliest,
+      Math.max(earliest, Date.parse(plan.plannedDeparture)),
       live,
     );
     if (!(start < end)) return conflict;
@@ -597,8 +636,18 @@ export function createPlanner(matrixProvider) {
         serviceSeconds: problem.pickups[order[i] - 1].serviceSeconds,
       };
     });
-    const result = evaluatePickupRoute({ ...problem, pickups, maxRouteSeconds: (end - start) / 1000 }, order);
-    if (!result.feasible) return conflict;
+    const finalProblem = {
+      ...problem,
+      flexibleDeparture: false,
+      pickups,
+      maxRouteSeconds: (end - start) / 1000,
+    };
+    const result = evaluatePickupRoute(finalProblem, order);
+    if (!result.feasible)
+      return {
+        status: 409,
+        error: routeFailure(finalProblem, start, order, selected.find((i) => !i.booked).ready),
+      };
 
     const stamp = new Date(now).toISOString();
     const trip = existing ?? {
@@ -632,6 +681,7 @@ export function createPlanner(matrixProvider) {
     if (!existing) (db.trips ??= []).push(trip);
     if (!live) {
       trip.startPoint = selected.find((i) => !i.booked).ready.origin;
+      trip.plannedDeparture = new Date(start).toISOString();
       trip.plannedFare = plan.fare;
       trip.plannedLoadMinutes = plan.plannedLoadMinutes;
     } else {
@@ -680,7 +730,7 @@ export function farmerPickups(db, farmerId, now) {
   const direct = new Map(
     (db.offers ?? []).filter((o) => o.direct && o.farmerId === farmerId).map((o) => [o.requestId, o]),
   );
-  const assigned = new Map((db.tripAssignments ?? []).map((a) => [a.requestId, a.tripId]));
+  const assigned = new Map((db.tripAssignments ?? []).map((a) => [a.requestId, a]));
   const trips = new Map((db.trips ?? []).map((t) => [t.id, t]));
   const names = new Map(db.users.map((u) => [u.id, u.name]));
   return (db.requests ?? [])
@@ -688,9 +738,22 @@ export function farmerPickups(db, farmerId, now) {
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .map((r) => {
       if (['assigned', 'in_transit'].includes(r.status)) {
-        const trip = trips.get(assigned.get(r.id));
+        const assignment = assigned.get(r.id);
+        const trip = trips.get(assignment?.tripId);
         const name = names.get(trip?.driverId);
-        return name ? { ...r, driverUpdate: { name, status: 'accepted', rideStatus: trip.status } } : r;
+        return name
+          ? {
+              ...r,
+              driverUpdate: {
+                name,
+                status: 'accepted',
+                rideStatus: trip.status,
+                ...vehicleSummary(db.vehicles?.find((v) => v.id === trip.vehicleId)),
+                suggestedAt:
+                  trip.status === 'accepted' && !trip.needsReplan ? assignment.estimatedAt : undefined,
+              },
+            }
+          : r;
       }
       const offer = direct.get(r.id);
       if (r.status === 'pending' && currentBids(db, r).length)
@@ -699,7 +762,11 @@ export function farmerPickups(db, farmerId, now) {
       const view = offerView(db, offer, now);
       return {
         ...r,
-        driverUpdate: { name: view.driverName, status: view.needsShift ? 'needs_shift' : view.status },
+        driverUpdate: {
+          ...vehicleSummary(db.vehicles?.find((v) => v.id === offer.vehicleId)),
+          name: view.driverName,
+          status: view.needsShift ? 'needs_shift' : view.status,
+        },
       };
     });
 }

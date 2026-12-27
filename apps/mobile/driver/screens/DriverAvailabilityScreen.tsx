@@ -28,10 +28,13 @@ function ShiftForm({
 }) {
   const { token, back } = useNav(),
     task = useTask();
-  const existing = entries.find((e) => e.date === initial);
+  const existing = entries.find((e) => e.date === (initial ?? dateAhead(1)));
+  const [availability, setAvailability] = useState<'all' | 'hours'>(
+    existing && !existing.allDay ? 'hours' : 'all',
+  );
   const [date, setDate] = useState(initial ?? dateAhead(1)),
-    [start, setStart] = useState(existing?.startTime ?? '07:00'),
-    [end, setEnd] = useState(existing?.endTime ?? '17:00');
+    [start, setStart] = useState(existing?.allDay ? '07:00' : (existing?.startTime ?? '07:00')),
+    [end, setEnd] = useState(existing?.allDay ? '17:00' : (existing?.endTime ?? '17:00'));
   const [place, setPlace] = useState<Place>({
     name: existing?.startAddress ?? '',
     point: existing?.startCoordinates,
@@ -41,8 +44,9 @@ function ShiftForm({
     [notice, setNotice] = useState('');
   const choose = (a: DriverAvailability) => {
     setDate(a.date);
-    setStart(a.startTime);
-    setEnd(a.endTime);
+    setAvailability(a.allDay ? 'all' : 'hours');
+    setStart(a.allDay ? '07:00' : a.startTime);
+    setEnd(a.allDay ? '17:00' : a.endTime);
     setPlace({ name: a.startAddress, point: a.startCoordinates });
     setNotice('');
   };
@@ -56,6 +60,7 @@ function ShiftForm({
       () =>
         saveDriverAvailability(token, vehicle.id, {
           date,
+          allDay: availability === 'all',
           startTime: start,
           endTime: end,
           startAddress: place.name,
@@ -84,7 +89,7 @@ function ShiftForm({
         entries.map((a) => (
           <View style={s.card} key={a.date}>
             <Text style={s.label}>
-              {displayDate(a.date, 'AD')} · {a.startTime} – {a.endTime}
+              {displayDate(a.date, 'AD')} · {a.allDay ? 'All day' : a.startTime + ' – ' + a.endTime}
             </Text>
             <Text style={s.body}>
               {a.startAddress}
@@ -105,14 +110,25 @@ function ShiftForm({
         }}
         error={task.fields.date}
       />
-      <View style={s.row}>
-        <View style={s.grow}>
-          <TimeField label="From" value={start} onChange={setStart} error={task.fields.startTime} />
+      <Choices
+        label="Availability"
+        choices={['all', 'hours'] as const}
+        value={availability}
+        format={(v) => (v === 'all' ? 'All day' : 'Set hours')}
+        onChange={setAvailability}
+      />
+      {availability === 'all' ? (
+        <Text style={s.tiny}>Available any time on this date. Set hours to limit your shift.</Text>
+      ) : (
+        <View style={s.row}>
+          <View style={s.grow}>
+            <TimeField label="From" value={start} onChange={setStart} error={task.fields.startTime} />
+          </View>
+          <View style={s.grow}>
+            <TimeField label="Until" value={end} onChange={setEnd} error={task.fields.endTime} />
+          </View>
         </View>
-        <View style={s.grow}>
-          <TimeField label="Until" value={end} onChange={setEnd} error={task.fields.endTime} />
-        </View>
-      </View>
+      )}
       <PlaceField
         label="Start location"
         value={place}

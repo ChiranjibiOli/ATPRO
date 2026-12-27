@@ -20,7 +20,7 @@ import {
   type FarmerOptimizedPreview,
   type FarmerRoadPreview,
 } from '../api';
-import { km, words, when } from '../../src/domain/forms';
+import { km, words, when, vehicleLabel, pickupWindow } from '../../src/domain/forms';
 import {
   Badge,
   Button,
@@ -91,7 +91,7 @@ export function RequestDetailScreen({ id }: { id: string }) {
           Number(!!b.joiningTrip) - Number(!!a.joiningTrip),
       ) ?? [];
   const drivers = choices.filter((v) =>
-    [v.driverName, words(v.vehicleType), words(v.bodyType)]
+    [v.driverName, v.plate, words(v.vehicleType), words(v.bodyType)]
       .join(' ')
       .toLowerCase()
       .includes(query.trim().toLowerCase()),
@@ -135,6 +135,7 @@ export function RequestDetailScreen({ id }: { id: string }) {
                   }
                 />
               </View>
+              {progress.plate ? <Text style={s.label}>{vehicleLabel(progress)}</Text> : null}
               {progress.vehicleId && progress.rideStatus !== 'completed' ? (
                 <MessageLink id={r.id} vehicleId={progress.vehicleId} />
               ) : null}
@@ -231,9 +232,7 @@ export function RequestDetailScreen({ id }: { id: string }) {
                 <View key={p.id} style={s.card}>
                   <Text style={s.kicker}>Pickup offer</Text>
                   <Text style={s.h}>{p.driverName}</Text>
-                  <Text style={s.body}>
-                    {words(p.vehicleType)} · {words(p.bodyType)} · {p.capacityKg} kg
-                  </Text>
+                  <Text style={s.body}>{vehicleLabel(p)}</Text>
                   <DriverTerms driver={p} showPrice={!p.quote} />
                   {p.quote ? <FareShareDetails fare={p.quote} label="Current estimate" compact /> : null}
                   {r.fareMode === 'shared' ? (
@@ -289,6 +288,10 @@ export function RequestDetailScreen({ id }: { id: string }) {
                 <View style={s.card}>
                   <Text style={s.kicker}>Request sent</Text>
                   <Text style={s.h}>{pending.driverName}</Text>
+                  <Text style={s.label}>{vehicleLabel(pending)}</Text>
+                  {pending.needsShift ? (
+                    <Note message="The driver needs to set hours and pin a start for this date." />
+                  ) : null}
                   {pending.fullLoad != null ? (
                     <Text style={[s.tiny, { color: c.rust }]}>{solo(pending.fullLoad)}</Text>
                   ) : null}
@@ -334,7 +337,7 @@ export function RequestDetailScreen({ id }: { id: string }) {
                       </Text>
                     </View>
                     <Text style={s.body}>
-                      {displayDate(matches.group.pickupDate, 'BS')} · {when(r.pickupAt).slice(-5)} NPT
+                      {displayDate(matches.group.pickupDate, 'BS')} · {pickupWindow(r).split(' · ')[1]} NPT
                     </Text>
                     {choices.length > 1 && r.fareMode === 'shared' ? (
                       <Text style={s.tiny}>Lowest current share first. Compare the solo price too.</Text>
@@ -362,6 +365,18 @@ export function RequestDetailScreen({ id }: { id: string }) {
                       />
                     ) : null}
                   </View>
+                  {!choices.length
+                    ? matches.candidates
+                        .filter((v) => v.reasons.length)
+                        .map((v) => (
+                          <View key={v.vehicleId} style={s.card}>
+                            <Text style={s.label}>
+                              {words(v.vehicleType)} · {words(v.bodyType)} · {v.maximumWeightKg} kg
+                            </Text>
+                            <Text style={s.body}>{v.reasons.join(' ')}</Text>
+                          </View>
+                        ))
+                    : null}
                   {drivers.map((v) => {
                     const show = expanded === v.vehicleId;
                     const invited = offers?.some(
@@ -388,9 +403,13 @@ export function RequestDetailScreen({ id }: { id: string }) {
                         </View>
                         <View style={s.between}>
                           <Text style={[s.label, s.grow, { color: v.shift ? c.green : c.rust }]}>
-                            {v.shift ? v.shift.from + ' – ' + v.shift.until + ' NPT' : 'Shift on request'}
+                            {v.shift
+                              ? v.shift.from === '00:00' && v.shift.until === '23:59'
+                                ? 'All day'
+                                : v.shift.from + ' – ' + v.shift.until + ' NPT'
+                              : 'Shift on request'}
                           </Text>
-                          <Text style={s.tiny}>#{v.vehicleId.slice(0, 6).toUpperCase()}</Text>
+                          <Text style={s.label}>{v.plate}</Text>
                         </View>
                         <DriverTerms driver={v} showPrice={!v.quote} />
                         {v.quote ? <FareShareDetails compact fare={v.quote} label="If booked now" /> : null}
@@ -412,7 +431,7 @@ export function RequestDetailScreen({ id }: { id: string }) {
                           onPress={() =>
                             confirmAction(
                               'Request ' + v.driverName + '?',
-                              when(r.pickupAt) +
+                              pickupWindow(r) +
                                 ' NPT · ' +
                                 r.quantityKg +
                                 ' kg\nOnly this driver can accept. This replaces other invitations. Booking is confirmed on acceptance.' +
@@ -484,7 +503,16 @@ export function RequestDetailScreen({ id }: { id: string }) {
                                     <Text style={s.tiny}>OSRM · © OpenStreetMap contributors</Text>
                                   </View>
                                 ) : plan ? (
-                                  <Note message="No route fits this schedule." />
+                                  <Note
+                                    message={
+                                      plan.explanation ??
+                                      (plan.reasons.includes('missing_driver_start_coordinates')
+                                        ? 'The driver needs a start pin.'
+                                        : plan.reasons.some((reason) => reason.startsWith('missing_'))
+                                          ? 'Add the pickup and market pins.'
+                                          : 'The driver’s availability has changed. Refresh and choose a vehicle.')
+                                    }
+                                  />
                                 ) : null}
                                 {invited ? (
                                   <Badge status="proposed" />
@@ -601,7 +629,8 @@ export function RequestDetailScreen({ id }: { id: string }) {
               {history.map((o) => (
                 <View key={o.id} style={s.between}>
                   <View style={s.grow}>
-                    <Text style={s.label}>{o.driverName ?? words(o.vehicleType ?? 'Driver')}</Text>
+                    <Text style={s.label}>{o.driverName ?? 'Driver'}</Text>
+                    <Text style={s.tiny}>{vehicleLabel(o)}</Text>
                     <Text style={s.tiny}>
                       {o.status === 'proposed' ? 'Until ' + when(o.expiresAt) : when(o.createdAt)}
                     </Text>

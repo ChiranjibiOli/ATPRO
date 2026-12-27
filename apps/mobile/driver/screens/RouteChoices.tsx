@@ -2,7 +2,7 @@ import React from 'react';
 import { Text, View, StyleSheet } from 'react-native';
 import { ChevronLeft, ChevronRight, Flag, Truck } from 'lucide-react-native';
 import type { Listing, Vehicle } from '../../src/auth/client';
-import { km, words, nepal } from '../../src/domain/forms';
+import { km, words, nepal, pickupWindow, needsSchedule } from '../../src/domain/forms';
 import { Button, c, confirmAction, Link, Note, Round, s } from '../../src/components/ui';
 import { HelpPress, help } from '../../src/components/Help';
 import { npr } from '../../src/components/Fare';
@@ -27,7 +27,14 @@ export function useRoutes(rows: Listing[], tripId?: string, vehicleType?: Vehicl
   };
   const routes = visibleRoutes(feed.data?.routes ?? [], rows).filter((r) => !tripId || r.tripId === tripId);
   const pending = visiblePendingLoads(feed.data?.pendingLoads ?? [], rows, tripId);
-  return { ...feed, routes, pending, advance };
+  const issues = (feed.data?.issues ?? []).flatMap((issue) => {
+    const row = rows.find((r) => r.id === issue.requestId && (r.revision ?? 1) === issue.revision);
+    const match = row?.matches?.find((m) => m.vehicleId === issue.vehicleId);
+    return row && match && (!tripId || match.extendingTripId === tripId)
+      ? [{ ...issue, row, plate: match.plate }]
+      : [];
+  });
+  return { ...feed, routes, pending, advance, issues };
 }
 const identity = (r: RouteOption) =>
   r.vehicleId +
@@ -41,11 +48,13 @@ export function RouteChoices({
   feed,
   reload,
 }: {
-  feed: Pick<ReturnType<typeof useRoutes>, 'routes' | 'pending' | 'error' | 'data' | 'busy' | 'advance'>;
+  feed: Pick<ReturnType<typeof useRoutes>, 'routes' | 'pending' | 'error' | 'data' | 'busy' | 'advance'> &
+    Partial<Pick<ReturnType<typeof useRoutes>, 'issues'>>;
   reload: () => void;
 }) {
   const { token, go } = useNav();
   const task = useTask();
+  const [showIssues, setShowIssues] = React.useState(false);
   const [chosen, setChosen] = React.useState('');
   const [shortest, sort] = React.useState(false);
   const routes = shortest
@@ -112,7 +121,7 @@ export function RouteChoices({
       <Note error message={feed.error} />
       {feed.data?.unavailable ? <Note message="Some roads are unavailable. Retrying in 20 seconds." /> : null}
       {!current ? (
-        feed.pending.length ? null : (
+        feed.pending.length || feed.issues?.length || feed.error || feed.data?.unavailable ? null : (
           <Text style={s.body}>
             {feed.busy ? 'Checking road times…' : 'No route fits these pickups yet.'}
           </Text>
@@ -214,7 +223,14 @@ export function RouteChoices({
                   <View style={styles.dot}>
                     <Truck size={16} color={c.pine} />
                   </View>
-                  <Text style={[s.label, s.grow]}>{current.startName}</Text>
+                  <View style={s.grow}>
+                    <Text style={s.label}>{current.startName}</Text>
+                    {!current.live && current.plannedDeparture ? (
+                      <Text style={s.tiny}>
+                        Suggested start · {nepal(current.plannedDeparture).slice(11, 16)} NPT
+                      </Text>
+                    ) : null}
+                  </View>
                 </View>
                 {current.stops.map((stop, i) => (
                   <View key={stop.id} style={[s.row, { paddingVertical: 8 }]}>
@@ -227,6 +243,7 @@ export function RouteChoices({
                       <Text style={s.tiny}>
                         {stop.productName} · {stop.quantityKg} kg · {words(stop.category)}
                       </Text>
+                      {stop.farmerName ? <Text style={s.tiny}>Farmer · {stop.farmerName}</Text> : null}
                       {stop.suggestedAt ? (
                         <Text style={[s.tiny, { color: c.green }]}>
                           {current.live ? 'ETA' : 'Suggested'} · {nepal(stop.suggestedAt).slice(11, 16)} NPT
@@ -292,6 +309,42 @@ export function RouteChoices({
           </Text>
         </>
       )}
+      {feed.issues?.length ? (
+        <>
+          {current ? (
+            <Link
+              label={showIssues ? 'Hide blocked pickups' : 'Why other pickups don’t fit'}
+              onPress={() => setShowIssues(!showIssues)}
+            />
+          ) : (
+            <Text style={s.h}>Why pickups don’t fit</Text>
+          )}
+          {!current || showIssues
+            ? feed.issues.map(({ row, vehicleId, plate, reason }) => (
+                <View key={vehicleId + row.id} style={s.card}>
+                  <Text style={s.h}>
+                    {row.productName} · {row.quantityKg} kg
+                  </Text>
+                  <Text style={s.label}>
+                    {row.pickupName ?? 'Pickup'} → {row.marketName}
+                  </Text>
+                  <Text style={s.tiny}>
+                    {plate} · {pickupWindow(row)} NPT
+                  </Text>
+                  <Text style={[s.body, { color: c.rust }]}>{reason}</Text>
+                  {needsSchedule(reason) ? (
+                    <Button
+                      label="Set schedule"
+                      onPress={() => go({ name: 'shift', vehicleId, date: nepal(row.pickupAt).slice(0, 10) })}
+                    />
+                  ) : (
+                    <Link label="View pickup" onPress={() => go({ name: 'pickup', id: row.id })} />
+                  )}
+                </View>
+              ))
+            : null}
+        </>
+      ) : null}
       {feed.pending.map((load) => (
         <View key={load.vehicleId + load.items.map((r) => r.id).join('/')} style={s.card}>
           <View style={s.between}>

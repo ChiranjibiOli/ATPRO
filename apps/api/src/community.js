@@ -1,4 +1,4 @@
-import { openPickup, pickupWindowEnd } from './requests.js';
+import { pickupLabel, openPickup, pickupWindowEnd } from './requests.js';
 import { marketKey, samePoint, validateCoordinates } from './geo.js';
 import { localDate, grams, sameDestination } from './pooling.js';
 import { directoryEntry } from './direct.js';
@@ -31,7 +31,7 @@ export function calendarDays(db, userId, now) {
       (!r.deliverBy || Date.parse(r.deliverBy) > now);
     if (!openPickup(r, now) && !booked) continue;
     const date = localDate(r.pickupAt);
-    const time = new Date(Date.parse(r.pickupAt) + 345 * 60000).toISOString().slice(11, 16);
+    const time = pickupLabel(r);
     if (!days.has(date)) days.set(date, []);
     const day = days.get(date);
     // Only a market explicitly offered for reuse can be copied by another farmer.

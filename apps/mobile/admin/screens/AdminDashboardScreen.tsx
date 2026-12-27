@@ -1,7 +1,7 @@
 import { HelpPress as Pressable } from '../../src/components/Help';
 import React from 'react';
 import { Text, View } from 'react-native';
-import { km } from '../../src/domain/forms';
+import { km, vehicleLabel, when } from '../../src/domain/forms';
 import { requestBoard } from '../api';
 import { Requests } from '../../src/components/Requests';
 import { useFeed, useNav } from '../../src/navigation';
@@ -18,7 +18,9 @@ export function AdminDashboardScreen() {
           <View style={s.between}>
             {(['farmer', 'driver'] as const).map((role) => (
               <Pressable
-                key={role} title={role==="driver"?"Drivers":"Farmers"} description={"Browse "+role+" accounts and work records."}
+                key={role}
+                title={role === 'driver' ? 'Drivers' : 'Farmers'}
+                description={'Browse ' + role + ' accounts and work records.'}
                 accessibilityRole="button"
                 onPress={() => go({ name: 'users', role })}
                 style={[s.grow, { gap: 2 }]}
@@ -49,6 +51,10 @@ export function AdminDashboardScreen() {
                 <Text style={s.label}>
                   {item.trip.driverName} · Stop {item.trip.sequence} of {item.trip.totalStops}
                 </Text>
+                <Text style={s.label}>{vehicleLabel(item.trip)}</Text>
+                {item.trip.suggestedAt ? (
+                  <Text style={s.tiny}>Suggested pickup · {when(item.trip.suggestedAt)} NPT</Text>
+                ) : null}
                 {item.trip.rideStatus === 'in_transit' && item.trip.tripId ? (
                   <Button
                     label="Track ride"
@@ -75,7 +81,9 @@ export function AdminDashboardScreen() {
               </Text>
             ) : null}
             {item.farmerId ? (
-              <Pressable title="View request" description="Inspect the original pickup and linked bookings."
+              <Pressable
+                title="View request"
+                description="Inspect the original pickup and linked bookings."
                 accessibilityRole="button"
                 style={{ paddingVertical: 8 }}
                 onPress={() =>

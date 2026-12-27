@@ -1,3 +1,4 @@
+import { pickupLabel } from './requests.js';
 import { vehiclePrice, weightShare } from './fare-preview.js';
 import { tokenDigest, publicUser } from './auth.js';
 import { releaseExpired } from './ride.js';
@@ -85,7 +86,7 @@ function accountDetails(db, u, now) {
           Odor: pretty(r.odor),
           Pickup: r.pickupAddress,
           Market: r.marketName,
-          'Ready at': dateTime(r.pickupAt),
+          'Pickup window': dateTime(r.pickupAt)?.slice(0, 10) + ' · ' + pickupLabel(r) + ' NPT',
           'Deliver by': dateTime(r.deliverBy),
           'Maximum transit': r.maxTransitHours ? r.maxTransitHours + ' h' : undefined,
           Booking: r.openMatching
@@ -96,6 +97,11 @@ function accountDetails(db, u, now) {
           Driver: t ? name(db, t.driverId) : undefined,
           'Ride status': pretty(t?.status),
           Vehicle: t ? plate(db, t.vehicleId) : undefined,
+          Type: t ? pretty(find(db, 'vehicles', t.vehicleId)?.vehicleType) : undefined,
+          Body: t ? pretty(find(db, 'vehicles', t.vehicleId)?.bodyType) : undefined,
+          Capacity: kg(t?.capacityKg),
+          'Suggested pickup':
+            t?.status === 'accepted' && !t.needsReplan ? dateTime(a?.estimatedAt) : undefined,
           'Pickup order': a ? a.sequence + ' of ' + (t?.stopCount ?? 1) : undefined,
           'Driver arrived': dateTime(a?.arrivedAt),
           Loaded: dateTime(a?.pickedUpAt),
@@ -123,6 +129,8 @@ function accountDetails(db, u, now) {
             : undefined,
           Date: t.pickupDate,
           Vehicle: plate(db, t.vehicleId),
+          Type: pretty(find(db, 'vehicles', t.vehicleId)?.vehicleType),
+          Body: pretty(find(db, 'vehicles', t.vehicleId)?.bodyType),
           Start: t.startName,
           Weight: kg(t.weightKg),
           Capacity: kg(t.capacityKg),
@@ -145,7 +153,9 @@ function accountDetails(db, u, now) {
                   [
                     name(db, r?.farmerId),
                     r?.pickupAddress,
-                    [r?.productName, kg(a.actualKg ?? a.weightKg)].filter(Boolean).join(' · '),
+                    [r?.productName, pretty(r?.category), kg(a.actualKg ?? a.weightKg)]
+                      .filter(Boolean)
+                      .join(' · '),
                     [pretty(a.status), money(a.share ?? a.plannedShare?.share)].filter(Boolean).join(' · '),
                   ]
                     .filter(Boolean)

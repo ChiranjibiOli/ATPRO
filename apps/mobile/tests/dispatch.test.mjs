@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { editPlace, findListings, formErrors, mapUrl, nepal, when } from '../src/domain/forms.ts';
+import {
+  pickupWindow,
+  vehicleLabel,
+  editPlace,
+  findListings,
+  formErrors,
+  mapUrl,
+  nepal,
+  when,
+} from '../src/domain/forms.ts';
 import { login, ApiError } from '../src/auth/client.ts';
 import { register } from '../src/auth/register.ts';
 import { requestBoard as adminBoard } from '../admin/api.ts';
@@ -84,4 +93,18 @@ test('an expired session and network loss are distinguishable', async (t) => {
     throw new Error();
   });
   await assert.rejects(driverBoard('test'), (e) => e instanceof ApiError && e.status === 0);
+});
+
+test('booking labels use Nepal dates, hide all-day midnight and show operational vehicle details', () => {
+  const pickupAt = '2030-05-09T18:15:00Z';
+  assert.equal(pickupWindow({ pickupAt, pickupMode: 'any' }), '10 May · Any time');
+  assert.equal(pickupWindow({ pickupAt: '2030-05-10T03:15:00Z' }), '10 May · 09:00 – 10:00');
+  assert.equal(
+    pickupWindow({ pickupAt, pickupMode: 'range', pickupUntil: '2030-05-10T10:15:00Z' }),
+    '10 May · 00:00 – 16:00',
+  );
+  assert.equal(
+    vehicleLabel({ plate: 'BA 123', vehicleType: 'mini_truck', bodyType: 'covered', capacityKg: 500 }),
+    'BA 123 · Mini truck · Covered · 500 kg',
+  );
 });

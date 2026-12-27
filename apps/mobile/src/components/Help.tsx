@@ -46,7 +46,12 @@ const descriptions: Record<string, string> = {
   'Find on map': 'Look up this place in Nepal and attach its map pin to your booking.',
   'Use my location': 'Use this phone’s position once to pin your current location.',
   'Pickup date': 'Choose the day in the AD or BS calendar. All times are in Nepal time.',
-  'Ready from': 'The driver has one hour from this time to reach the pickup.',
+  'Any time':
+    'The route sets a suggested pickup time on your chosen date. Choose Set hours if you need a smaller window.',
+  'All day': 'Your shift covers the selected date in Nepal time. The start pin is still required.',
+  'Set hours': 'Choose the earliest and latest time you are available on that date.',
+  '1 hour': 'Allow the driver one hour from the time you choose to reach the pickup.',
+  'Set schedule': 'Choose your working hours and pin your vehicle’s starting point for this date.',
   'Deliver by': 'Optional latest time the goods must reach the market that day.',
   'Max. hours in transit': 'The longest your goods can travel from pickup to market, including other stops.',
   'Weight (kg)': 'Enter the expected load in kilograms. The final price uses the weight collected.',

@@ -1,3 +1,4 @@
+import { routeFailure } from './route-reasons.js';
 import { vehiclePrice } from './fare-preview.js';
 import { randomUUID } from 'node:crypto';
 import { departureTime, activeTrip, localDate, routeStop, vehicleMatch } from './pooling.js';
@@ -10,6 +11,7 @@ export const shiftKey = (a) =>
     a.date,
     a.startTime,
     a.endTime,
+    ...(a.allDay ? ['allDay'] : []),
     a.startAddress,
     a.startCoordinates?.latitude,
     a.startCoordinates?.longitude,
@@ -61,7 +63,7 @@ export function proposedOffer(db, request, ready, matrix, now) {
     durationsSeconds: matrix.durationsSeconds,
   };
   const result = evaluatePickupRoute(problem, [1]);
-  if (!result.feasible) return { error: 'Route fails ' + result.reason + ' constraint.' };
+  if (!result.feasible) return { error: routeFailure(problem, start, [1], ready) };
   return {
     offer: {
       id: randomUUID(),

@@ -1,3 +1,4 @@
+import { vehicleSummary } from './transport.js';
 import { suggestPools } from './suggestions.js';
 import {pendingPrices,fareAgreed} from './fare-preview.js';
 import { cleanChats } from './messages.js';
@@ -396,7 +397,7 @@ export function createApp({
           const choices=await suggestPools(db,user.id,requests,at,matrixProvider,page,options);
           if(picks&&!choices.routes.length)
             return respond(res,choices.unavailable?503:409,{error:choices.unavailable?'Roads unavailable. Retry.':
-              'These stops do not fit together. Check the date, market pin, cargo, space and time windows.'});
+              choices.reason??'These pickups changed. Refresh before checking them again.'});
           return respond(res,200,choices);
         }
         if(nearby){
@@ -567,7 +568,7 @@ export function createApp({
             .map(o => offerView(db,o,now())).reverse();
           const assignment = (db.tripAssignments ?? []).find(a => a.requestId === own.id);
           const trip = assignment && (db.trips ?? []).find(t => t.id === assignment.tripId);
-          const progress = trip ? { vehicleId:trip.vehicleId,emptyCost:assignment.emptyCost,farmerTotal:assignment.farmerTotal,location:tracking.current(trip,now()), sequence:assignment.sequence, status:assignment.status,
+          const progress = trip ? { ...vehicleSummary(db.vehicles?.find(v=>v.id===trip.vehicleId)), vehicleId:trip.vehicleId,emptyCost:assignment.emptyCost,farmerTotal:assignment.farmerTotal,location:tracking.current(trip,now()), sequence:assignment.sequence, status:assignment.status,
             driverName:db.users.find(u => u.id === trip.driverId)?.name,
             totalStops:db.tripAssignments.filter(a => a.tripId === trip.id).length,
             rideStatus:trip.status,plannedShare:trip.status==='accepted'?assignment.plannedShare:undefined,needsReplan:trip.needsReplan,startedAt:trip.startedAt,arrivedAt:assignment.arrivedAt,actualKg:assignment.actualKg,

@@ -6,7 +6,7 @@ import { Text, View } from 'react-native';
 import { Route, Flag, Truck } from 'lucide-react-native';
 import { driverOffers, decideDriverOffer, reviewRoute, acceptRoute, type Plan } from '../api';
 import { displayDate } from '../../src/domain/calendar';
-import { km, when, words } from '../../src/domain/forms';
+import { km, when, words, pickupWindow, vehicleLabel } from '../../src/domain/forms';
 import { Badge, Button, c, confirmAction, Journey, Note, Page, s, Link, Pair } from '../../src/components/ui';
 import { useFeed, useNav, useTask } from '../../src/navigation';
 
@@ -24,7 +24,11 @@ export function DriverOffersScreen({ id }: { id?: string }) {
         .sort((a, b) => Number(b.status === 'proposed') - Number(a.status === 'proposed'))
         .map((o) => (
           <View key={o.id} style={s.card}>
-            {o.farmerName ? <Text style={s.kicker}>{o.farmerName} · Direct request</Text> : null}
+            {o.farmerName ? (
+              <Text style={s.kicker}>
+                {o.farmerName} · {o.direct ? 'Direct request' : 'Invitation'}
+              </Text>
+            ) : null}
             <View style={s.between}>
               <Text style={[s.h, s.grow]}>
                 {o.productName ?? 'Produce'} · {o.weightKg} kg
@@ -36,12 +40,20 @@ export function DriverOffersScreen({ id }: { id?: string }) {
                 {o.farmerVerified ? 'Verified farmer' : 'Unverified farmer'}
               </Text>
             ) : null}
+            {o.category ? (
+              <Text style={s.tiny}>
+                {words(o.category)}
+                {o.handling ? ' · ' + words(o.handling) : ''}
+              </Text>
+            ) : null}
+            <Text style={s.label}>{vehicleLabel(o)}</Text>
             <Journey from={o.pickupName ?? 'Pickup'} to={o.marketName} />
             <Text style={s.body}>
-              {o.pickupAt ? when(o.pickupAt) + ' NPT' : o.pickupDate}
+              {o.pickupAt ? pickupWindow({ ...o, pickupAt: o.pickupAt }) + ' NPT' : o.pickupDate}
               {o.distanceMeters !== undefined ? ' · ' + km(o.distanceMeters) + ' solo' : ''}
             </Text>
             {o.fullLoad != null ? <Text style={s.label}>Full vehicle · {npr(o.fullLoad)}</Text> : null}
+            {o.reason ? <Note message={o.reason} /> : null}
             {!id ? (
               <Button
                 label="View request"
@@ -132,7 +144,7 @@ export function PlanScreen({ plan: p }: { plan: Plan }) {
     task = useTask();
   const [details, toggle] = React.useState(false);
   return (
-    <Page title="Review route" subtitle={p.plate + '  ·  ' + p.pickupDate + '  ·  Nepal time'}>
+    <Page title="Review route" subtitle={vehicleLabel(p) + '\n' + p.pickupDate + ' · Nepal time'}>
       <View style={[s.card, { gap: 15 }]}>
         <View style={s.between}>
           <Text style={[s.label, s.grow]}>
@@ -166,7 +178,11 @@ export function PlanScreen({ plan: p }: { plan: Plan }) {
             {p.remainingKg} kg free
           </Text>
         ) : null}
-        <Waypoint name={p.startName} detail={p.live ? 'Parked here' : 'Scheduled start'} />
+        <Waypoint
+          name={p.startName}
+          detail={p.live ? 'Parked here' : 'Suggested start'}
+          time={p.live ? undefined : p.plannedDeparture}
+        />
         {p.live && p.loadedKg ? (
           <Text style={s.tiny}>
             {p.loadedKg} kg already loaded · {p.loadedCount} collected
@@ -179,6 +195,7 @@ export function PlanScreen({ plan: p }: { plan: Plan }) {
             name={stop.pickupName ?? 'Private pickup'}
             time={stop.estimatedAt}
             detail={
+              (stop.farmerName ? stop.farmerName + '\n' : '') +
               (stop.booked ? 'Booked · ' : '') +
               stop.productName +
               ' · ' +
@@ -187,6 +204,8 @@ export function PlanScreen({ plan: p }: { plan: Plan }) {
               (stop.quote ? ' · ' + npr(stop.quote.share) : '') +
               '\n' +
               (stop.legMeters != null ? km(stop.legMeters) + ' · ' : '') +
+              words(stop.category) +
+              ' · ' +
               words(stop.handling) +
               (stop.deliverBy ? ' · By ' + nepalTime(stop.deliverBy) : '')
             }
