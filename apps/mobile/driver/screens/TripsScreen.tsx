@@ -12,7 +12,7 @@ import {
   ownTrip,
   startRide,
   arriveAt,
-  findMore,
+  changeOperator,
   updateSchedule,
   previewRide,
   type PracticeTrip,
@@ -43,10 +43,47 @@ function position() {
 
 export function TripsScreen() {
   const { token, go } = useNav(),
-    feed = useFeed(() => driverTrips(token));
+    feed = useFeed(() => driverTrips(token)),
+    task = useTask();
   return (
     <Page title="My trips" feed={feed}>
-      {!feed.data?.trips.length ? <Text style={s.body}>Accepted pickups will appear here.</Text> : null}
+      {feed.data?.driverCode ? (
+        <View style={[s.card, { borderLeftColor: c.blue, borderLeftWidth: 4 }]}>
+          <View style={s.between}>
+            <Text style={s.label}>Your driver code</Text>
+            <Text style={[s.label, { color: c.blue, letterSpacing: 1 }]} selectable>
+              {feed.data.driverCode}
+            </Text>
+          </View>
+          <Text style={s.tiny}>Share with a vehicle owner to receive a driving invitation.</Text>
+        </View>
+      ) : null}
+      <Note error message={task.error} />
+      {feed.data?.invitations?.map((i) => (
+        <View key={i.id} style={s.card}>
+          <Text style={[s.label, { color: c.blue }]}>{i.ownerName} invited you to drive</Text>
+          <Text style={s.h}>
+            {i.plate} · {i.marketName}
+          </Text>
+          <Text style={s.body}>
+            {i.plannedDeparture ? when(i.plannedDeparture) + ' NPT' : i.pickupDate} · {i.weightKg} kg ·{' '}
+            {count(i.stops)}
+          </Text>
+          <Button
+            label="Accept invitation"
+            busy={task.busy}
+            onPress={() => task.run(() => changeOperator(token, i.id, i.revision, 'accept'), feed.refresh)}
+          />
+          <Link
+            label="Decline"
+            disabled={task.busy}
+            onPress={() => task.run(() => changeOperator(token, i.id, i.revision, 'decline'), feed.refresh)}
+          />
+        </View>
+      ))}
+      {!feed.data?.trips.length && !feed.data?.invitations?.length ? (
+        <Text style={s.body}>Accepted pickups will appear here.</Text>
+      ) : null}
       {feed.data?.trips.map((t) => (
         <View style={s.card} key={t.id}>
           <View style={s.between}>
@@ -56,6 +93,15 @@ export function TripsScreen() {
             </View>
             <Badge status={t.status} />
           </View>
+          {t.delegated || t.invitationName ? (
+            <Text style={[s.label, { color: c.blue }]}>
+              {t.invitationName
+                ? 'Invited · ' + t.invitationName
+                : t.owner
+                  ? 'Driver · ' + t.driverName
+                  : 'Owner · ' + t.ownerName}
+            </Text>
+          ) : null}
           <Text style={s.label}>
             {t.status === 'accepted' ? shortDate(t) : t.pickupDate} · {count(t.stops.length)}
           </Text>
@@ -77,7 +123,7 @@ export function TripsScreen() {
                 ? 'Open trip'
                 : t.status === 'completed'
                   ? 'View receipt'
-                  : t.departure === 'ready'
+                  : t.canDrive !== false && t.departure === 'ready'
                     ? 'Review & start'
                     : 'View booking'
             }
@@ -167,7 +213,7 @@ function Departure({
       (gps
         ? 'Use your GPS and share your position while this screen is open.'
         : 'Leave from ' + (t.startName ?? 'the saved pin') + ' with sharing off.') +
-        ' Farmers will receive arrival times.',
+        ' Farmers will get arrival times. This vehicle will close for new pickups.',
       'Start trip',
       () =>
         task.run(
@@ -186,7 +232,7 @@ function Departure({
       : t.departure === 'missing'
         ? 'No shift saved for this day.'
         : t.departure === 'busy'
-          ? 'Finish the active trip first.'
+          ? 'Finish your active trip or assign another driver.'
           : undefined;
   return (
     <View style={s.card}>
@@ -268,7 +314,7 @@ function Departure({
           <Link label={options ? 'Hide settings' : 'Loading time'} onPress={() => setOptions(!options)} />
           <Text style={s.tiny}>·</Text>
           <Link
-            label="Practice trip"
+            label="Preview stops"
             disabled={task.busy}
             onPress={() =>
               task.run(
@@ -284,44 +330,91 @@ function Departure({
 }
 
 function AddPickups({ t }: { t: Trip }) {
-  const { token, go } = useNav(),
-    task = useTask();
-  const [open, setOpen] = useState(false);
-  const live = t.status === 'in_transit';
-  if (t.status === 'completed' || !t.remainingKg || t.departure === 'expired' || t.stops.length >= 23)
+  const { go } = useNav();
+  if (
+    t.status !== 'accepted' ||
+    t.owner === false ||
+    !t.remainingKg ||
+    t.departure === 'expired' ||
+    t.stops.length >= 23
+  )
     return null;
-  const last = t.stops.filter((a) => a.status === 'picked_up').at(-1);
-  const lastName = last?.pickupName ?? t.startName ?? 'the start';
-  const pool = () => go({ name: 'pool', id: t.id });
-  function search(gps: boolean) {
-    void task.run(async () => findMore(token, t.id, t.revision, gps ? await position() : undefined), pool);
-  }
-  if (!live) return <Button variant="secondary" label="Add pickups" icon={Plus} onPress={pool} />;
-  if (t.stops.some((a) => a.status === 'pending_pickup' && a.arrivedAt)) return null;
   return (
-    <View style={s.group}>
-      <Button
-        variant="secondary"
-        label={open ? 'Close search' : 'Add pickups'}
-        icon={Plus}
-        onPress={() => setOpen(!open)}
-      />
-      {open ? (
-        <View style={s.card}>
-          <Text style={s.h}>Where are you parked?</Text>
-          <Text style={s.body}>
-            Stay here while booking. This position is used for route checks for 5 minutes.
-          </Text>
-          <Note error message={task.error} />
-          <Button label="Use current GPS" busy={task.busy} onPress={() => search(true)} />
-          <Button
-            label={'I’m at ' + lastName}
-            variant="secondary"
+    <Button
+      variant="secondary"
+      label="Add pickups"
+      icon={Plus}
+      onPress={() => go({ name: 'pool', id: t.id })}
+    />
+  );
+}
+
+function FleetAssignment({ t, reload }: { t: Trip; reload: () => void }) {
+  const { token } = useNav(),
+    task = useTask();
+  const [code, setCode] = useState(''),
+    [open, setOpen] = useState(false);
+  const pending = !!t.invitationName,
+    assigned = !!t.delegated;
+  const action = (a: 'invite' | 'release') =>
+    task.run(
+      () => changeOperator(token, t.id, t.revision, a, code.trim()),
+      () => {
+        setOpen(false);
+        setCode('');
+        reload();
+      },
+    );
+  if (t.status !== 'accepted' && !assigned) return null;
+  return (
+    <View style={[s.card, { borderLeftColor: c.blue, borderLeftWidth: 4 }]}>
+      <View style={s.between}>
+        <Text style={[s.label, s.grow]}>
+          {pending
+            ? 'Waiting for ' + t.invitationName
+            : t.owner === false
+              ? 'Owner · ' + t.ownerName
+              : 'Driver · ' + (assigned ? t.driverName : 'You')}
+        </Text>
+        {!assigned && !pending ? (
+          <Link label={open ? 'Close' : 'Assign driver'} onPress={() => setOpen(!open)} />
+        ) : null}
+      </View>
+      {assigned && t.owner ? <Text style={s.tiny}>{t.driverName} handles GPS and stop updates.</Text> : null}
+      {t.status === 'accepted' ? (
+        assigned || pending ? (
+          <Link
+            label={pending ? 'Cancel invitation' : t.owner ? 'Remove driver' : 'Give trip back'}
             disabled={task.busy}
-            onPress={() => search(false)}
+            onPress={() =>
+              confirmAction(
+                'Change driver?',
+                'The vehicle owner will drive this trip.',
+                'Confirm',
+                () => void action('release'),
+              )
+            }
           />
-        </View>
+        ) : open ? (
+          <View style={s.group}>
+            <Field
+              label="Other driver’s code"
+              value={code}
+              placeholder="10 characters from Trips"
+              maxLength={10}
+              autoCapitalize="characters"
+              onChangeText={setCode}
+            />
+            <Button
+              label="Send invitation"
+              disabled={code.trim().length !== 10}
+              busy={task.busy}
+              onPress={() => action('invite')}
+            />
+          </View>
+        ) : null
       ) : null}
+      <Note error message={task.error} />
     </View>
   );
 }
@@ -424,7 +517,9 @@ function Itinerary({ t }: { t: Trip }) {
               <View style={s.grow}>
                 <Text style={s.label}>{a.pickupName}</Text>
                 {a.farmerName ? <Text style={s.tiny}>{a.farmerName}</Text> : null}
-                {t.status !== 'completed' ? <MessageLink id={a.requestId} vehicleId={t.vehicleId} /> : null}
+                {t.canDrive !== false && t.status !== 'completed' ? (
+                  <MessageLink id={a.requestId} vehicleId={t.vehicleId} />
+                ) : null}
               </View>
             </View>
             <View style={s.line} />
@@ -502,11 +597,11 @@ function Practice({ preview, exit }: { preview: PracticeTrip; exit: () => void }
     complete = step > 2 * preview.stops.length;
   const view: Trip = { ...preview, status: 'accepted' };
   return (
-    <Page key={step} title="Practice trip" subtitle="Practice only. Bookings and alerts stay unchanged.">
+    <Page key={step} title="Preview stops" subtitle="Bookings and alerts stay unchanged.">
       <View style={s.card}>
         <Text style={[s.label, { color: c.rust }]}>
           {complete
-            ? 'Practice complete'
+            ? 'Route complete'
             : stop
               ? 'Pickup ' + stop.sequence + ' of ' + preview.stops.length
               : 'Delivery'}
@@ -519,7 +614,7 @@ function Practice({ preview, exit }: { preview: PracticeTrip; exit: () => void }
         ) : null}
         {!complete ? (
           <Button
-            label={!stop ? 'Practice delivery' : step % 2 ? 'Practice loading' : 'Practice arrival'}
+            label={!stop ? 'View delivery' : step % 2 ? 'View load' : 'View arrival'}
             onPress={() => setStep(step + 1)}
           />
         ) : null}
@@ -550,7 +645,7 @@ export function RideScreen({ id }: { id: string }) {
       {t ? (
         <View style={s.section}>
           <Summary t={t} />
-          {booked ? (
+          {booked && t.canDrive !== false ? (
             <Departure
               t={t}
               reload={feed.refresh}
@@ -561,11 +656,13 @@ export function RideScreen({ id }: { id: string }) {
               }}
             />
           ) : null}
-          {active ? (
+          {active && t.canDrive !== false ? (
             <NextStop t={t} key={next?.requestId ?? 'market'} stop={next} reload={feed.refresh} />
           ) : null}
           {t.needsReplan ? <Note message="Stop times will update when the route is checked." /> : null}
           <AddPickups t={t} />
+          {active ? <Text style={s.tiny}>On the road · Pickups closed for {t.plate}</Text> : null}
+          <FleetAssignment t={t} reload={feed.refresh} />
           {booked || active ? <TripMap key={t.status} trip={t} autoShare={active && share} /> : null}
           {t.historyEdited ? (
             <Note message="Fare reflects the remaining records. Distance covers the original route." />

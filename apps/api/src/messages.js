@@ -1,3 +1,4 @@
+import { operator } from './fleet.js';
 import { randomUUID } from 'node:crypto';
 import { openPickup } from './requests.js';
 import { directoryEntry } from './direct.js';
@@ -8,21 +9,33 @@ import { verified } from './verification.js';
 function pair(db, user, requestId, vehicleId, now) {
   const r = db.requests?.find((r) => r.id === requestId);
   const vehicle = db.vehicles?.find((v) => v.id === vehicleId);
-  const driver = db.users.find((u) => u.id === vehicle?.driverId && u.role === 'driver');
-  const farmer = db.users.find((u) => u.id === r?.farmerId && u.role === 'farmer');
-  if (!driver || !farmer || !r || !vehicle || r.archivedAt || ![farmer.id, driver.id].includes(user?.id))
-    return;
-  if (db.strictVerification && (!verified(driver, vehicleId) || !verified(farmer))) return;
   const a = db.tripAssignments?.find((a) => a.requestId === requestId);
   const booked =
     a &&
     db.trips?.find(
       (t) =>
         t.id === a.tripId &&
-        t.driverId === driver.id &&
         t.vehicleId === vehicleId &&
+        t.driverId === vehicle?.driverId &&
         ['accepted', 'in_transit'].includes(t.status),
     );
+  const driver = db.users.find(
+    (u) => u.id === (booked ? operator(booked) : vehicle?.driverId) && u.role === 'driver',
+  );
+  const farmer = db.users.find((u) => u.id === r?.farmerId && u.role === 'farmer');
+  if (!driver || !farmer || !r || !vehicle || r.archivedAt || ![farmer.id, driver.id].includes(user?.id))
+    return;
+  if (
+    db.strictVerification &&
+    (!verified(db, driver) ||
+      !verified(
+        db,
+        db.users.find((u) => u.id === vehicle.driverId),
+        vehicleId,
+      ) ||
+      !verified(db, farmer))
+  )
+    return;
   if (!booked) {
     if (a || !openPickup(r, now) || !r.publishPickup) return;
     const invited = db.offers?.some(
@@ -67,7 +80,7 @@ export function cleanChats(db, now) {
       a &&
       db.trips?.find(
         (t) =>
-          t.id === a.tripId && t.driverId === c.driverId && ['accepted', 'in_transit'].includes(t.status),
+          t.id === a.tripId && operator(t) === c.driverId && ['accepted', 'in_transit'].includes(t.status),
       );
     const pending = db.offers?.find(
       (o) =>

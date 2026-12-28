@@ -1,3 +1,4 @@
+import { operator } from './fleet.js';
 import { sharedFare, PER_KG, weightShare, vehiclePrice } from './fare-preview.js';
 import { verified } from './verification.js';
 import { validateCoordinates } from './geo.js';
@@ -31,18 +32,22 @@ export function capMatrix(matrix, kmh) {
 export const ordered = (db, id) =>
   (db.tripAssignments ?? []).filter((a) => a.tripId === id).sort((a, b) => a.sequence - b.sequence);
 export function rideContext(db, userId, id, input, now) {
-  const trip = db.trips?.find((t) => t.id === id && t.driverId === userId);
+  const trip = db.trips?.find((t) => t.id === id && operator(t) === userId);
   if (!trip) return { status: 404, error: 'Trip not found.' };
   if (trip.status !== 'accepted' || (trip.revision ?? 1) !== input?.revision)
     return conflict('Trip changed. Refresh and review the stops.');
   if (trip.pickupDate !== localDate(now)) return conflict('Start on the scheduled day in Nepal.');
-  if (db.trips.some((t) => t.driverId === userId && t.status === 'in_transit'))
+  if (
+    db.trips.some(
+      (t) => (operator(t) === userId || t.vehicleId === trip.vehicleId) && t.status === 'in_transit',
+    )
+  )
     return conflict('Finish your current ride first.');
   const vehicle = db.vehicles.find(
-    (v) => v.id === trip.vehicleId && v.driverId === userId && v.status === 'registered',
+    (v) => v.id === trip.vehicleId && v.driverId === trip.driverId && v.status === 'registered',
   );
   const shift = db.availability?.find(
-    (s) => s.vehicleId === vehicle?.id && s.driverId === userId && s.date === trip.pickupDate,
+    (s) => s.vehicleId === vehicle?.id && s.driverId === trip.driverId && s.date === trip.pickupDate,
   );
   if (!vehicle) return conflict('This vehicle is no longer registered.');
   if (!shift) return conflict('No shift for this trip. Check the vehicle and pickup date.');
@@ -90,10 +95,21 @@ export function rideContext(db, userId, id, input, now) {
   if (
     db.strictVerification &&
     (!verified(
-      db.users.find((u) => u.id === userId),
+      db,
+      db.users.find((u) => u.id === trip.driverId),
       trip.vehicleId,
     ) ||
-      loads.some((r) => !verified(db.users.find((u) => u.id === r.farmerId))))
+      !verified(
+        db,
+        db.users.find((u) => u.id === userId),
+      ) ||
+      loads.some(
+        (r) =>
+          !verified(
+            db,
+            db.users.find((u) => u.id === r.farmerId),
+          ),
+      ))
   )
     return conflict('Verify all accounts and the vehicle first.');
   if (departureTime(loads, now) > now) return conflict('Start at the first farmer’s pickup time or later.');
@@ -270,7 +286,7 @@ export function updateEtas(db, trip, stops, now) {
   trip.estimatedDelivery = iso(cursor + trip.marketSeconds * 1000);
 }
 export function arrive(db, id, userId, requestId, now) {
-  const t = db.trips?.find((t) => t.id === id && t.driverId === userId);
+  const t = db.trips?.find((t) => t.id === id && operator(t) === userId);
   if (!t) return { status: 404, error: 'Trip not found.' };
   const stops = ordered(db, id),
     next = stops.find((s) => s.status === 'pending_pickup');

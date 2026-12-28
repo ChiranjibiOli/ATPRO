@@ -16,8 +16,10 @@ export function directoryEntry(db, request, vehicle, now) {
     !match.blockingReasons.length &&
     (!declaration || reasons.length === 0);
   return {
-    verified: verified(driver, vehicle.id),
-    driverName: canRequest ? driver.name : undefined,
+    verified: verified(db, driver, vehicle.id),
+    driverName: canRequest
+      ? (db.users.find((u) => u.id === trip?.operatorId)?.name ?? driver.name)
+      : undefined,
     plate: canRequest ? vehicle.registrationPlate : undefined,
     canRequest,
     startPinned,
@@ -62,7 +64,7 @@ export function activeDirect(db, request, now) {
   if (
     !vehicleMatch(db, request, vehicle, now).trip &&
     directoryEntry(
-      { ...db, strictVerification: db.strictVerification, availability: [] },
+      { ...db, strictVerification: db.strictVerification, requirePhone: db.requirePhone, availability: [] },
       request,
       vehicle,
       now,

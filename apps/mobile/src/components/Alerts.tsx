@@ -11,6 +11,8 @@ const registerAlerts = (token: string, device: string | null) =>
   apiRequest<{ enabled: boolean }>('/api/auth/notifications', 'POST', { token: device }, token);
 type Event = { id: string; title: string; body: string; at: string; data: Record<string, unknown> };
 function destination(data: Record<string, unknown>, app: string): Screen {
+  if (data.screen === 'profile') return { name: 'profile' };
+  if (app === 'admin' && data.screen === 'reviews') return { name: 'reviews' };
   if (data.screen === 'chat' && typeof data.id === 'string' && typeof data.vehicleId === 'string')
     return { name: 'chat', id: data.id, vehicleId: data.vehicleId };
   if (app === 'driver' && data.screen === 'trips' && typeof data.id === 'string')

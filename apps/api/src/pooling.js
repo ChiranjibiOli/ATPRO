@@ -8,12 +8,11 @@ export const localDate = (iso) =>
   new Date((typeof iso === 'number' ? iso : Date.parse(iso)) + 345 * 60000).toISOString().slice(0, 10);
 export const grams = (kg) => Math.ceil(kg * 1000 - 1e-7);
 export const capacity = (vehicle) => Math.floor(vehicle.maximumWeightKg * 1000 + 1e-7);
+export const differentMarket = 'Different destination from the booked market.';
 export const activeTrip = (db, vehicle, date) =>
   db.trips?.find(
     (t) =>
-      (t.vehicleId === vehicle.id || t.driverId === vehicle.driverId) &&
-      t.pickupDate === date &&
-      ['accepted', 'in_transit'].includes(t.status),
+      t.vehicleId === vehicle.id && t.pickupDate === date && ['accepted', 'in_transit'].includes(t.status),
   );
 
 export function sameDestination(request, market) {
@@ -27,42 +26,25 @@ export function sameDestination(request, market) {
 export function loadFor(db, vehicle, date, now) {
   const trip = activeTrip(db, vehicle, date);
   if (!trip) return { committed: [], remaining: capacity(vehicle) };
-  if (trip.driverId !== vehicle.driverId || trip.vehicleId !== vehicle.id)
-    return { error: 'Another vehicle is booked for this driver on this date.' };
-  const live = trip.status === 'in_transit';
-  const anchor = live ? db.routingOrigin?.(trip, now) : null;
-  if (live && (!anchor || localDate(now) !== date || !trip.startedAt || trip.perKg !== 10))
-    return { error: 'Open the active trip and choose Add pickups while parked.' };
+  if (trip.driverId !== vehicle.driverId) return { error: 'Vehicle ownership changed. Refresh the trip.' };
+  if (trip.status === 'in_transit')
+    return { error: 'This truck has started. Choose another vehicle or a different date.' };
   const assignments = (db.tripAssignments ?? [])
     .filter((a) => a.tripId === trip.id)
     .sort((a, b) => a.sequence - b.sequence);
   const stops = assignments.map((a) => db.requests.find((r) => r.id === a.requestId));
   const onboard = [],
     committed = [];
-  let remaining = capacity(vehicle),
-    deadline = Infinity;
+  let remaining = capacity(vehicle);
   if (!stops.length) return { error: 'No booked stops.' };
   if (stops.length >= 23) return { error: 'This trip has reached the stop limit.' };
   for (const [i, a] of assignments.entries()) {
     const r = stops[i];
-    if (!r || a.sequence !== i + 1) return { error: 'The booked stops have changed.' };
-    if (live && a.status === 'picked_up' && r.status === 'in_transit' && !committed.length) {
-      const quantityKg = a.actualKg ?? a.weightKg;
-      onboard.push({ ...r, quantityKg });
-      remaining -= grams(quantityKg);
-      deadline = Math.min(
-        deadline,
-        Math.max(Date.parse(a.arrivedAt ?? a.pickedUpAt), Date.parse(r.pickupAt)) +
-          r.maxTransitHours * 3600000,
-        r.deliverBy ? Date.parse(r.deliverBy) : Infinity,
-      );
-    } else if (a.status === 'pending_pickup' && r.status === 'assigned' && !a.arrivedAt) {
-      committed.push(r);
-      remaining -= grams(r.quantityKg);
-    } else return { error: 'Finish loading at the current stop before adding a pickup.' };
+    if (!r || a.sequence !== i + 1 || r.status !== 'assigned' || a.status !== 'pending_pickup' || a.arrivedAt)
+      return { error: 'The booked stops have changed.' };
+    committed.push(r);
+    remaining -= grams(r.quantityKg);
   }
-  if (live && (!(deadline > now) || remaining <= 0))
-    return { error: 'No time or capacity for additional pickups.' };
   const destination = {
     marketName: trip.marketName,
     marketCoordinates: trip.marketPoint ?? stops[0].marketCoordinates,
@@ -73,10 +55,8 @@ export function loadFor(db, vehicle, date, now) {
     remaining,
     destination,
     onboard,
-    deadline,
-    anchor,
-    live,
-    loadedGrams: onboard.reduce((s, r) => s + grams(r.quantityKg), 0),
+    live: false,
+    loadedGrams: 0,
   };
 }
 
@@ -100,15 +80,18 @@ export function vehicleMatch(db, request, vehicle, now, { pendingPins = false } 
     now,
   );
   const reasons = declaration ? [...scheduleReasons] : [];
-  if (
-    db.strictVerification &&
-    (!verified(
-      db.users.find((u) => u.id === vehicle.driverId),
-      vehicle.id,
-    ) ||
-      !verified(db.users.find((u) => u.id === request.farmerId)))
-  )
-    reasons.push('Both accounts and this vehicle require verification.');
+  if (db.strictVerification) {
+    const owner = db.users.find((u) => u.id === vehicle.driverId);
+    if (!verified(db, owner)) reasons.push('Driver approval required. Open Profile to submit documents.');
+    else if (!verified(db, owner, vehicle.id)) reasons.push('This vehicle needs admin approval.');
+    if (
+      !verified(
+        db,
+        db.users.find((u) => u.id === request.farmerId),
+      )
+    )
+      reasons.push('The farmer needs admin approval.');
+  }
   if (
     (!declaration && vehicle.status !== 'registered') ||
     (grams(request.quantityKg) > capacity(vehicle) &&
@@ -147,13 +130,18 @@ export function vehicleMatch(db, request, vehicle, now, { pendingPins = false } 
       pendingPins &&
       !validateCoordinates(request.marketCoordinates).valid &&
       marketKey(request.marketName) === marketKey(load.destination.marketName);
-    if (!unresolved && !sameDestination(request, load.destination))
-      reasons.push('Different destination from the booked market.');
+    if (!unresolved && !sameDestination(request, load.destination)) reasons.push(differentMarket);
     if (grams(request.quantityKg) > load.remaining)
       reasons.push('Only ' + load.remaining / 1000 + ' kg left on this trip.');
     if (
       db.strictVerification &&
-      [...load.onboard, ...load.committed].some((r) => !verified(db.users.find((u) => u.id === r.farmerId)))
+      [...load.onboard, ...load.committed].some(
+        (r) =>
+          !verified(
+            db,
+            db.users.find((u) => u.id === r.farmerId),
+          ),
+      )
     )
       reasons.push('A booked account requires verification.');
     if ([...load.onboard, ...load.committed].some((r) => !compatibleHandlingPair(request, r)))
@@ -188,8 +176,8 @@ export function vehicleMatch(db, request, vehicle, now, { pendingPins = false } 
     start,
     end,
     ...load,
-    origin: load.anchor?.point ?? declaration?.startCoordinates,
-    serviceSeconds: (load.live ? load.trip.loadMinutes : (load.trip?.plannedLoadMinutes ?? 5)) * 60,
+    origin: declaration?.startCoordinates,
+    serviceSeconds: (load.trip?.plannedLoadMinutes ?? 5) * 60,
     blockingReasons: reasons,
     reasons: declaration ? reasons : [...reasons, ...scheduleReasons],
     startPinned: validateCoordinates(declaration?.startCoordinates).valid,

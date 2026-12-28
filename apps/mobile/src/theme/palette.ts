@@ -1,9 +1,9 @@
 export const c = {
-  paper: '#F8F9F4',
+  paper: '#EEF2F5',
   white: '#FFFFFF',
   ink: '#122E26',
-  muted: '#526961',
-  line: '#DBE4DB',
+  muted: '#4B6066',
+  line: '#CAD5DB',
   green: '#126149',
   pine: '#093E33',
   lime: '#DBF37F',

@@ -27,6 +27,15 @@ export function useRoutes(rows: Listing[], tripId?: string, vehicleType?: Vehicl
   };
   const routes = visibleRoutes(feed.data?.routes ?? [], rows).filter((r) => !tripId || r.tripId === tripId);
   const pending = visiblePendingLoads(feed.data?.pendingLoads ?? [], rows, tripId);
+  const alongRoute = (feed.data?.alongRoute ?? []).flatMap((o) => {
+    const row = rows.find(
+      (r) =>
+        r.id === o.requestId &&
+        (r.revision ?? 1) === o.revision &&
+        r.matches?.some((m) => m.vehicleId === o.vehicleId),
+    );
+    return row && (!tripId || o.tripId === tripId) ? [{ ...o, row }] : [];
+  });
   const issues = (feed.data?.issues ?? []).flatMap((issue) => {
     const row = rows.find((r) => r.id === issue.requestId && (r.revision ?? 1) === issue.revision);
     const match = row?.matches?.find((m) => m.vehicleId === issue.vehicleId);
@@ -34,7 +43,7 @@ export function useRoutes(rows: Listing[], tripId?: string, vehicleType?: Vehicl
       ? [{ ...issue, row, plate: match.plate }]
       : [];
   });
-  return { ...feed, routes, pending, advance, issues };
+  return { ...feed, routes, pending, advance, issues, alongRoute };
 }
 const identity = (r: RouteOption) =>
   r.vehicleId +
@@ -49,7 +58,7 @@ export function RouteChoices({
   reload,
 }: {
   feed: Pick<ReturnType<typeof useRoutes>, 'routes' | 'pending' | 'error' | 'data' | 'busy' | 'advance'> &
-    Partial<Pick<ReturnType<typeof useRoutes>, 'issues'>>;
+    Partial<Pick<ReturnType<typeof useRoutes>, 'issues' | 'alongRoute'>>;
   reload: () => void;
 }) {
   const { token, go } = useNav();
@@ -121,7 +130,11 @@ export function RouteChoices({
       <Note error message={feed.error} />
       {feed.data?.unavailable ? <Note message="Some roads are unavailable. Retrying in 20 seconds." /> : null}
       {!current ? (
-        feed.pending.length || feed.issues?.length || feed.error || feed.data?.unavailable ? null : (
+        feed.pending.length ||
+        feed.alongRoute?.length ||
+        feed.issues?.length ||
+        feed.error ||
+        feed.data?.unavailable ? null : (
           <Text style={s.body}>
             {feed.busy ? 'Checking road times…' : 'No route fits these pickups yet.'}
           </Text>
@@ -309,6 +322,25 @@ export function RouteChoices({
           </Text>
         </>
       )}
+      {feed.alongRoute?.map((o) => (
+        <View style={[s.card, { borderLeftColor: c.rust, borderLeftWidth: 4 }]} key={o.tripId + o.requestId}>
+          <Text style={[s.label, { color: c.rust }]}>On the way · Separate booking</Text>
+          <Text style={s.h}>
+            {o.row.pickupName} → {o.row.marketName}
+          </Text>
+          <Text style={s.body}>
+            {o.row.productName} · {o.row.quantityKg} kg · {o.date}
+          </Text>
+          <View style={s.line} />
+          <Text style={s.label}>
+            +{distance(o.extraMeters)} · +{Math.ceil(o.extraSeconds / 60)} min
+          </Text>
+          <Text style={s.tiny}>
+            Extra distance and time for {o.plate} on the way to {o.destination}. Book this load separately.
+          </Text>
+          <Link label="View pickup" onPress={() => go({ name: 'pickup', id: o.requestId })} />
+        </View>
+      ))}
       {feed.issues?.length ? (
         <>
           {current ? (

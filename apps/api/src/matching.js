@@ -69,7 +69,6 @@ export function previewGroupAllocation(db, requests, vehicles, now = Date.now())
       count: 0,
       cargo: [],
     }));
-  const bookedDrivers = new Set();
   let assignedGrams = 0;
   let assignedRequestCount = 0;
   for (const request of ordered) {
@@ -79,7 +78,6 @@ export function previewGroupAllocation(db, requests, vehicles, now = Date.now())
     if (!Number.isSafeInteger(weight) || weight <= 0) continue;
     for (const bin of bins) {
       if (weight > bin.capacityGrams - bin.usedGrams) continue;
-      if (!bin.count && bookedDrivers.has(bin.vehicle.driverId)) continue;
       if (bin.cargo.some((r) => !compatibleHandlingPair(r, request))) continue;
       const load = vehicleMatch(db, request, bin.vehicle, now);
       if (
@@ -89,7 +87,6 @@ export function previewGroupAllocation(db, requests, vehicles, now = Date.now())
       )
         continue;
       bin.capacityGrams = load.remaining;
-      bookedDrivers.add(bin.vehicle.driverId);
       bin.cargo.push(request);
       bin.usedGrams += weight;
       bin.count++;

@@ -122,6 +122,7 @@ export type TransportRequest = Omit<RequestInput, 'pickupDate' | 'pickupTime' | 
 };
 
 export type Vehicle = {
+  approved?: boolean;
   perKg?: number;
   fullLoad?: number;
   id: string;
@@ -351,6 +352,7 @@ export type Listing = Pick<
 export type Board = {
   vehicles?:Pick<Vehicle,'id'|'registrationPlate'|'vehicleType'|'bodyType'|'maximumWeightKg'>[];
   readyForAlerts?:boolean;
+  needsApproval?: boolean;
   requests: Listing[];
   invitationCount?: number;
   latestRequest?: TransportOffer | null;
@@ -391,6 +393,11 @@ export type Plan = VehicleSummary & {
   stops: (Listing & { legMeters?: number; estimatedAt: string; booked: boolean; quote?:FareShare })[];
 };
 export type Trip = VehicleSummary & {
+  owner?: boolean;
+  canDrive?: boolean;
+  delegated?: boolean;
+  ownerName?: string;
+  invitationName?: string;
   plannedDeparture?: string;
   fareMode?:'shared';
   departAt?:string;
@@ -399,7 +406,6 @@ export type Trip = VehicleSummary & {
   shiftEnd?: string;
   departure?: 'ready'|'later'|'expired'|'busy'|'missing';
   replannedAt?:string;
-  searchUntil?:string;
   historyEdited?: boolean;
   farmerCount?:number;
   plannedFare?:FareTotal;

@@ -1,3 +1,5 @@
+import { corridorChecks } from './along-route.js';
+import { differentMarket } from './pooling.js';
 import { selectionReason } from './route-reasons.js';
 import { optimizePickups } from './optimized-preview.js';
 import { marketKey } from './geo.js';
@@ -272,7 +274,12 @@ export async function suggestPools(db, driverId, listings, now, matrixProvider, 
             { id: m.vehicleId },
             'Ask the farmer to pin the ' + row.missingPins.join(' and ') + '. You can still send an offer.',
           );
-        else if (m.reason && !m.canPropose && (row.allowProposals || row.openMatching || m.invited))
+        else if (
+          m.reason &&
+          m.reason !== differentMarket &&
+          !m.canPropose &&
+          (row.allowProposals || row.openMatching || m.invited)
+        )
           explain(row, { id: m.vehicleId }, m.reason);
       }
   const incompatible =
@@ -283,7 +290,8 @@ export async function suggestPools(db, driverId, listings, now, matrixProvider, 
     );
   let groups = eligibleGroups(db, driverId, listings, now, allowSolo);
   if (exact) groups = groups.filter((g) => g.items.length === options.selected.length);
-  const pages = Math.max(1, Math.ceil(groups.length / 4));
+  const comparisons = allowSolo && !exact ? corridorChecks(db, driverId, listings, now) : [];
+  const pages = Math.max(1, Math.ceil(groups.length / 4), Math.ceil(comparisons.length / 4));
   const current = Math.min(page, pages - 1);
   const result = {
     pendingLoads: exact ? [] : pendingLoads(db, driverId, listings, now),
@@ -320,6 +328,16 @@ export async function suggestPools(db, driverId, listings, now, matrixProvider, 
       }
     }),
   );
+  if (comparisons.length) {
+    const checks = await Promise.allSettled(
+      comparisons.slice(current * 4, current * 4 + 4).map((compare) => compare(matrixProvider)),
+    );
+    result.alongRoute = checks
+      .filter((c) => c.status === 'fulfilled' && c.value)
+      .map((c) => c.value)
+      .sort((a, b) => a.extraMeters - b.extraMeters || a.extraSeconds - b.extraSeconds);
+    result.unavailable += checks.filter((c) => c.status === 'rejected').length;
+  }
   result.routes = batches
     .flat()
     .sort(

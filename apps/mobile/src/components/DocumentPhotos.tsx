@@ -12,7 +12,7 @@ export type DocumentProps = {
   submit: (photos?: Record<string, string>) => void;
 };
 export function DocumentPhotos({ fields, busy, submit }: DocumentProps) {
-  const [method, setMethod] = useState<'photos' | 'in_person'>('photos');
+  const [method, setMethod] = useState<'photos' | 'in_person'>('in_person');
   const [photos, setPhotos] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(''),
     [error, setError] = useState('');
@@ -45,22 +45,24 @@ export function DocumentPhotos({ fields, busy, submit }: DocumentProps) {
   }
   return (
     <View style={s.group}>
-      <Choices
-        label="Documents"
-        choices={['photos', 'in_person'] as const}
-        value={method}
-        onChange={(m) => {
-          setMethod(m);
-          setPhotos({});
-          setError('');
-        }}
-      />
+      {local ? (
+        <Text style={s.tiny}>In-person review · Photo uploads require HTTPS.</Text>
+      ) : (
+        <Choices
+          label="Documents"
+          choices={['photos', 'in_person'] as const}
+          value={method}
+          onChange={(m) => {
+            setMethod(m);
+            setPhotos({});
+            setError('');
+          }}
+        />
+      )}
       {method === 'photos' ? (
         <>
           <Text style={s.tiny}>
-            {local
-              ? 'Local HTTP demo. Use sample documents only.'
-              : 'Only the admin can open submitted photos. The API removes them after review.'}
+            Only the admin can open submitted photos. The API removes them after review.
           </Text>
           {fields.map((f) => (
             <View key={f.key} style={s.group}>

@@ -20,7 +20,7 @@ export function calendarDays(db, userId, now) {
       r.fareMode !== 'shared'
     )
       continue;
-    if (db.strictVerification && !verified(users.get(r.farmerId))) continue;
+    if (db.strictVerification && !verified(db, users.get(r.farmerId))) continue;
     const trip = trips.get(assignments.get(r.id));
     const booked =
       r.status === 'assigned' &&

@@ -61,7 +61,12 @@ export const s = StyleSheet.create({
     backgroundColor: c.white,
     borderColor: c.line,
     borderWidth: 1,
-    borderRadius: 16,
+    borderRadius: 14,
+    shadowColor: '#1A3446',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 4,
+    elevation: 1,
     padding: 16,
     gap: 13,
   },
@@ -162,7 +167,7 @@ function AccountButton() {
           token,
         ),
   );
-  const approved = feed.data?.review === 'approved' && (app !== 'driver' || !!feed.data?.hasApprovedVehicle);
+  const approved = feed.data?.verified || feed.data?.review === 'approved';
   return (
     <Round
       label={approved ? (feed.data?.verified ? 'Verified ' : 'Documents approved · ') + app : 'My account'}
@@ -189,7 +194,18 @@ export function Page({
   const { back, user, notice } = useNav();
   return (
     <KeyboardAvoidingView style={s.grow} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <View style={[s.between, { paddingHorizontal: 20, paddingVertical: 10 }]}>
+      <View
+        style={[
+          s.between,
+          {
+            backgroundColor: c.white,
+            borderBottomWidth: 1,
+            borderBottomColor: c.line,
+            paddingHorizontal: 20,
+            paddingVertical: 10,
+          },
+        ]}
+      >
         {root ? (
           <View style={s.row}>
             <AccountButton />
@@ -210,7 +226,7 @@ export function Page({
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
           paddingHorizontal: 18,
-          paddingTop: 5,
+          paddingTop: 15,
           paddingBottom: 32,
           gap: 15,
           width: '100%',
@@ -454,7 +470,12 @@ export function LoadCard({
   const Icon = { fruit: Apple, vegetable: Carrot, grain: Wheat, other: Package }[item.category] ?? Package;
   const status = displayStatus ?? item.status;
   const content = (
-    <View style={[s.card, { borderRadius: 15, padding: 16, gap: compact ? 10 : 13 }]}>
+    <View
+      style={[
+        s.card,
+        { borderLeftColor: statusTone(status).line, borderLeftWidth: 4, padding: 16, gap: compact ? 10 : 13 },
+      ]}
+    >
       <View style={s.between}>
         <View style={[s.icon, { backgroundColor: c.sand, borderWidth: 0, borderRadius: 12 }]}>
           <Icon size={23} color={c.rust} />

@@ -86,7 +86,7 @@ The server derives the farmer from the session. A new mobile form defaults to **
 
 The matching code checks vehicle ownership and registration, the Nepal date, available shift, remaining payload, body type, handling, odor and any existing trip. Chilled loads require refrigeration. Fragile produce requires a covered or refrigerated body. Loads must share the same handling class. A strong-odor load cannot travel with an odor-sensitive one. Farmers choose these properties.
 
-The Farmer capacity estimate uses first-fit decreasing. It tries heavier requests first, uses integer grams and avoids counting two vehicles from one driver on the same day. Each request is indivisible. That estimate and the Farmer shared preview describe potential combinations, including farmers who may still need to invite the vehicle. Neither reserves a seat on a truck.
+The Farmer capacity estimate uses first-fit decreasing. It tries heavier requests first, uses integer grams and counts each approved vehicle independently on the same day. Each request is indivisible. That estimate and the Farmer shared preview describe potential combinations, including farmers who may still need to invite the vehicle. Neither reserves a seat on a truck.
 
 ### 2. Driver review and candidate selection
 
@@ -104,7 +104,7 @@ Let D be the driver's start, A and B two pickups, and M the market. Compare two 
 
 The reverse order can have a different cost. ATPRO uses sequential open-route Clarke–Wright, growing the driver's selected route. It compares both orientations, also tries inserting a new stop between existing stops, and chooses the largest positive feasible saving. Ties favor greater payload, then candidate priority and a stable order. A committed trip keeps all its pickups. A manual selection of up to six stops can still yield a feasible order with no distance savings. A failed check leaves the existing trip unchanged.
 
-Before departure, each trial starts at the latest of current time, shift start and the earliest pickup window opening. With flexible windows, the solver shifts departure later to reduce waiting at farms while preserving pickup, shift and delivery limits. When the driver and all farmers are available all day, 08:00 NPT is the preferred departure. An earlier deadline can bring that time forward. A booking later in the day uses the remaining time. Active additions start at the current time from the parked position. An early driver waits. The evaluation checks capacity, every pair of cargo requirements, each pickup window, maximum time from each collection to market including later waits, shift end and all market deadlines.
+Before departure, each trial starts at the latest of current time, shift start and the earliest pickup window opening. With flexible windows, the solver shifts departure later to reduce waiting at farms while preserving pickup, shift and delivery limits. When the driver and all farmers are available all day, 08:00 NPT is the preferred departure. An earlier deadline can bring that time forward. A booking later in the day uses the remaining time. An early driver waits. The evaluation checks capacity, every pair of cargo requirements, each pickup window, maximum time from each collection to market including later waits, shift end and all market deadlines.
 
 ### 4. Fixed-endpoint 2-opt
 
@@ -121,7 +121,7 @@ In the two-stop example the best order was Banepa → Bhaktapur → Madhyapur Th
 
 A plan expires within five minutes, sooner if a selected invitation, pickup window or shift ends. Plans are in memory and expire on server restart. Acceptance checks the session, vehicle, selected request revisions, invitations, prior bookings, shift, elapsed time and route constraints again in one serialized store transaction. Two drivers may review one load. The first successful acceptance wins. Others must refresh.
 
-A truck with capacity left can add compatible bookings before departure. With driver proposals the farmer confirms the individual booking. **Start trip** recomputes the route from GPS or the saved start and sends each farmer an ETA. The driver can [add pickups while parked](RIDES.md#add-pickups-after-departure) with a fresh location. Loaded stops remain fixed. Drivers must confirm each stop in sequence before delivery. The API updates the trip and all assigned requests together. Use a single API process with this local JSON store.
+A truck with capacity left can add compatible bookings before departure. With driver proposals the farmer confirms the individual booking. **Start trip** recomputes the route from GPS or the saved start and sends each farmer an ETA. Starting closes the load to further bookings for this trip. [Other vehicles under the same account](FLEET.md) remain available. A separate on-the-way estimate never adds a delivery to this route. Drivers must confirm each stop in sequence before delivery. The API updates the trip and all assigned requests together. Use a single API process with this local JSON store.
 
 ## Code and verification
 

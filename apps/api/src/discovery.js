@@ -2,7 +2,7 @@ import { weightShare, vehiclePrice } from './fare-preview.js';
 import { missingPins, validateCoordinates } from './geo.js';
 import { pickupLabel, openPickup } from './requests.js';
 import { localDate, vehicleMatch } from './pooling.js';
-import { verified } from './verification.js';
+import { approval, verified } from './verification.js';
 
 // A straight-line discovery estimate only. All quotes still use the road matrix.
 function distance(a, b) {
@@ -19,9 +19,8 @@ export function approvedVehicle(db, user, v) {
     !!user &&
     v.driverId === user.id &&
     v.status === 'registered' &&
-    user.review?.status === 'approved' &&
-    user.review.vehicleIds?.includes(v.id) &&
-    (!db.strictVerification || verified(user, v.id))
+    approval(user)?.vehicleIds?.includes(v.id) &&
+    (!db.strictVerification || verified(db, user, v.id))
   );
 }
 export function proximity(db, driver, vehicles, r, origin) {
@@ -57,7 +56,15 @@ export function publishPickup(db, r, now, announce, repaired = false) {
   const missing = missingPins(r);
   const drivers = new Map(db.users.filter((u) => u.role === 'driver').map((u) => [u.id, u]));
   const sent = new Set();
-  for (const v of db.vehicles ?? []) {
+  // Prefer the truck already going to this market when a driver owns several.
+  const booked = new Set(
+    (db.trips ?? [])
+      .filter((t) => t.status === 'accepted' && t.pickupDate === localDate(r.pickupAt))
+      .map((t) => t.vehicleId),
+  );
+  for (const v of [...(db.vehicles ?? [])].sort(
+    (a, b) => Number(booked.has(b.id)) - Number(booked.has(a.id)),
+  )) {
     const u = drivers.get(v.driverId);
     if (sent.has(v.driverId) || !approvedVehicle(db, u, v)) continue;
     // A driver can set a shift after seeing an alert, even from another district.
@@ -78,11 +85,21 @@ export function publishPickup(db, r, now, announce, repaired = false) {
       localDate(r.pickupAt) + ' · ' + ready + ' NPT',
     ];
     if (distanceToPickup != null) parts.push('≈ ' + distanceToPickup / 1000 + ' km from shift start');
+    if (match.trip)
+      parts.push(
+        v.registrationPlate + ' · ' + match.remaining / 1000 + ' kg free · Check the combined route in Auto.',
+      );
     if (missing.length) parts.push('Waiting for ' + missing.join(' and ') + ' location.');
-    announce(db, u.id, repaired ? 'Map pins added' : 'New pickup', parts.join('\n'), {
-      screen: 'pickup',
-      id: r.id,
-      revision: r.revision,
-    });
+    announce(
+      db,
+      u.id,
+      repaired ? 'Map pins added' : match.trip ? 'Possible shared pickup' : 'New pickup',
+      parts.join('\n'),
+      {
+        screen: 'pickup',
+        id: r.id,
+        revision: r.revision,
+      },
+    );
   }
 }

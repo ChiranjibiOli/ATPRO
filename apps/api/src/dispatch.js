@@ -1,3 +1,4 @@
+import { operator } from './fleet.js';
 import { vehicleSummary } from './transport.js';
 import { routeFailure, selectionReason } from './route-reasons.js';
 import { shiftEnd } from './availability.js';
@@ -64,7 +65,7 @@ export function board(db, admin, now, driverId, origin) {
         r.publishPickup && (r.openMatching || r.allowProposals || inbox.some((o) => o.requestId === r.id))
           ? farmers.get(r.farmerId)?.name
           : undefined,
-      farmerVerified: verified(farmers.get(r.farmerId)),
+      farmerVerified: verified(db, farmers.get(r.farmerId)),
       matches: vehicles.map((vehicle) => {
         const { error, ready, offer, declined } = candidate(db, r, vehicle, now);
 
@@ -105,6 +106,7 @@ export function board(db, admin, now, driverId, origin) {
     return {
       requests,
       readyForAlerts,
+      needsApproval: db.strictVerification && vehicles.some((v) => !approvedVehicle(db, driver, v)),
       vehicles: vehicles.map(({ id, registrationPlate, vehicleType, bodyType, maximumWeightKg }) => ({
         id,
         registrationPlate,
@@ -132,7 +134,7 @@ export function board(db, admin, now, driverId, origin) {
       arrivedAt: stop.arrivedAt,
       loadedKg: trip.loadedKg,
       cost: trip.cost,
-      driverName: names.get(trip.driverId),
+      driverName: names.get(operator(trip)),
       sequence: stop.sequence,
       weightKg: trip.weightKg,
       totalStops: trip.stopCount ?? db.tripAssignments.filter((a) => a.tripId === trip.id).length,
@@ -202,7 +204,12 @@ export function offerView(db, offer, now) {
     pickupAt: current ? request.pickupAt : undefined,
     pickupMode: current ? request.pickupMode : undefined,
     pickupUntil: current ? request.pickupUntil : undefined,
-    farmerVerified: visible ? verified(db.users.find((u) => u.id === offer.farmerId)) : undefined,
+    farmerVerified: visible
+      ? verified(
+          db,
+          db.users.find((u) => u.id === offer.farmerId),
+        )
+      : undefined,
     farmerName: visible ? db.users.find((u) => u.id === offer.farmerId)?.name : undefined,
     driverName: db.users.find((u) => u.id === offer.driverId)?.name,
     pickupName: visible && request.publishPickup ? request.pickupAddress : null,
@@ -217,7 +224,7 @@ export function tripsFor(db, driverId, now = Date.now()) {
   const names = new Map(db.users.map((u) => [u.id, u.name]));
   const requests = new Map((db.requests ?? []).map((r) => [r.id, r]));
   return (db.trips ?? [])
-    .filter((t) => t.driverId === driverId)
+    .filter((t) => t.driverId === driverId || operator(t) === driverId)
     .sort(
       (a, b) =>
         Number(a.status === 'completed') - Number(b.status === 'completed') ||
@@ -264,6 +271,12 @@ export function tripsFor(db, driverId, now = Date.now()) {
         vehicleId,
         pickupDate,
         ...vehicleSummary(db.vehicles?.find((v) => v.id === vehicleId)),
+        owner: t.driverId === driverId,
+        canDrive: operator(t) === driverId,
+        driverName: names.get(operator(t)),
+        ownerName: names.get(t.driverId),
+        invitationName: t.driverId === driverId ? names.get(t.invitedDriverId) : undefined,
+        delegated: !!t.operatorId,
         plannedDeparture: t.needsReplan ? undefined : t.plannedDeparture,
         departAt: Number.isFinite(gate) ? new Date(gate).toISOString() : undefined,
         marketName,
@@ -284,7 +297,7 @@ export function tripsFor(db, driverId, now = Date.now()) {
                 ? 'expired'
                 : now < gate
                   ? 'later'
-                  : db.trips.some((x) => x.driverId === driverId && x.status === 'in_transit')
+                  : db.trips.some((x) => operator(x) === operator(t) && x.status === 'in_transit')
                     ? 'busy'
                     : 'ready',
         startName: t.startName ?? shift?.startAddress,
@@ -740,7 +753,7 @@ export function farmerPickups(db, farmerId, now) {
       if (['assigned', 'in_transit'].includes(r.status)) {
         const assignment = assigned.get(r.id);
         const trip = trips.get(assignment?.tripId);
-        const name = names.get(trip?.driverId);
+        const name = trip && names.get(operator(trip));
         return name
           ? {
               ...r,

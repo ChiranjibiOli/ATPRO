@@ -41,10 +41,11 @@ export function visibleBids(db, r, now) {
         vehicleId: v.id,
         plate: v.registrationPlate,
         verified: verified(
+          db,
           db.users.find((u) => u.id === v.driverId),
           v.id,
         ),
-        driverName: db.users.find((u) => u.id === v.driverId)?.name,
+        driverName: db.users.find((u) => u.id === (target.trip?.operatorId ?? v.driverId))?.name,
         ...vehiclePrice(v),
         vehicleType: v.vehicleType,
         bodyType: v.bodyType,

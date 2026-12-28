@@ -10,7 +10,7 @@ test('Farmer overview rejects unauthenticated/driver and scopes counts by owner'
   const dir = await mkdtemp(join(tmpdir(), 'atpro-rbac-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const store = new JsonStore(join(dir, 'db.json'));
-  const app = createApp({ store });
+  const app = createApp({ strict:false, store });
   await new Promise(resolve => app.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => app.close(resolve)));
   const base = 'http://127.0.0.1:' + app.address().port;

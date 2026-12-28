@@ -76,7 +76,7 @@ test('route-preview API enforces owner/role/status, no location leak, error stat
     return {distancesMeters:[[0,1100,9999],[9000,0,2200],[3000,4000,0]],
       durationsSeconds:[[0,180,999],[900,0,360],[300,400,0]]};
   };
-  const server = createApp({store, now:()=>now, matrixProvider});
+  const server = createApp({strict:false,store, now:()=>now, matrixProvider});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   t.after(()=>new Promise(resolve=>server.close(resolve)));
   const base='http://127.0.0.1:'+server.address().port;
@@ -126,7 +126,7 @@ test('road routing failure is a sanitized 503', async t => {
   const dir=await mkdtemp(join(tmpdir(),'atpro-road-error-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
   const store=new JsonStore(join(dir,'db.json'));
-  const server=createApp({store,now:()=>now,matrixProvider:async()=>{throw new RoutingUnavailableError('private upstream URL');}});
+  const server=createApp({strict:false,store,now:()=>now,matrixProvider:async()=>{throw new RoutingUnavailableError('private upstream URL');}});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   t.after(()=>new Promise(resolve=>server.close(resolve)));
   const base='http://127.0.0.1:'+server.address().port;

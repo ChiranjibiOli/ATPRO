@@ -22,7 +22,7 @@ export function TripMap({
 }) {
   const { token } = useNav();
   const id = trip.id;
-  const today = trip.status === 'in_transit' && !practiceLine;
+  const today = trip.canDrive !== false && trip.status === 'in_transit' && !practiceLine;
   const [sharing, setSharing] = useState(autoShare);
   const [gps, setGps] = useState<Position | null>(null);
   const [error, setError] = useState('');
@@ -144,7 +144,7 @@ export function TripMap({
         names={names}
         focus={focus}
         onFocus={setFocus}
-        location={sharing ? gps : null}
+        location={sharing ? gps : (trip.location ?? null)}
       />
       {!line.length ? (
         <Text style={[s.tiny, { color: failed || practiceLine ? c.rust : c.muted }]}>

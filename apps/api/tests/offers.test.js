@@ -54,7 +54,7 @@ test('stale request, expired offer, unavailable vehicle and decline do not book'
 test('API enforces role, owner and Driver-only decisions with persisted offer',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'atpro-offers-'));t.after(()=>rm(dir,{recursive:true,force:true}));
   const store=new JsonStore(join(dir,'db.json'));
-  const server=createApp({store,now:()=>now,matrixProvider:async()=>matrix()});
+  const server=createApp({strict:false,store,now:()=>now,matrixProvider:async()=>matrix()});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   t.after(()=>new Promise(resolve=>server.close(resolve)));
   const base='http://127.0.0.1:'+server.address().port;

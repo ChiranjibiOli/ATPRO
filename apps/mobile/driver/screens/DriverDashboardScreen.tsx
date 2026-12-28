@@ -171,13 +171,15 @@ export function PoolScreen({ id }: { id: string }) {
     );
     return match ? [{ ...r, matches: [match] }] : [];
   });
-  const routes = useRoutes(candidates, id);
+  const routes = useRoutes(feed.data?.board.requests ?? [], id);
   const reload = () => {
     void feed.refresh();
     void routes.refresh();
   };
   const [view, switchTo] = React.useState<'routes' | 'pickups'>();
-  const combined = view === 'routes' || (!view && (routes.routes.length > 0 || routes.pending.length > 0));
+  const combined =
+    view === 'routes' ||
+    (!view && (routes.routes.length > 0 || routes.pending.length > 0 || routes.alongRoute.length > 0));
   return (
     <Page title="Add pickups" feed={{ ...feed, refresh: reload }}>
       {trip ? (
@@ -190,23 +192,14 @@ export function PoolScreen({ id }: { id: string }) {
           </Text>
         </View>
       ) : null}
-      {trip?.status === 'in_transit' && trip.searchUntil ? (
-        <Note
-          message={
-            'Parked search ends at ' +
-            nepal(trip.searchUntil).slice(11, 16) +
-            ' NPT. Stay parked while adding stops.'
-          }
-        />
-      ) : null}
-      {trip?.status === 'in_transit' && !trip.searchUntil ? (
-        <Note message="Search ended. Reopen the trip to refresh your position." />
+      {trip?.status === 'in_transit' ? (
+        <Note message="This vehicle has started. Choose another vehicle." />
       ) : trip && trip.status === 'completed' ? (
         <Note message="Delivered. This trip is closed." />
-      ) : candidates.length ? (
+      ) : candidates.length || routes.alongRoute.length ? (
         <>
           <Tabs
-            routes={routes.routes.length + routes.pending.length}
+            routes={routes.routes.length + routes.pending.length + routes.alongRoute.length}
             pickups={candidates.length}
             combined={combined}
             change={switchTo}
@@ -249,7 +242,7 @@ function Tabs({
   change: (v: 'routes' | 'pickups') => void;
 }) {
   return (
-    <View style={{ flexDirection: 'row', backgroundColor: '#E7EDE8', borderRadius: 15, padding: 4 }}>
+    <View style={{ flexDirection: 'row', backgroundColor: '#DCE4E9', borderRadius: 15, padding: 4 }}>
       {(['routes', 'pickups'] as const).map((key) => {
         const active = (key === 'routes') === combined;
         return (
@@ -320,7 +313,9 @@ export function DriverDashboardScreen() {
       }))
     : rows;
   const routes = useRoutes(autoRows, undefined, activeType);
-  const combined = view === 'routes' || (!view && (routes.routes.length > 0 || routes.pending.length > 0));
+  const combined =
+    view === 'routes' ||
+    (!view && (routes.routes.length > 0 || routes.pending.length > 0 || routes.alongRoute.length > 0));
   const reload = () => {
     void feed.refresh();
     void routes.refresh();
@@ -389,10 +384,10 @@ export function DriverDashboardScreen() {
           <Text style={[s.label, { color: c.rust }]}>View ›</Text>
         </Pressable>
       ) : null}
-      {feed.data?.vehicleCount && !alerts ? (
+      {feed.data?.needsApproval ? (
         <Button
           variant="secondary"
-          label="Verify vehicle for pickup alerts"
+          label={alerts ? 'Review new vehicle' : 'Get vehicle approval'}
           onPress={() => go({ name: 'profile' })}
         />
       ) : null}
@@ -489,7 +484,7 @@ export function DriverDashboardScreen() {
         ) : null}
       </View>
       <Tabs
-        routes={routes.routes.length + routes.pending.length}
+        routes={routes.routes.length + routes.pending.length + routes.alongRoute.length}
         pickups={rows.length}
         combined={combined}
         change={switchTo}

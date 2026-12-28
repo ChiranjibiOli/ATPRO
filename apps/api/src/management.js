@@ -1,3 +1,4 @@
+import { operator } from './fleet.js';
 import { pickupLabel } from './requests.js';
 import { vehiclePrice, weightShare } from './fare-preview.js';
 import { tokenDigest, publicUser } from './auth.js';
@@ -19,12 +20,13 @@ const signedOut = { status: 401, error: 'Sign in again.' };
 const invalid = { status: 400, error: 'Confirm the requested deletion.' };
 const ownRequests = (db, id) => rows(db, 'requests').filter((r) => r.farmerId === id);
 const ownTrips = (db, id) => rows(db, 'trips').filter((r) => r.driverId === id);
+const relatedTrips = (db, id) => rows(db, 'trips').filter((t) => t.driverId === id || t.operatorId === id);
 const assignments = (db, id) => rows(db, 'tripAssignments').filter((r) => r.tripId === id);
 const tripFor = (db, id) =>
   find(db, 'trips', rows(db, 'tripAssignments').find((a) => a.requestId === id)?.tripId);
 const rideLocked = (db, u) =>
   u.role === 'driver'
-    ? ownTrips(db, u.id).some(active)
+    ? relatedTrips(db, u.id).some(active)
     : ownRequests(db, u.id).some((r) => active(tripFor(db, r.id)) || r.status === 'in_transit');
 const name = (db, id) => find(db, 'users', id)?.name ?? 'Account removed';
 const plate = (db, id) => find(db, 'vehicles', id)?.registrationPlate ?? 'Vehicle removed';
@@ -53,11 +55,11 @@ const record = (id, title, status, details, canDelete = true, note) => ({
 const scheduleId = (a) => a.vehicleId + ':' + a.date;
 
 function account(db, u) {
-  const work = u.role === 'farmer' ? ownRequests(db, u.id) : ownTrips(db, u.id);
+  const work = u.role === 'farmer' ? ownRequests(db, u.id) : relatedTrips(db, u.id);
   return {
     ...publicUser(u),
     createdAt: dateTime(u.createdAt),
-    verified: verified(u),
+    verified: verified(db, u),
     review: u.review?.status,
     district: u.review?.district,
     phone: u.phoneVerifiedAt && u.phone ? '•••• ' + u.phone.slice(-4) : undefined,
@@ -94,7 +96,7 @@ function accountDetails(db, u, now) {
             : r.allowProposals
               ? 'Review offers'
               : 'Driver invitation',
-          Driver: t ? name(db, t.driverId) : undefined,
+          Driver: t ? name(db, operator(t)) : undefined,
           'Ride status': pretty(t?.status),
           Vehicle: t ? plate(db, t.vehicleId) : undefined,
           Type: t ? pretty(find(db, 'vehicles', t.vehicleId)?.vehicleType) : undefined,
@@ -118,7 +120,7 @@ function accountDetails(db, u, now) {
         'Deletes the request and its offers. Other farmers’ bookings are preserved.',
       );
     }),
-    trips: ownTrips(db, u.id).map((t) =>
+    trips: relatedTrips(db, u.id).map((t) =>
       record(
         t.id,
         t.marketName,
@@ -129,6 +131,8 @@ function accountDetails(db, u, now) {
             : undefined,
           Date: t.pickupDate,
           Vehicle: plate(db, t.vehicleId),
+          Driver: name(db, operator(t)),
+          Owner: name(db, t.driverId),
           Type: pretty(find(db, 'vehicles', t.vehicleId)?.vehicleType),
           Body: pretty(find(db, 'vehicles', t.vehicleId)?.bodyType),
           Start: t.startName,
@@ -164,8 +168,10 @@ function accountDetails(db, u, now) {
               }),
           ),
         },
-        !active(t),
-        'Removes the trip. Unstarted pickups return to Pending, and delivered farmers keep their own receipts.',
+        !active(t) && t.driverId === u.id,
+        t.driverId !== u.id
+          ? 'Manage this trip under the vehicle owner.'
+          : 'Removes the trip. Unstarted pickups return to Pending, and delivered farmers keep their own receipts.',
       ),
     ),
     vehicles: vehicles.map((v) =>
@@ -176,6 +182,7 @@ function accountDetails(db, u, now) {
         {
           Type: pretty(v.vehicleType),
           Body: pretty(v.bodyType),
+          Approval: verified(db, u, v.id) ? 'Approved' : 'Approval required',
           Payload: kg(v.maximumWeightKg),
           Volume: v.maximumVolumeM3 == null ? undefined : v.maximumVolumeM3 + ' m³',
           'Rate per kg': money(vehiclePrice(v).perKg),
@@ -443,6 +450,12 @@ export function createManagement({ store, now, strict, ops, tracking }) {
         const mode = match[2];
         if (mode === 'remove' || mode === 'clear') {
           if (rideLocked(data, u)) return locked;
+          if (data.trips?.some((t) => t.operatorId === u.id && t.status !== 'completed'))
+            return {
+              status: 409,
+              error: 'This driver is assigned to another vehicle. Release or complete that trip first.',
+            };
+          for (const trip of data.trips ?? []) if (trip.invitedDriverId === u.id) delete trip.invitedDriverId;
           if (u.role === 'farmer')
             for (const r of ownRequests(data, u.id)) deleteRequest(data, r, stamp, notify, cleared);
           else {
@@ -483,6 +496,8 @@ export function createManagement({ store, now, strict, ops, tracking }) {
           purgeOffers(data, (o) => o.vehicleId === id);
           remove(data, 'availability', (a) => a.vehicleId === id);
           remove(data, 'vehicles', (x) => x.id === id);
+          if (u.review?.prior?.vehicleIds)
+            u.review.prior.vehicleIds = u.review.prior.vehicleIds.filter((x) => x !== id);
           if (u.review?.photos) delete u.review.photos[id];
           if (u.review?.vehicleIds) u.review.vehicleIds = u.review.vehicleIds.filter((x) => x !== id);
         } else if (kind === 'schedules') {

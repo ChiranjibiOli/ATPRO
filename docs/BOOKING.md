@@ -8,6 +8,10 @@ These earlier screenshots use sample accounts and dates. The map uses OpenStreet
 | --- | --- | --- |
 | ![Gregorian picker](screens/date.png) | ![Bikram Sambat picker](screens/bs.png) | ![Hour and minute picker](screens/time.png) |
 
+## Before saving a pickup
+
+Submit documents in **Profile**. Admin reviews the farmer, the vehicle owner, the vehicle and any second driver. [See required records and the steps to assign a separate driver](FLEET.md).
+
 ## Flexible pickups
 
 In **Farmer → New → Pickup window**, choose when the produce is ready. All times use Nepal time.
@@ -59,7 +63,7 @@ After a decline, choose another driver or edit the pickup to reopen matching. Ed
 
 ## Follow a delivery
 
-The earliest pickup window and the shift must both have opened on the scheduled date. For an earlier rehearsal, use **Practice trip**. On the Nepal pickup date, open **Driver → Trips**, select a booking and tap **Start trip** or start from the saved pin and tap **Share live location**. Allow foreground location access. Keep On the road open. Admin can use **Live** to see an active trip. In **Farmer**, open the booked pickup. Use a second phone to test simultaneous tracking.
+The earliest pickup window and the shift must both have opened on the scheduled date. For an earlier rehearsal, use **Preview stops**. On the Nepal pickup date, open **Driver → Trips**, select a booking and tap **Start trip** or start from the saved pin and tap **Share live location**. Allow foreground location access. Keep On the road open. Admin can use **Live** to see an active trip. In **Farmer**, open the booked pickup. Use a second phone to test simultaneous tracking.
 
 - Driver sees the route origin, numbered remaining stops, road line and market. Tap a number to focus on that pickup, **All stops** to fit the route or **Refresh route** to fetch the latest road line. The live marker and the planned road line update separately. The driver confirms collections in order and then delivery.
 - Farmer sees their pickup, market, current stop status, estimates and a blue marker for the last shared driver position. Other farms' pins and the driver's start stay private. The location time is the last update time. Route estimates do not use live traffic.

@@ -1,3 +1,4 @@
+import { operator, assignmentsFor } from './fleet.js';
 import { vehicleSummary } from './transport.js';
 import { suggestPools } from './suggestions.js';
 import {pendingPrices,fareAgreed} from './fare-preview.js';
@@ -57,7 +58,8 @@ const badCredentials = { error: 'Invalid email or password.' };
 export function createApp({
   store: storage,
   sms = smsProvider,
-  strict = process.env.ATPRO_VERIFICATION_MODE ? process.env.ATPRO_VERIFICATION_MODE!=='demo' : configured(),
+  strict = true,
+  requirePhone = strict && (sms !== smsProvider || configured() || process.env.ATPRO_VERIFICATION_MODE === 'strict'),
   now = () => Date.now(),
   limiter = createLimiter(),
   matrixProvider = createRoadProvider(),
@@ -67,18 +69,18 @@ export function createApp({
   const tracking = createTracking();
   const mark=db=>Object.defineProperties(db,{
     strictVerification:{value:strict,configurable:true},
-    routingOrigin:{value:tracking.routingOrigin,configurable:true}
+    requirePhone:{value:requirePhone,configurable:true}
   });
   const store={read:async()=>mark(pendingPrices(await storage.read())),transaction:fn=>storage.transaction(async db=>{
     const result=await fn(mark(pendingPrices(db)));
     if(result?.write)cleanChats(db,now());
     return result;
   })};
-  const identity=createVerification({store,now,sms,limiter,strict});
   const roads=matrixProvider;
   matrixProvider=async points=>capMatrix(await roads(points),speedCap());
   const planner = createPlanner(matrixProvider);
   const ops=createOperations({store,now,planner,matrixProvider,tracking,pushProvider,limiter,routeLine});
+  const identity=createVerification({store,now,sms,limiter,strict,requirePhone,announce:ops.announce,commit:ops.commit});
   const manage=createManagement({store,now,strict,ops,tracking});
   const alertDriver = (id) =>
     void notifyDriver(store, id, now(), pushProvider).catch(() =>
@@ -97,7 +99,7 @@ export function createApp({
         const digest=tokenDigest((req.headers.authorization??'').replace(/^Bearer /,''));
         const session=data.sessions.find(s=>s.tokenHash===digest&&Date.parse(s.expiresAt)>now());
         const actor=data.users.find(u=>u.id===session?.userId);
-        if(actor?.role==='farmer'&&!verified(actor))return respond(res,403,{error:'Verify your phone and account in Profile first.'});
+        if(actor?.role==='farmer'&&!verified(data,actor))return respond(res,403,{error:'Open Profile and get your documents approved before booking.'});
       }
       const operation=await ops.handle(req,path,bodyJson);
       if(operation){const {status,...payload}=operation;return respond(res,status,payload);}
@@ -122,7 +124,7 @@ export function createApp({
           if (shape) {
             const trip = tripsFor(data, user.id).find((t) => t.id === shape[1] && t.status !== 'completed');
             if (!trip) return { value: { status: 404, error: 'Active trip not found.' } };
-            const position=tracking.current(trip,now())?.point ?? tracking.routingOrigin(trip,now())?.point;
+            const position=tracking.current(trip,now())?.point;
             return { value: { status: 200, trip, position } };
           }
           if (search) return { value:tracking.search(data,user.id,search[1],input,now()) };
@@ -252,7 +254,7 @@ export function createApp({
           const farmer=data.users.find(u=>u.id===user.id&&u.role==='farmer');
           if(!farmer||!data.sessions.some(s=>s.userId===user.id&&s.tokenHash===tokenDigest(token)&&Date.parse(s.expiresAt)>now()))
             return {status:401,error:'Session expired.'};
-          if(strict&&!verified(farmer))return {status:403,error:'Verify your account first.'};
+          if(strict&&!verified(data,farmer))return {status:403,error:'Verify your account first.'};
           (data.requests??=[]).push(request);
           publishPickup(data,request,now(),ops.announce);
           pickupOutreach(data,request,now(),ops.announce);
@@ -362,11 +364,8 @@ export function createApp({
         if (!user) return respond(res,401,{error:'Session expired.'});
         if (user.role !== (admin ? 'admin' : 'driver')) return respond(res,403,{error:'Access denied.'});
         if (trips) {
-          const list = tripsFor(db,user.id,now()).map(t=>{
-            const search=tracking.routingOrigin(t,now());
-            return {...t,location:tracking.current(t,now()),searchUntil:search?new Date(search.expires).toISOString():undefined};
-          });
-          if (!trips[1]) return respond(res,200,{trips:list});
+          const list = tripsFor(db,user.id,now()).map(t=>({...t,location:tracking.current(t,now())}));
+          if (!trips[1]) return respond(res,200,{trips:list,...assignmentsFor(db,user)});
           const trip = list.find(t => t.id === trips[1]);
           return trip ? respond(res,200,{trip}) : respond(res,404,{error:'Trip not found.'});
         }
@@ -454,7 +453,6 @@ export function createApp({
           }
           return outcome;
         });
-        if(result.status===200)tracking.endSearch((pickupParts||deliveryParts)[1]);
         if(deliveryParts && result.status===200)tracking.clear(deliveryParts[1]);
         const {status,...payload}=result;
         return respond(res,status,payload);
@@ -569,7 +567,7 @@ export function createApp({
           const assignment = (db.tripAssignments ?? []).find(a => a.requestId === own.id);
           const trip = assignment && (db.trips ?? []).find(t => t.id === assignment.tripId);
           const progress = trip ? { ...vehicleSummary(db.vehicles?.find(v=>v.id===trip.vehicleId)), vehicleId:trip.vehicleId,emptyCost:assignment.emptyCost,farmerTotal:assignment.farmerTotal,location:tracking.current(trip,now()), sequence:assignment.sequence, status:assignment.status,
-            driverName:db.users.find(u => u.id === trip.driverId)?.name,
+            driverName:db.users.find(u => u.id === operator(trip))?.name,
             totalStops:db.tripAssignments.filter(a => a.tripId === trip.id).length,
             rideStatus:trip.status,plannedShare:trip.status==='accepted'?assignment.plannedShare:undefined,needsReplan:trip.needsReplan,startedAt:trip.startedAt,arrivedAt:assignment.arrivedAt,actualKg:assignment.actualKg,
             loadedKg:trip.loadedKg,capacityKg:trip.capacityKg,share:assignment.share,cost:trip.cost,perKg:trip.perKg,fullLoad:trip.fullLoad,loadCost:assignment.loadCost,distanceCost:assignment.distanceCost,carriedMeters:assignment.carriedMeters,
@@ -616,7 +614,7 @@ export function createApp({
             return {status:409,error:'Request changed. Refresh details.'};
           const stamp=new Date(now()).toISOString();
           if(detailMatch[2]==='/pins'){
-            if(strict && !verified(data.users.find(u=>u.id===user.id)))return {status:403,error:'Verify your account first.'};
+            if(strict && !verified(data,data.users.find(u=>u.id===user.id)))return {status:403,error:'Verify your account first.'};
             const problem=completePins(data,current,input,now());
             if(problem)return problem;
           }else if(detailMatch[2]==='/archive'){
@@ -628,7 +626,7 @@ export function createApp({
             if(expired){
               releaseExpired(data,current,expired);
               if(data.trips.some(t=>t.id===expired.id))ops.notifyTrip(data,expired.id,'Route changed');
-              ops.announce(data,expired.driverId,'Pickup rescheduled',current.productName+' · '+current.quantityKg+' kg',{screen:'trips',requestId:current.id});
+              for(const recipient of new Set([expired.driverId,operator(expired)])) ops.announce(data,recipient,'Pickup rescheduled',current.productName+' · '+current.quantityKg+' kg',{screen:'trips',requestId:current.id});
             }
             if(current.status!=='pending')
               return {status:409,error:'Only pending or expired unstarted bookings can be edited.'};
@@ -638,7 +636,7 @@ export function createApp({
             if(current.status!=='pending'&&!trip)
               return {status:409,error:'The ride has already started or the pickup is closed.'};
             const notify=new Set();
-            if(trip){notify.add(trip.driverId);releaseExpired(data,current,trip,'withdrawn');}
+            if(trip){notify.add(operator(trip));notify.add(trip.driverId);releaseExpired(data,current,trip,'withdrawn');}
             for(const o of data.offers??[]){
               if(o.requestId===current.id&&o.status==='proposed'){
                 if(o.requestRevision===current.revision)notify.add(o.driverId);
@@ -674,7 +672,10 @@ export function createApp({
         if (user.role !== 'driver') return respond(res,403,{error:'Driver access required.'});
         if (req.method === 'GET') {
           const vehicles=(db.vehicles??[]).filter(v=>v.driverId===user.id).sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
-          if (path.endsWith('overview')) return respond(res,200,{user:publicUser(user),summary:{totalVehicles:vehicles.length},vehicles});
+          if (path.endsWith('overview')) return respond(res,200,{
+            user:publicUser(user),summary:{totalVehicles:vehicles.length},
+            vehicles:vehicles.map(v=>({...v,approved:verified(db,user,v.id)}))
+          });
           return respond(res,200,{vehicles});
         }
         const data=await bodyJson(req);

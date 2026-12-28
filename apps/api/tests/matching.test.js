@@ -40,7 +40,7 @@ test('compatibility and market grouping are read-only and do not leak other farm
 });
 test('Farmer match endpoint enforces session, role, ownership, status and privacy',async t=>{
  const dir=await mkdtemp(join(tmpdir(),'atpro-matches-'));t.after(()=>rm(dir,{recursive:true,force:true}));
- const store=new JsonStore(join(dir,'db.json')),server=createApp({store});
+ const store=new JsonStore(join(dir,'db.json')),server=createApp({strict:false,store});
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  t.after(()=>new Promise(resolve=>server.close(resolve)));
  const base='http://127.0.0.1:'+server.address().port;

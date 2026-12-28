@@ -10,7 +10,8 @@ type Identity = {
   documents: { key: string; label: string }[];
   vehicleCount: number;
   hasApprovedVehicle: boolean;
-  strict: boolean;
+  requirePhone: boolean;
+  feedback?: string;
   smsEnabled: boolean;
   sent: boolean;
   phone?: string;
@@ -26,6 +27,7 @@ function IdentityCheck({ documents: Documents }: Upload) {
   const [phone, setPhone] = useState(''),
     [code, setCode] = useState(''),
     [district, setDistrict] = useState('');
+  const [driverOnly, setDriverOnly] = useState(false);
   const info = feed.data;
   const Icon = app === 'driver' ? Truck : Sprout;
   const driverMissing = app === 'driver' && info?.vehicleCount === 0;
@@ -45,12 +47,9 @@ function IdentityCheck({ documents: Documents }: Upload) {
       {info ? (
         <>
           <View style={s.row}>
-            {info.review === 'approved' && (app === 'farmer' || info.hasApprovedVehicle) ? (
-              <Icon size={23} color={c.green} />
-            ) : null}
+            {info.verified ? <Icon size={23} color={c.green} /> : null}
             <Text style={[s.label, { color: info.verified ? c.green : c.rust }]}>
               {info.verified ? 'Verified' : info.review === 'approved' ? 'Documents approved' : 'Unverified'}
-              {info.strict ? '' : ' · Test mode'}
             </Text>
           </View>
           {info.phone ? (
@@ -83,27 +82,52 @@ function IdentityCheck({ documents: Documents }: Upload) {
                 </>
               ) : null}
             </View>
-          ) : info.strict ? (
+          ) : info.requirePhone ? (
             <Text style={s.body}>SMS verification is unavailable on this server.</Text>
           ) : null}
           <Pair label="Document check" value={info.review ? words(info.review) : 'Not submitted'} />
-          {info.newVehicle && info.review === 'approved' ? (
-            <Note message="New vehicles need a document check." />
+          {info.feedback ? <Note error message={info.feedback} /> : null}
+          {info.review === 'pending' ? (
+            <Note
+              message={
+                info.verified
+                  ? 'Vehicle review pending. Approved vehicles remain open.'
+                  : 'Waiting for admin approval. Bring your original documents.'
+              }
+            />
           ) : null}
-          {info.review !== 'approved' || info.newVehicle ? (
-            <Text style={s.body}>
-              {app === 'driver'
-                ? 'Show the admin your original ID, licence and vehicle registration.'
-                : 'Show the admin your original ID and farm records.'}
-            </Text>
+          {info.review !== 'pending' && (!info.verified || info.newVehicle) ? (
+            <View style={s.group}>
+              <Text style={s.label}>
+                {info.verified ? 'New vehicle review' : 'Approval required to book'}
+              </Text>
+              {info.documents?.map((item) => (
+                <Text key={item.key} style={s.body}>
+                  {item.label}
+                </Text>
+              ))}
+            </View>
           ) : null}
-          {driverMissing ? (
-            <Button label="Add vehicle for review" icon={Truck} onPress={() => go({ name: 'addVehicle' })} />
+          {driverMissing && info.review !== 'pending' ? (
+            <>
+              <Button
+                label="Add vehicle for review"
+                variant="secondary"
+                icon={Truck}
+                onPress={() => go({ name: 'addVehicle' })}
+              />
+              {!info.verified ? (
+                <Link
+                  label={driverOnly ? 'Cancel driver-only review' : 'Drive someone else’s vehicle'}
+                  onPress={() => setDriverOnly(!driverOnly)}
+                />
+              ) : null}
+            </>
           ) : null}
-          {!driverMissing &&
+          {(!driverMissing || driverOnly) &&
           info.review !== 'pending' &&
           (info.review !== 'approved' || info.newVehicle) &&
-          (!info.strict || info.phone) ? (
+          (!info.requirePhone || info.phone) ? (
             <>
               <Field
                 label="District"
@@ -115,13 +139,24 @@ function IdentityCheck({ documents: Documents }: Upload) {
                 <Documents
                   fields={info.documents}
                   busy={task.busy}
-                  submit={(photos) => post('submit', { district: district || info.district, photos })}
+                  submit={(photos) =>
+                    post('submit', {
+                      driverOnly: driverMissing && driverOnly,
+                      district: district || info.district,
+                      photos,
+                    })
+                  }
                 />
               ) : (
                 <Button
                   label="Request in-person review"
                   busy={task.busy}
-                  onPress={() => post('submit', { district: district || info.district })}
+                  onPress={() =>
+                    post('submit', {
+                      driverOnly: driverMissing && driverOnly,
+                      district: district || info.district,
+                    })
+                  }
                 />
               )}
             </>

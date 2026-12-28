@@ -23,7 +23,6 @@ export type Screen =
         | 'messages'
         | 'events'
         | 'settings'
-        | 'resetDemo'
         | 'reviews'
         | 'rides';
     }

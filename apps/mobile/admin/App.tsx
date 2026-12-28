@@ -5,7 +5,6 @@ import {
   MemberScreen,
   ActivityScreen,
   RecordScreen,
-  ResetDemoScreen,
 } from './screens/Management';
 import { AdminRides, AdminReviews } from './screens/Operations';
 import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
@@ -76,8 +75,6 @@ export default function AdminApp() {
           <ActivityScreen id={page.id} kind={page.kind} />
         ) : page.name === 'record' ? (
           <RecordScreen id={page.id} kind={page.kind} recordId={page.recordId} />
-        ) : page.name === 'resetDemo' ? (
-          <ResetDemoScreen />
         ) : page.name === 'rides' ? (
           <AdminRides />
         ) : page.name === 'monitor' ? (

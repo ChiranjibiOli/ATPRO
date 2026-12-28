@@ -110,7 +110,21 @@ export const acceptRoute = (token: string, id: string) =>
   );
 
 export const driverTrips = (token: string) =>
-  apiRequest<{ trips: Trip[] }>('/api/driver/trips', 'GET', undefined, token);
+  apiRequest<{
+    trips: Trip[];
+    driverCode?: string;
+    invitations?: (Pick<
+      Trip,
+      | 'id'
+      | 'plate'
+      | 'ownerName'
+      | 'pickupDate'
+      | 'plannedDeparture'
+      | 'marketName'
+      | 'revision'
+      | 'weightKg'
+    > & { stops: number })[];
+  }>('/api/driver/trips', 'GET', undefined, token);
 
 export const confirmStop = (token: string, id: string, requestId?: string, actualKg?: number) =>
   apiRequest<{ trip: { id: string; status: string } }>(
@@ -162,11 +176,17 @@ export const previewRide = (token: string, id: string, revision: number, loadMin
     { revision, loadMinutes },
     token,
   );
-export const findMore = (token: string, id: string, revision: number, point?: Coordinates) =>
-  apiRequest<{ expiresAt: string }>(
-    '/api/driver/trips/' + encodeURIComponent(id) + '/search',
+export const changeOperator = (
+  token: string,
+  id: string,
+  revision: number,
+  action: 'invite' | 'accept' | 'decline' | 'release',
+  code?: string,
+) =>
+  apiRequest<{ changed: boolean }>(
+    '/api/driver/trips/' + encodeURIComponent(id) + '/operator',
     'POST',
-    { revision, point, atStop: !point },
+    { action, revision, code },
     token,
   );
 
@@ -270,6 +290,17 @@ export const routeOptions = (
   vehicleType?: Vehicle['vehicleType'],
 ) =>
   apiRequest<{
+    alongRoute?: {
+      extraMeters: number;
+      extraSeconds: number;
+      requestId: string;
+      revision: number;
+      vehicleId: string;
+      tripId: string;
+      plate: string;
+      destination: string;
+      date: string;
+    }[];
     pendingLoads: PendingLoad[];
     routes: RouteOption[];
     issues?: { requestId: string; revision: number; vehicleId: string; reason: string }[];

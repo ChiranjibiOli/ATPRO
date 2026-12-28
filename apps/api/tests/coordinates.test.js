@@ -29,7 +29,7 @@ test('request and availability validators preserve optional legacy inputs',()=>{
 });
 test('Farmer and Driver coordinates persist with role and ownership protection',async t=>{
  const dir=await mkdtemp(join(tmpdir(),'atpro-geo-'));t.after(()=>rm(dir,{recursive:true,force:true}));
- const store=new JsonStore(join(dir,'db.json')),server=createApp({store});
+ const store=new JsonStore(join(dir,'db.json')),server=createApp({strict:false,store});
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
  const base='http://127.0.0.1:'+server.address().port;
  const call=async(path,method='GET',body,token)=>{

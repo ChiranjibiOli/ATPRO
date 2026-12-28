@@ -1,3 +1,4 @@
+import { operator, changeOperator } from './fleet.js';
 import { calendarDays, sharedTripAlert } from './community.js';
 import { pickupChat, listChats, cleanChats } from './messages.js';
 import { joinQuote, fareAgreed } from './fare-preview.js';
@@ -57,8 +58,26 @@ export function createOperations({
     let seen = 0;
     db.notifications = events.filter((e) => e.userId !== userId || ++seen <= 60);
   }
+  function routeStats(t) {
+    const saved = ((t.savedMeters ?? 0) / 1000).toFixed(1);
+    return (
+      (t.distanceMeters / 1000).toFixed(1) +
+      ' km · ' +
+      Math.ceil(t.durationSeconds / 60) +
+      ' min' +
+      (Number(saved) > 0 ? ' · ' + saved + ' km saved' : '')
+    );
+  }
   function notifyTrip(db, tripId, event, onlyId) {
     const trip = db.trips.find((t) => t.id === tripId);
+    if (trip?.operatorId && ['Booking confirmed', 'Route changed', 'Pickup time updated'].includes(event))
+      announce(
+        db,
+        trip.operatorId,
+        'Trip updated',
+        trip.marketName + ' · ' + trip.pickupDate + ' · ' + trip.weightKg + ' kg · ' + routeStats(trip),
+        { screen: 'trips', id: trip.id },
+      );
     if (event === 'Booking confirmed' || event === 'Route changed')
       sharedTripAlert(db, trip, now(), announce);
     for (const a of ordered(db, tripId)) {
@@ -81,6 +100,13 @@ export function createOperations({
           ' of ' +
           trip.stopCount;
       }
+      if (event === 'Booking confirmed' && trip.stopCount > 1)
+        message +=
+          ' · Shared route ' +
+          (trip.distanceMeters / 1000).toFixed(1) +
+          ' km · ' +
+          Math.ceil(trip.durationSeconds / 60) +
+          ' min';
       if (event === 'Ride started' || event === 'Route updated')
         message +=
           (a.status === 'pending_pickup' ? ' · Pickup ' + npt(a.estimatedAt) : '') +
@@ -116,6 +142,7 @@ export function createOperations({
     return result.value;
   }
   async function handle(req, path, bodyJson) {
+    const assignment = /^\/api\/driver\/trips\/([\da-f-]{36})\/operator$/.exec(path);
     const calendar = path === '/api/farmer/calendar';
     const inbox = path === '/api/auth/chats';
     const chat = /^\/api\/auth\/chats\/([\da-f-]{36})\/([\da-f-]{36})$/.exec(path);
@@ -128,6 +155,7 @@ export function createOperations({
     const notices = path === '/api/auth/notifications';
     const password = path === '/api/auth/password';
     if (
+      !assignment &&
       !chat &&
       !inbox &&
       !calendar &&
@@ -184,7 +212,7 @@ export function createOperations({
           const trip = tripsFor(db, t.driverId).find((item) => item.id === t.id);
           return {
             ...trip,
-            driverName: db.users.find((u) => u.id === t.driverId)?.name,
+            driverName: db.users.find((u) => u.id === operator(t))?.name,
             location: tracking.current(t, now()),
           };
         });
@@ -258,6 +286,7 @@ export function createOperations({
     const input = (await bodyJson(req)) ?? {};
     if (!arrival && !limiter((password ? 'password:' : notices ? 'alerts:' : 'operations:') + id))
       return { status: 429, error: 'Try again in a minute.' };
+    if (assignment) return save((data) => changeOperator(data, assignment[1], id, input, announce));
     if (notices) return save((data) => setDevice(data, session(data), input.token));
     if (password) {
       if (
@@ -288,7 +317,8 @@ export function createOperations({
       if (input?.point != null) return { status: 400, error: 'Use the saved start for a scheduled trip.' };
       const copy = structuredClone(db);
       copy.strictVerification = db.strictVerification;
-      const trip = copy.trips?.find((t) => t.id === preview[1] && t.driverId === id);
+      copy.requirePhone = db.requirePhone;
+      const trip = copy.trips?.find((t) => t.id === preview[1] && operator(t) === id);
       if (!trip) return { status: 404, error: 'Trip not found.' };
       const shift = copy.availability.find(
         (s) => s.vehicleId === trip.vehicleId && s.date === trip.pickupDate,
@@ -385,7 +415,18 @@ export function createOperations({
           fresh = rideContext(data, id, start[1], input, at);
         if (fresh.error || context.key !== fresh.key) return stale;
         const value = launch(fresh, input, matrix, at);
-        if (value.status === 200) notifyTrip(data, start[1], 'Ride started');
+        if (value.status === 200) {
+          delete fresh.trip.invitedDriverId;
+          notifyTrip(data, start[1], 'Ride started');
+          if (fresh.trip.driverId !== id)
+            announce(
+              data,
+              fresh.trip.driverId,
+              'Vehicle departed',
+              user.name + ' · ' + fresh.trip.marketName,
+              { screen: 'trips', id: start[1] },
+            );
+        }
         return value;
       });
     }
@@ -393,7 +434,6 @@ export function createOperations({
       return save((data) => {
         const result = arrive(data, arrival[1], id, arrival[2], now());
         if (result.status === 200) {
-          tracking.endSearch(arrival[1]);
           notifyTrip(data, arrival[1], 'Driver arrived', arrival[2]);
         }
         return result;
@@ -475,7 +515,9 @@ export function createOperations({
           r.quantityKg +
           ' kg' +
           (approved
-            ? ' · Truck total NPR ' +
+            ? ' · ' +
+              routeStats(review.plan) +
+              ' · Truck total NPR ' +
               review.plan.fare.total +
               ' · ' +
               review.plan.farmerCount +
@@ -498,6 +540,8 @@ export function createOperations({
       trip.driverId,
       live ? 'Route updated' : 'Trip booked',
       trip.marketName +
+        ' · ' +
+        routeStats(trip) +
         ' · ' +
         farmers +
         (farmers === 1 ? ' farmer' : ' farmers') +

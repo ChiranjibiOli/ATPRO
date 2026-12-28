@@ -51,7 +51,7 @@ test('missing coordinates and unavailable vehicles return not-ready without OSRM
 test('authenticated endpoint enforces ownership and never returns another Farmer pickup data',async t=>{
  const dir=await mkdtemp(join(tmpdir(),'atpro-optimized-'));t.after(()=>rm(dir,{recursive:true,force:true}));
  const store=new JsonStore(join(dir,'db.json'));let calls=0;
- const server=createApp({store,now:()=>now,matrixProvider:async points=>{calls++;return matrix(points);}});
+ const server=createApp({strict:false,store,now:()=>now,matrixProvider:async points=>{calls++;return matrix(points);}});
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  t.after(()=>new Promise(resolve=>server.close(resolve)));
  const base='http://127.0.0.1:'+server.address().port;
@@ -85,7 +85,7 @@ test('authenticated endpoint enforces ownership and never returns another Farmer
 test('routing failures are sanitized and return 503',async t=>{
  const dir=await mkdtemp(join(tmpdir(),'atpro-optimized-error-'));t.after(()=>rm(dir,{recursive:true,force:true}));
  const store=new JsonStore(join(dir,'db.json'));
- const server=createApp({store,now:()=>now,matrixProvider:async()=>{throw new RoutingUnavailableError('secret upstream');}});
+ const server=createApp({strict:false,store,now:()=>now,matrixProvider:async()=>{throw new RoutingUnavailableError('secret upstream');}});
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
  const base='http://127.0.0.1:'+server.address().port;
  const post=async(path,body)=>{const r=await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});return r.json()};

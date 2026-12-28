@@ -4,12 +4,12 @@ The Farmer, Driver and Admin apps share one API. For new posts the driver’s to
 
 ## Try one 700 kg trip
 
-1. Open **Driver → Vehicle** and register a covered truck with 700 kg payload. After registration, open **Profile** to submit documents. Approve the test driver in **Admin → Reviews**. See [verification](#verify-people-and-vehicles) below.
+1. Open **Driver → Vehicle** and register a covered truck with 700 kg payload. After registration, open **Profile** to submit documents. Approve both farmers and the driver in **Admin → Reviews**. See [verification](#verify-people-and-vehicles) below.
 2. In Driver, open **Schedule** and save a start pin and shift for the pickup day. Give the driver enough time to reach the farms and market. Use a public meeting place at each farm.
 3. In two Farmer accounts, post 100 kg of tomatoes and 600 kg of cauliflower. Choose **Open matching** with a 700 kg vehicle limit on both posts, standard handling, compatible times, the same date and the same market name **and pin**. Pin both pickups. Check the price estimate under Weight.
 4. Use **Home → Auto** to compare routes. Or open **Choose pickups**, tap the vehicle and one or more pickup cards, then **Check route**. The number beside Route shows selected kilograms and space left. Check the fare, distance and order before confirming. **How this route fits** shows the calculations.
 5. **Accept route** reserves space and sends each farmer a suggested pickup time. With **Review offers**, each farmer decides on their own offer first. To change the time spent loading, open **Trips → View booking → Loading time → Update schedule**. This also refreshes older bookings. Only farmers whose suggested minute or stop number changes get an update.
-6. Use **Practice trip** to step through a future booking without sending alerts or starting tracking. Once the earliest pickup window and the driver’s shift have opened on the booked date, choose **Start trip** for GPS or **Start from saved pin**. ATPRO rechecks the entire route. If feasible, the driver sees the next stop and farmers receive live estimates.
+6. Use **Preview stops** to step through a future booking without sending alerts or starting tracking. Once the earliest pickup window and the driver’s shift have opened on the booked date, choose **Start trip** for GPS or **Start from saved pin**. ATPRO rechecks the entire route. If feasible, the driver sees the next stop and farmers receive live estimates.
 7. In **Driver → Trips → Open trip**, use **Navigate** for directions to the next pin. Use **Farmer → My harvest → pickup** or **Admin → Live → View ride** to follow the trip. Farmers see only their own pickup and market pins.
 8. Tap **I’ve arrived**, check the actual kg and tap **Confirm load** at each stop. Loading waits until that farmer’s pickup window opens. The next stop appears automatically. Tap **Confirm delivery** at the market.
 9. A pending pickup can be edited, including its ready time and market deadline. For a missed booking that never started, **Reschedule pickup** releases that load, preserves the other bookings and reposts it for fresh approval. Check the revised order at departure. Started rides cannot be edited this way.
@@ -28,11 +28,9 @@ For a 700 kg truck, 150 kg from Kapan and 145 kg from Sukedhara leave 405 kg fre
 | --- | --- | --- |
 | ![Scheduled departure](screens/scheduled-trip.png) | ![Starting options](screens/ready-trip.png) | ![Next pickup](screens/on-road.png) |
 
-## Add pickups after departure
+## Add pickups before departure
 
-While parked, tap **Add pickups** and provide a current GPS fix or confirm you are still at the last loaded stop or starting point. The location is used for route checks for five minutes. It is separate from location sharing. Stay parked until the booking is confirmed. A new search, arrival, loading or expiry invalidates the earlier search. A pending offer from before departure cannot add a live detour.
-
-ATPRO keeps loaded stops and their actual weights. It plans only the remaining pickups and the same market from the parked position. It checks remaining payload, compatibility, the oldest cargo’s transit limit, every deadline and shift end. If adding a pickup fails, the trip stays unchanged. Accepted additions update the remaining route and notify farmers. The trip distance shown after a replan describes the remaining legs at that time.
+Use **Trips → View booking → Add pickups** to check compatible loads for the same date and market while the truck has room. Once the trip starts, the API closes this truck to new pickups for the ride. Other trucks remain available. See [managing a fleet](FLEET.md).
 
 ## How the route changes
 
@@ -40,7 +38,7 @@ The [matching and routing guide](DISPATCH.md) describes the open-route Clarke–
 
 For each leg, planning seconds are the greater of OSRM seconds and meters × 3.6 / speed cap. The default is 40 km/h. The API reads `ATPRO_MAX_KMH` in the range above 0 through 80. This ceiling is for estimates only. Follow posted limits. The app does not detect legal speed limits or live traffic.
 
-The initial booking budgets five minutes of loading per stop. The saved loading time applies to later additions. Departure recalculates from the actual start time, point and driver-entered loading minutes. The schedule includes early waits and loading at every stop. It checks the one-hour pickup windows, shift, market deadlines and maximum transit times. Arrival and collection refresh the remaining timetable using the planned legs. GPS moves the map marker independently. There is no continuous traffic rerouting.
+The initial booking budgets five minutes of loading per stop. The saved loading time applies to later additions. Departure recalculates from the actual start time, point and driver-entered loading minutes. The schedule includes early waits and loading at every stop. It checks the chosen pickup windows, shift, market deadlines and maximum transit times. Arrival and collection refresh the remaining timetable using the planned legs. GPS moves the map marker independently. There is no continuous traffic rerouting.
 
 ## How much each farmer pays
 
@@ -70,18 +68,14 @@ Distance on the board is approximate, rounded to 0.1 km from a saved shift start
 
 ## Verify people and vehicles
 
-After signup the app opens **Profile**. Existing users can open it from the bottom bar. Enter the district and choose **Photos** or **In person**. Farmers supply ID and farm or cooperative records. Drivers register the vehicle and supply ID, licence and registration for each vehicle.
+Open **Profile** after signup. Enter your district and request a review. Farmers show ID and a farm or cooperative record. Drivers show ID, licence and registration for each vehicle. A driver without a vehicle can select **Drive someone else’s vehicle**.
 
-- **Use sample documents only on the local HTTP demo.** The app reduces each selected photo to a JPEG. The prototype holds pending photos inside its local data file. Only an authenticated admin can request previews from the API. Decisions remove the photos from the live store. Bulk-reset backups omit them. The server stores no original-document authenticity check beyond the admin’s decision.
-- In **Admin → Reviews**, open the photos when supplied, compare the original documents and then approve or reject. A rejection allows resubmission. Newly added vehicles need review. Document approval displays a sprout for a farmer or a truck for a driver with an approved vehicle.
-- In demo mode approved vehicle documents enable public pickup alerts. The **Verified** label additionally requires SMS confirmation. Strict mode requires verification for booking and alerts.
+- The app offers **In person** on HTTP. On HTTPS it can also send reduced JPEG photos. Only an administrator can open pending images through the API. The server stores them in the local JSON file and removes them from that file at decision time. Keep the data file and its backups private. For development use fictional data.
+- In **Admin → Reviews**, check the originals before approval. Reject with feedback if a document needs correction. Farmers and drivers receive the decision in Alerts. The applicant can resubmit from Profile.
+- All bookings require approval by default, including existing accounts. Set all three API variables TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_VERIFY_SERVICE_SID to require phone verification as well. ATPRO_VERIFICATION_MODE=strict requires SMS even when the provider is unavailable, which prevents new verification until configured. Restart the API after changes. Keep secrets out of Git and mobile configuration.
 
-| Driver uploads | Approved farmer | Approved driver |
-| --- | --- | --- |
-| ![Driver documents](screens/driver-documents.png) | ![Farmer icon](screens/verified-farmer.png) | ![Driver icon](screens/verified-driver.png) |
+[Vehicle and driver checks](FLEET.md) · [Admin checklist](screens/fleet-review-admin.png)
 
-- With no SMS provider and no explicit setting, the local API runs in demo mode. Unverified test bookings are allowed and labelled. Set `ATPRO_VERIFICATION_MODE=strict` explicitly outside a demo. Strict mode blocks unverified posting, matching, booking and departure. Configure SMS before switching over so existing accounts can be verified.
-- Configure `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_VERIFY_SERVICE_SID` in the **API process environment only**. Restart the API. With all three present, the default becomes strict. Explicit `ATPRO_VERIFICATION_MODE=demo` allows unverified bookings. Never place provider secrets in mobile configuration or Git. Provider fees may apply.
 - All roles can change a password in **Profile**. Other sessions end. Admin creation stays restricted to the server operator.
 
 ## Notifications and privacy

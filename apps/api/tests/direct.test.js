@@ -67,6 +67,7 @@ async function fixture(t, options = {}) {
   async function start() {
     if (server) await close();
     server = createApp({
+      strict: false,
       store,
       ...options,
       now: () => now,
@@ -1303,7 +1304,7 @@ test('future booking suggests individual times, practice is isolated, and schedu
  assert.equal((await store.read()).notifications[0].title,'Pickup time updated');
  await api('Hari',path+'/schedule',409,input);
 });
-test('a parked driver can add a pickup after loading, preserving the real payload, privacy and ETA',async t=>{
+test('starting a trip closes additions even while parked and preserves the actual payload and privacy',async t=>{
  const {api,vehicleId,request,advance,store,url}=await fixture(t);
  await api('Hari','driver/vehicles/'+vehicleId+'/availability',200,shift);
  const extra=(await api('Rita','farmer/requests',201,{...load,quantityKg:220,pickupCoordinates:point(27.67)})).request;
@@ -1327,37 +1328,21 @@ test('a parked driver can add a pickup after loading, preserving the real payloa
  await manual(extra,409);
  await api('Maya',path+'/search',404,{revision,atStop:true});
  const origin=point(27.654321);
- await api('Hari',path+'/search',200,{revision,point:origin});
+ await api('Hari',path+'/search',409,{revision,point:origin});
  assert.doesNotMatch(JSON.stringify(await store.read()),/27\.654321/);
  assert.equal((await api('Sita',url)).progress.location??null,null);
- advance(300001);
  await manual(extra,409);
- await api('Hari',path+'/search',200,{revision,atStop:true});
  await manual(tooHeavy,409);
- const [route]=(await manual(extra)).routes;
- assert.equal(route.loadedCount,1);
- assert.equal(route.weightKg,500);
- assert.equal(route.total,5000);
- assert.equal(route.live,true);
- const updated=await chooseAndBook(api,vehicleId,extra);
- assert.equal(updated.trip.id,trip.id);
  const active=await read();
  assert.equal(active.status,'in_transit');
  assert.equal(active.loadedKg,280);
- assert.equal(active.remainingKg,0);
- assert.equal(active.cost,5000);
- assert.equal(active.stops[0].status,'picked_up');
+ assert.equal(active.remainingKg,220);
+ assert.equal(active.stops.length,1);
  assert.equal(active.stops[0].actualKg,280);
- assert.equal(active.stops[1].requestId,extra.id);
- assert.ok(active.stops[1].estimatedAt);
  const shape=await api('Hari',path+'/shape');
  assert.equal(shape.offset,1);
  assert.deepEqual(shape.origin,request.pickupCoordinates);
- assert.equal(shape.line.length,3);
- assert.ok((await store.read()).notifications.some(n=>n.title==='Route updated'));
- const second=path+'/pickups/'+extra.id;
- await api('Hari',second+'/arrive',200,{});
- await api('Hari',second+'/confirm',200,{actualKg:220});
+ assert.equal(shape.line.length,2);
  await api('Hari',path+'/deliver',200,{});
  assert.equal((await read()).status,'completed');
 });
@@ -1382,26 +1367,26 @@ test('category filters respect each vehicle shift, payload and refrigerated body
  assert.ok((await routes('truck')).every(r=>r.vehicleId===vehicleId&&r.stops.every(s=>s.id!==chilled.id)));
  await api('Hari','driver/pools',400,{vehicleType:'other'});
 });
-test('an active addition must fit all uncollected stops and cannot bypass a later farmer ready time',async t=>{
+test('a departure locks even uncollected stops and rejects an earlier review',async t=>{
  const {api,vehicleId,request,advance}=await fixture(t);
  await api('Hari','driver/vehicles/'+vehicleId+'/availability',200,shift);
  const {path}=await chooseAndBook(api,vehicleId,request);
  const later=(await api('Rita','farmer/requests',201,{...load,quantityKg:120,pickupTime:'09:40',pickupCoordinates:point(27.67)})).request;
+ const reviewPath='driver/requests/'+later.id+'/vehicles/'+vehicleId+'/route';
+ const {plan}=await api('Hari',reviewPath,200,{selected:selectedRefs(later)});
  advance(7200000);
  await api('Hari',path+'/start',200,{revision:1,loadMinutes:5});
- await api('Hari',path+'/search',200,{revision:2,atStop:true});
- const {plan}=await chooseAndBook(api,vehicleId,later);
- assert.equal(plan.existingCount,1);
- assert.equal(plan.stops[0].id,request.id);
+ await api('Hari',path+'/search',409,{revision:2,atStop:true});
+ await api('Hari',reviewPath,409,{selected:selectedRefs(later)});
+ await api('Hari','driver/plans/'+plan.planId+'/accept',409,{});
+ assert.equal((await api('Hari',path)).trip.stops.length,1);
  const collect=async (r,status)=>{
     const stop=path+'/pickups/'+r.id;
     await api('Hari',stop+'/arrive',200,{});
     await api('Hari',stop+'/confirm',status,{});
  };
  await collect(request,200);
- await collect(later,409);
- advance(2400000);
- await api('Hari',path+'/pickups/'+later.id+'/confirm',200,{});
+ await api('Hari',path+'/pickups/'+later.id+'/arrive',409,{});
 });
 
 test('Nepal calendar excludes own and private posts and shows shared market details and bookable space', async (t) => {
@@ -1822,4 +1807,219 @@ test('a short product transit limit explains why a day without a fixed pickup is
   assert.match(result.issues[0].reason, /70 min from collection to market.*limit is 60 min/);
   const preview = await api('Sita', url + '/optimized-preview?vehicleId=' + vehicleId);
   assert.equal(preview.explanation, result.issues[0].reason);
+});
+
+const allDayShift = { ...shift, allDay: true, startTime: undefined, endTime: undefined };
+const flexible = { ...load, pickupMode: 'any', pickupTime: undefined };
+const approveDocuments = async (api, name) => {
+  await api(name, 'auth/identity/submit', 200, { district: 'Kaski' });
+  const pending = (await api('Admin', 'admin/reviews')).reviews.find((u) => u.name === name);
+  assert.ok(pending.checklist.length >= 2);
+  await api('Admin', 'admin/reviews', 200, { id: pending.id, checked: true, decision: 'approved' });
+  assert.equal((await api(name, 'auth/identity')).verified, true);
+};
+async function secondVehicle(api) {
+  return (
+    await api('Hari', 'driver/vehicles', 201, {
+      registrationPlate: 'BA 999',
+      vehicleType: 'truck',
+      bodyType: 'covered',
+      maximumWeightKg: 600,
+    })
+  ).vehicle.id;
+}
+test('approval: default app requires admin review and keeps the first approved vehicle available during a new review', async (t) => {
+  const options = {};
+  const { api, restart, vehicleId, url } = await fixture(t, options);
+  options.strict = undefined;
+  await restart();
+  await api('Rita', 'farmer/requests', 403, flexible);
+  await api('Rita', 'auth/identity/submit', 200, { district: 'Kaski' });
+  const [review] = (await api('Admin', 'admin/reviews')).reviews;
+  await api('Rita', 'admin/reviews', 403);
+  assert.equal(review.checklist.length, 2);
+  await api('Admin', 'admin/reviews', 400, { id: review.id, decision: 'approved' });
+  await api('Admin', 'admin/reviews', 200, {
+    id: review.id,
+    decision: 'rejected',
+    feedback: 'Bring farm record',
+  });
+  assert.equal((await api('Rita', 'auth/identity')).feedback, 'Bring farm record');
+  await approveDocuments(api, 'Rita');
+  await api('Rita', 'farmer/requests', 201, flexible);
+  await approveDocuments(api, 'Sita');
+  await api('Hari', 'driver/vehicles/' + vehicleId + '/availability', 200, allDayShift);
+  assert.equal((await api('Hari', 'driver/pools', 200, { includeSolo: true })).routes.length, 0);
+  await approveDocuments(api, 'Hari');
+  const b = await secondVehicle(api);
+  await api('Hari', 'driver/vehicles/' + b + '/availability', 200, allDayShift);
+  await api('Hari', 'auth/identity/submit', 200, { district: 'Kaski' });
+  const { routes } = await api('Hari', 'driver/pools', 200, { includeSolo: true });
+  assert.ok(routes.length && routes.every((r) => r.vehicleId === vehicleId));
+  const { candidates } = await api('Sita', url + '/matches');
+  assert.ok(candidates.find((c) => c.vehicleId === vehicleId && c.canRequest));
+  assert.ok(!candidates.some((c) => c.vehicleId === b && c.canRequest));
+});
+async function fleet(t) {
+  const options = {};
+  const f = await fixture(t, options),
+    { api, vehicleId, restart, url } = f;
+  const b = await secondVehicle(api);
+  options.strict = undefined;
+  await restart();
+  for (const name of ['Sita', 'Rita', 'Hari', 'Maya']) await approveDocuments(api, name);
+  for (const id of [vehicleId, b])
+    await api('Hari', 'driver/vehicles/' + id + '/availability', 200, allDayShift);
+  const a = (await api('Sita', url, 200, { ...flexible, revision: 1 }, 'PATCH')).request;
+  const first = await chooseAndBook(api, vehicleId, a);
+  const other = (
+    await api('Rita', 'farmer/requests', 201, {
+      ...flexible,
+      quantityKg: 100,
+      pickupCoordinates: point(27.67),
+    })
+  ).request;
+  return { ...f, b, a, first, other };
+}
+const startInput = { revision: 1, loadMinutes: 5 };
+test('fleet: only the running truck closes. Another approved driver accepts and operates B independently', async (t) => {
+  const { api, first, other, b, vehicleId } = await fleet(t);
+  await api('Hari', first.path + '/start', 200, startInput);
+  const url = 'farmer/requests/' + other.id;
+  const { candidates } = await api('Rita', url + '/matches');
+  assert.ok(candidates.some((c) => c.vehicleId === b && c.canRequest));
+  assert.ok(!candidates.some((c) => c.vehicleId === vehicleId && c.canRequest));
+  await api('Rita', url + '/direct', 409, { vehicleId, revision: 1 });
+  const { offer } = await api('Rita', url + '/direct', 201, { vehicleId: b, revision: 1 });
+  const { plan } = await api('Hari', 'driver/offers/' + offer.id + '/route', 200, {});
+  const { trip } = await api('Hari', 'driver/plans/' + plan.planId + '/accept', 200, {});
+  const path = 'driver/trips/' + trip.id;
+  await api('Hari', path + '/start', 409, startInput);
+  const { driverCode } = await api('Maya', 'driver/trips');
+  assert.ok(driverCode);
+  await api('Hari', path + '/operator', 200, { revision: 1, action: 'invite', code: driverCode });
+  const [invite] = (await api('Maya', 'driver/trips')).invitations;
+  assert.equal(invite.plate, 'BA 999');
+  assert.equal(invite.stops, 1);
+  await api('Maya', path, 404);
+  await api('Maya', path + '/operator', 409, { revision: 1, action: 'accept' });
+  await api('Maya', path + '/operator', 200, { revision: invite.revision, action: 'accept' });
+  const { trip: assigned } = await api('Maya', path);
+  assert.equal(assigned.canDrive, true);
+  assert.equal(assigned.owner, false);
+  const start = { ...startInput, revision: assigned.revision };
+  await api('Hari', path + '/start', 404, start);
+  await api('Maya', path + '/start', 200, start);
+  await api('Hari', path + '/operator', 409, { revision: assigned.revision, action: 'release' });
+  await api('Hari', path + '/location', 404, { point: point(27.62) });
+  await api('Maya', path + '/location', 200, { point: point(27.62) });
+  const detail = await api('Rita', url);
+  assert.equal(detail.progress.driverName, 'Maya');
+  assert.deepEqual(detail.progress.location.point, point(27.62));
+  const active = (await api('Admin', 'admin/rides')).trips;
+  assert.deepEqual(active.map((t) => t.driverName).sort(), ['Hari', 'Maya']);
+  const stop = path + '/pickups/' + other.id;
+  await api('Maya', stop + '/arrive', 200, {});
+  await api('Maya', stop + '/confirm', 200, { actualKg: 100 });
+  await api('Maya', path + '/deliver', 200, {});
+  assert.equal((await api('Hari', first.path)).trip.status, 'in_transit');
+});
+test('fleet: one driver can book both trucks on the same day and run the trips consecutively', async (t) => {
+  const { api, first, other, b, a } = await fleet(t);
+  const second = await chooseAndBook(api, b, other);
+  await api('Hari', first.path + '/start', 200, startInput);
+  await api('Hari', second.path + '/start', 409, startInput);
+  const stop = first.path + '/pickups/' + a.id;
+  await api('Hari', stop + '/arrive', 200, {});
+  await api('Hari', stop + '/confirm', 200, { actualKg: a.quantityKg });
+  await api('Hari', first.path + '/deliver', 200, {});
+  await api('Hari', second.path + '/start', 200, startInput);
+});
+test('corridor: a nearby second market is informational only. A detour or an overloaded truck is excluded', async (t) => {
+  const { api, url, vehicleId } = await fixture(t, {
+    matrixProvider: async (pins) => {
+      const d = pins.map((a) => pins.map((b) => Math.round(Math.abs(a.latitude - b.latitude) * 100000)));
+      return { distancesMeters: d, durationsSeconds: d.map((row) => row.map((m) => m / 10)) };
+    },
+  });
+  await api('Hari', 'driver/vehicles/' + vehicleId + '/availability', 200, allDayShift);
+  const a = (await api('Sita', url, 200, { ...flexible, revision: 1 }, 'PATCH')).request;
+  const { trip, path } = await chooseAndBook(api, vehicleId, a);
+  const post = async (lat, quantityKg = 100) =>
+    (
+      await api('Rita', 'farmer/requests', 201, {
+        ...flexible,
+        marketName: 'Balkhu',
+        quantityKg,
+        pickupCoordinates: point(27.66),
+        marketCoordinates: point(lat),
+      })
+    ).request;
+  const near = await post(27.67);
+  await post(27.8);
+  await post(27.68, 210);
+  const options = await api('Hari', 'driver/pools', 200, { includeSolo: true });
+  assert.equal(options.routes.length, 0);
+  assert.deepEqual(
+    options.alongRoute.map((s) => [s.requestId, s.tripId, s.extraMeters, s.extraSeconds]),
+    [[near.id, trip.id, 0, 600]],
+  );
+  assert.doesNotMatch(JSON.stringify(options.alongRoute), /latitude|longitude/);
+  await api('Hari', 'driver/pools', 409, { vehicleId, selected: selectedRefs(near) });
+  assert.equal((await api('Hari', path)).trip.stops.length, 1);
+  assert.equal((await api('Rita', 'farmer/requests/' + near.id)).request.status, 'pending');
+});
+
+test('fleet: starting cancels a pending invitation and invalidates a reviewed addition', async (t) => {
+  const { api, first, other, vehicleId } = await fleet(t);
+  const { driverCode } = await api('Maya', 'driver/trips');
+  const assign = first.path + '/operator';
+  await api('Hari', assign, 200, { revision: 1, action: 'invite', code: driverCode });
+  const { plan } = await api(
+    'Hari',
+    'driver/requests/' + other.id + '/vehicles/' + vehicleId + '/route',
+    200,
+    { selected: selectedRefs(other) },
+  );
+  const { trip } = await api('Hari', first.path);
+  await api('Hari', first.path + '/start', 200, { ...startInput, revision: trip.revision });
+  assert.equal((await api('Maya', 'driver/trips')).invitations.length, 0);
+  await api('Maya', assign, 404, { revision: trip.revision, action: 'accept' });
+  await api('Hari', 'driver/plans/' + plan.planId + '/accept', 409, {});
+  assert.equal((await api('Hari', first.path)).trip.stops.length, 1);
+  assert.equal((await api('Rita', 'farmer/requests/' + other.id)).request.status, 'pending');
+});
+
+test('fleet: a driver without a vehicle needs approval, can decline, and can return an assignment before departure', async (t) => {
+  const options = {};
+  const { api, store, vehicleId, rival, restart, url } = await fixture(t, options);
+  await store.transaction((db) => {
+    db.vehicles = db.vehicles.filter((v) => v.id !== rival);
+    return { write: true };
+  });
+  options.strict = undefined;
+  await restart();
+  assert.equal((await api('Maya', 'driver/trips')).driverCode, undefined);
+  await api('Maya', 'auth/identity/submit', 400, { district: 'Kaski' });
+  await api('Maya', 'auth/identity/submit', 200, { district: 'Kaski', driverOnly: true });
+  const [review] = (await api('Admin', 'admin/reviews')).reviews;
+  assert.deepEqual(review.checklist, ['Photo ID', 'Driving licence']);
+  await api('Admin', 'admin/reviews', 200, { id: review.id, checked: true, decision: 'approved' });
+  await approveDocuments(api, 'Sita');
+  await approveDocuments(api, 'Hari');
+  await api('Hari', 'driver/vehicles/' + vehicleId + '/availability', 200, allDayShift);
+  const a = (await api('Sita', url, 200, { ...flexible, revision: 1 }, 'PATCH')).request;
+  const { path } = await chooseAndBook(api, vehicleId, a);
+  const { driverCode } = await api('Maya', 'driver/trips');
+  const assign = path + '/operator';
+  await api('Hari', assign, 400, { revision: 1, action: 'invite', code: 'BADCODE' });
+  await api('Hari', assign, 200, { revision: 1, action: 'invite', code: driverCode });
+  await api('Maya', assign, 200, { revision: 2, action: 'decline' });
+  await api('Hari', assign, 200, { revision: 3, action: 'invite', code: driverCode });
+  await api('Maya', assign, 200, { revision: 4, action: 'accept' });
+  assert.equal((await api('Sita', url)).progress.driverName, 'Maya');
+  await api('Maya', assign, 200, { revision: 5, action: 'release' });
+  assert.equal((await api('Sita', url)).progress.driverName, 'Hari');
+  await api('Maya', path, 404);
+  await api('Hari', path + '/start', 200, { ...startInput, revision: 6 });
 });

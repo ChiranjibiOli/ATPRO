@@ -1,7 +1,8 @@
+import { operator } from './fleet.js';
 import { allocate, updateEtas } from './ride.js';
 import { grams } from './pooling.js';
 export function transitionTrip(db, tripId, driverId, requestId, now, actualKg) {
-  const trip = (db.trips ?? []).find((t) => t.id === tripId && t.driverId === driverId);
+  const trip = (db.trips ?? []).find((t) => t.id === tripId && operator(t) === driverId);
   if (!trip) return { status: 404, error: 'Trip not found.' };
   const assignments = (db.tripAssignments ?? [])
     .filter((a) => a.tripId === tripId)

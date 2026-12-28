@@ -6,12 +6,21 @@ import { tmpdir } from 'node:os';
 import { createAdmin } from '../../api/src/admin.js';
 import { createApp } from '../../api/src/app.js';
 import { JsonStore } from '../../api/src/store.js';
-import { login, me, logout } from '../src/auth/client.ts';
+import { apiRequest, login, me, logout } from '../src/auth/client.ts';
 import { register } from '../src/auth/register.ts';
 import { matchesApp, sessionStore } from '../src/auth/session.ts';
 import * as farmer from '../farmer/api.ts';
 import * as driver from '../driver/api.ts';
 import * as admin from '../admin/api.ts';
+
+async function approve(token, adminToken) {
+  await apiRequest('/api/auth/identity/submit', 'POST', { district: 'Kathmandu' }, token);
+  const { reviews } = await admin.reviews(adminToken);
+  assert.equal(reviews.length, 1);
+  await admin.decide(adminToken, reviews[0].id, 'approved');
+  const identity = await apiRequest('/api/auth/identity', 'GET', undefined, token);
+  assert.equal(identity.verified, true);
+}
 
 const roles = ['farmer', 'driver', 'admin'];
 
@@ -105,6 +114,8 @@ test('three app clients share requests and delivery state while keeping sessions
     bodyType: 'covered',
     maximumWeightKg: 500,
   });
+  await approve(f,a);
+  await approve(d,a);
   await driver.saveDriverAvailability(d, vehicle.id, {
     date,
     startTime: '07:00',
@@ -197,14 +208,19 @@ test('board booking and later re-optimization update both farmers and admin with
     marketCoordinates: point(27.69),
     deliveryTime: '12:00',
   };
+  await assert.rejects(farmer.createFarmerRequest(f1,crop),{status:403});
+  await approve(f1,a);
+  await approve(f2,a);
   const first = (await farmer.createFarmerRequest(f1, crop)).request;
-  assert.equal((await driver.requestBoard(d)).requests[0].id, first.id);
+  assert.equal((await driver.requestBoard(d)).requests.length, 0);
   const { vehicle } = await driver.registerVehicle(d, {
     registrationPlate: 'BA 222',
     vehicleType: 'mini_truck',
     bodyType: 'covered',
     maximumWeightKg: 500,
   });
+  await approve(d,a);
+  assert.equal((await driver.requestBoard(d)).requests[0].id, first.id);
   assert.match((await driver.requestBoard(d)).requests[0].matches[0].reason, /No shift on 2030-05-10/);
   await driver.saveDriverAvailability(d, vehicle.id, {
     date,

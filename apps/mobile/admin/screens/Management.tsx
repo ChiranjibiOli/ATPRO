@@ -7,7 +7,6 @@ import {
   Check,
   ChevronRight,
   CircleCheck,
-  Database,
   FileText,
   Inbox,
   Mail,
@@ -27,13 +26,10 @@ import {
   userDetails,
   removeWork,
   manageAccount,
-  resetPreview,
-  resetDemo,
   type WorkKind,
   type WorkEntry,
   type ManagedUser,
   type ManagedRole,
-  type ResetMode,
 } from '../api';
 
 const styles = StyleSheet.create({
@@ -173,8 +169,7 @@ function Identity({ account: u }: { account: ManagedUser }) {
 }
 const quantity = (count: number, unit: string) => count + ' ' + unit + (count === 1 ? '' : 's');
 export function SettingsScreen() {
-  const { go, user, token } = useNav();
-  const feed = useFeed(() => resetPreview(token), false);
+  const { go, user } = useNav();
   return (
     <Page title="Settings">
       <View style={styles.panel}>
@@ -192,22 +187,6 @@ export function SettingsScreen() {
           onPress={() => go({ name: 'profile' })}
         />
       </View>
-      {feed.error ? (
-        <>
-          <Note error message={feed.error} />
-          <Button label="Retry" onPress={() => void feed.refresh()} variant="secondary" />
-        </>
-      ) : null}
-      {feed.data?.allowed ? (
-        <View style={styles.panel}>
-          <MenuRow
-            icon={Database}
-            title="Reset test data"
-            description="Review what will be cleared"
-            onPress={() => go({ name: 'resetDemo' })}
-          />
-        </View>
-      ) : null}
     </Page>
   );
 }
@@ -530,130 +509,6 @@ export function RecordScreen({ id, kind, recordId }: GroupProps & { recordId: st
         </>
       ) : (
         <Text style={s.body}>This record has been removed.</Text>
-      )}
-    </Page>
-  );
-}
-
-export function ResetDemoScreen() {
-  const { token } = useNav();
-  const feed = useFeed(() => resetPreview(token), false),
-    task = useTask();
-  const [mode, setMode] = useState<ResetMode>('activity'),
-    [typed, setTyped] = useState(''),
-    [message, setMessage] = useState('');
-  const d = feed.data,
-    counts = d?.counts;
-  const phrase = counts?.active ? 'RESET RIDES' : 'RESET';
-  const accounts = mode === 'accounts';
-  const activityCount = counts
-    ? counts.requests +
-      counts.trips +
-      counts.availability +
-      counts.offers +
-      counts.proposals +
-      counts.notifications +
-      counts.tripAssignments
-    : 0;
-  const total = counts
-    ? activityCount + (accounts ? counts.farmers + counts.drivers + counts.vehicles : 0)
-    : 0;
-  function choose(next: ResetMode) {
-    setMode(next);
-    setTyped('');
-    setMessage('');
-    task.setError('');
-  }
-  return (
-    <Page title="Reset test data" feed={feed}>
-      {d?.allowed && counts ? (
-        <>
-          <View style={styles.panel}>
-            <MenuRow
-              title="Clear activity"
-              description="Keep accounts and vehicles"
-              selected={!accounts}
-              onPress={() => choose('activity')}
-            />
-            <View style={styles.rule} />
-            <MenuRow
-              title="Keep admins only"
-              description="Also remove all farmers, drivers and vehicles"
-              selected={accounts}
-              onPress={() => choose('accounts')}
-            />
-          </View>
-          <Text style={[s.h, styles.section]}>Records to remove</Text>
-          <Info
-            items={[
-              ...(accounts
-                ? [
-                    { label: 'Farmers', value: String(counts.farmers) },
-                    { label: 'Drivers', value: String(counts.drivers) },
-                    { label: 'Vehicles', value: String(counts.vehicles) },
-                  ]
-                : []),
-              { label: 'Requests', value: String(counts.requests) },
-              { label: 'Trips', value: String(counts.trips) },
-              { label: 'Bookings', value: String(counts.tripAssignments) },
-              { label: 'Schedules', value: String(counts.availability) },
-              { label: 'Offers', value: String(counts.offers + counts.proposals) },
-              { label: 'Alerts', value: String(counts.notifications) },
-            ]}
-          />
-          {counts.active ? (
-            <Text style={[s.label, { color: c.red }]}>
-              This will also erase {quantity(counts.active, 'active test ride')}.
-            </Text>
-          ) : null}
-          <Note message={message} />
-          <Note error message={task.error} />
-          {total ? (
-            <>
-              <Text style={s.body}>
-                Applies to everyone on this demo server. Farmers and drivers will be signed out. The server
-                keeps one backup, replaced at the next reset.
-              </Text>
-              <Field
-                label={'Type ' + phrase + ' to continue'}
-                value={typed}
-                autoCapitalize="characters"
-                onChangeText={setTyped}
-              />
-              <Button
-                label={accounts ? 'Remove all except admins' : 'Clear all activity'}
-                variant="danger"
-                icon={Trash2}
-                busy={task.busy}
-                disabled={typed !== phrase}
-                onPress={() =>
-                  confirmAction(
-                    'Reset this demo server?',
-                    (accounts
-                      ? 'Delete all non-admin accounts and vehicles. '
-                      : 'Keep all accounts and vehicles. ') +
-                      'Clear every request, booking, trip, shift, offer and alert. This cannot be undone in the app.',
-                    'Reset',
-                    () =>
-                      task.run(
-                        () => resetDemo(token, mode, typed, d.version),
-                        (res) => {
-                          choose('activity');
-                          setMessage(res.message);
-                          void feed.refresh();
-                        },
-                      ),
-                    true,
-                  )
-                }
-              />
-            </>
-          ) : (
-            <Text style={s.body}>Nothing to clear for this option.</Text>
-          )}
-        </>
-      ) : (
-        <Note message="Reset is available only in demo mode." />
       )}
     </Page>
   );

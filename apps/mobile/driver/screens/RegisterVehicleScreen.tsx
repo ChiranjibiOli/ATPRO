@@ -24,24 +24,36 @@ export function RegisterVehicleScreen({ fromProfile = false }: { fromProfile?: b
           maximumWeightKg: Number(kg),
           maximumVolumeM3: volume.trim() ? Number(volume) : undefined,
         }),
-      () => (fromProfile ? back() : replace({ name: 'shift' })),
+      ({ vehicle }) => (fromProfile ? back() : replace({ name: 'shift', vehicleId: vehicle.id })),
     );
   return (
     <Page title="My vehicles" feed={feed}>
       {feed.data?.vehicles.map((v) => (
         <View key={v.id} style={s.card}>
-          <Text style={s.h}>{v.registrationPlate}</Text>
+          <View style={s.between}>
+            <Text style={[s.h, s.grow]}>{v.registrationPlate}</Text>
+            {v.approved ? (
+              <Text style={s.kicker}>Approved</Text>
+            ) : (
+              <Link
+                label="Get approval"
+                onPress={() => (fromProfile ? back() : replace({ name: 'profile' }))}
+              />
+            )}
+          </View>
           <Text style={s.body}>
             {words(v.vehicleType)} · {words(v.bodyType)} · {v.maximumWeightKg} kg
           </Text>
           <Text style={s.label}>
             NPR {v.perKg ?? 10}/kg · {npr(v.fullLoad ?? v.maximumWeightKg * 10)} at capacity
           </Text>
+          <Button
+            variant="secondary"
+            label="Set schedule"
+            onPress={() => replace({ name: 'shift', vehicleId: v.id })}
+          />
         </View>
       ))}
-      {feed.data?.vehicles.length ? (
-        <Link label="Manage availability" onPress={() => replace({ name: 'shift' })} />
-      ) : null}
       <Text style={s.h}>Add a vehicle</Text>
       <Field
         label="Registration plate"

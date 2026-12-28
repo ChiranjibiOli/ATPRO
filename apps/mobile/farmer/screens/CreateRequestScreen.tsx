@@ -15,6 +15,16 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
   const { token, replace, back } = useNav(),
     task = useTask(),
     errors = task.fields;
+  const identity = useFeed(
+    () =>
+      apiRequest<{ strict: boolean; verified: boolean; review?: string }>(
+        '/api/auth/identity',
+        'GET',
+        undefined,
+        token,
+      ),
+    false,
+  );
   const calendar = useFeed(
     () => apiRequest<{ days: Groups }>('/api/farmer/calendar', 'GET', undefined, token),
     20000,
@@ -127,6 +137,20 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
       },
     );
   }
+  if (!identity.data || (identity.data.strict && !identity.data.verified))
+    return (
+      <Page title="New pickup" feed={identity}>
+        <View style={s.card}>
+          <Text style={s.h}>
+            {identity.data?.review === 'pending' ? 'Waiting for approval' : 'Verify your farm'}
+          </Text>
+          <Text style={s.body}>
+            Your ID and farm record need admin approval before you can book transport.
+          </Text>
+          <Button label="Open profile" onPress={() => replace({ name: 'profile' })} />
+        </View>
+      </Page>
+    );
   return (
     <Page title={r ? 'Edit request' : 'New pickup'}>
       <Field

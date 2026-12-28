@@ -1,4 +1,8 @@
-# Manage users and clear test data
+# Review documents and manage users
+
+In **Reviews**, compare the submitted checklist with the original documents and vehicle plates. Approve each submission only after inspection. To request a correction, enter a short reason and tap **Reject**. The applicant can resubmit in Profile. A new vehicle stays unavailable until approved. Approval of previously checked vehicles stays in effect.
+
+[Review screen](screens/fleet-review-admin.png) · [Vehicle and driver roles](FLEET.md)
 
 Sign in to **ATPRO Admin** and open **Settings → Users**. Choose **Farmers** or **Drivers** and search by name or email. Open one person to see their verification status, contact information and activity. The counts on **Home** also open the corresponding lists.
 
@@ -28,20 +32,3 @@ Drivers have trips, vehicles, schedules, invitations, pickup offers and alerts. 
 ## Clear one person's activity or delete their account
 
 Scroll down on the person's profile. **Clear activity** signs them out and clears their work while keeping their login and registered vehicles. **Delete account** also removes the login and vehicles. Type **DELETE** and confirm the name and email. Admin accounts are excluded. These actions have no in-app undo or automatic individual backup.
-
-## Reset the demo server
-
-Open **Settings → Reset test data**. This affects **everyone connected to this API**, including any real records on that server. Use it only for a demo database. Strict verification mode hides this screen and the API rejects bulk resets.
-
-| Option | Records kept |
-| --- | --- |
-| **Clear activity** | All accounts and registered vehicles |
-| **Keep admins only** | All admin accounts and their sessions |
-
-Both options clear requests, bookings, trips, schedules, offers and alerts. Farmers and drivers are signed out. Check the counts, scroll down and type **RESET**. If a test ride is running, the app requires **RESET RIDES** because the reset also erases those rides. Confirm the final prompt.
-
-[View the reset screen](screens/admin-reset.png)
-
-The API saves one private backup beside the data file before a bulk reset. The default path is `apps/api/data/auth.json.before-reset.bak`. It includes sensitive account and transport data, excludes live sessions and verification challenges, and is replaced on the next bulk reset. The reset stops if the backup fails. There is no in-app restore.
-
-These screenshots show the Expo components in a phone-width browser test with temporary accounts and the local API. The test uses simulated native storage, confirmation dialogs and route distances.

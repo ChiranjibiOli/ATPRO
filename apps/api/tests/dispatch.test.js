@@ -36,6 +36,7 @@ test('public registration, operator admin, boards, invitations, atomic shared tr
   let now = Date.parse('2029-06-02T01:15:00Z');
   let offline = false;
   const server = createApp({
+    strict: false,
     store,
     now: () => now,
     matrixProvider: async (points) => {

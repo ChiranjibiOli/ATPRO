@@ -178,16 +178,7 @@ export function PlanScreen({ plan: p }: { plan: Plan }) {
             {p.remainingKg} kg free
           </Text>
         ) : null}
-        <Waypoint
-          name={p.startName}
-          detail={p.live ? 'Parked here' : 'Suggested start'}
-          time={p.live ? undefined : p.plannedDeparture}
-        />
-        {p.live && p.loadedKg ? (
-          <Text style={s.tiny}>
-            {p.loadedKg} kg already loaded · {p.loadedCount} collected
-          </Text>
-        ) : null}
+        <Waypoint name={p.startName} detail="Suggested start" time={p.plannedDeparture} />
         {p.stops.map((stop, i) => (
           <Waypoint
             key={stop.id}
@@ -223,30 +214,24 @@ export function PlanScreen({ plan: p }: { plan: Plan }) {
         </Text>
       ) : null}
       <Text style={s.tiny}>
-        Confirm by {nepalTime(p.expiresAt)} NPT.{' '}
-        {p.live
-          ? 'Farmers will receive updated times.'
-          : 'Farmers get suggested times now and live estimates at departure.'}
+        Confirm by {nepalTime(p.expiresAt)} NPT. Farmers get suggested times now and live estimates at
+        departure.
       </Text>
       <Note error message={task.error} />
       {task.error ? <Link label="Back to latest pickups" onPress={back} /> : null}
       <Button
-        label={p.live ? 'Add to active trip' : p.existingCount ? 'Update trip' : 'Accept route'}
+        label={p.existingCount ? 'Update trip' : 'Accept route'}
         busy={task.busy}
         onPress={() =>
           confirmAction(
-            p.live
-              ? 'Update the remaining stops?'
-              : p.existingCount
-                ? 'Update your booked trip?'
-                : 'Book the entire route?',
+            p.existingCount ? 'Update your booked trip?' : 'Book the entire route?',
             p.stops.length +
               (p.stops.length === 1 ? ' pickup to ' : ' pickups to ') +
               p.marketName +
               ' · ' +
               p.weightKg +
               ' kg',
-            p.existingCount || p.live ? 'Update' : 'Accept',
+            p.existingCount ? 'Update' : 'Accept',
             () =>
               task.run(
                 () => acceptRoute(token, p.planId),

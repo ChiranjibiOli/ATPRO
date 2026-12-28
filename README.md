@@ -2,11 +2,17 @@
 
 ATPRO has **three separate mobile apps** in one repository on `main`. Each Expo project has its own executable entry point, launcher icon, application ID, login and session storage. All three use one Node.js API and one data store.
 
+## Before booking
+
+Farmer and Driver accounts need approval. Open **Profile**, submit your district and request a check. In **Admin → Reviews**, check the original documents and approve or return the submission. Each vehicle needs approval and its own schedule. On a local HTTP connection, use in-person review.
+
+The [fleet walkthrough](docs/FLEET.md) covers shared pickups, separate market suggestions and assigning a second driver. Book multiple trucks on one date. Starting a trip closes only that vehicle for new pickups on the trip date. The same person can drive the next truck after delivery. A second approved driver can take it out at the same time.
+
 ## Manage users in Admin
 
-Open **Settings → Users → Farmers or Drivers**. Select a person to inspect and delete individual records, clear their activity or delete their account. **Settings → Reset test data** is for a whole demo server. Review the counts and choose whether to keep all accounts or only admins.
+Open **Settings → Users → Farmers or Drivers**. Select a person to inspect and delete individual records, clear their activity or delete their account.
 
-[Admin guide and screenshots](docs/ADMIN.md) · [Users](docs/screens/admin-users.png) · [Request details](docs/screens/admin-request.png) · [Demo reset](docs/screens/admin-reset.png)
+[Admin guide and screenshots](docs/ADMIN.md) · [Users](docs/screens/admin-users.png) · [Request details](docs/screens/admin-request.png)
 
 ## Book a driver
 
@@ -22,7 +28,7 @@ With **Open matching**, set the largest truck you agree to cover alone. For a de
 
 **Missing a pin?** Open the pickup in Driver and tap **Send offer and request pins**. In Farmer, confirm the missing place and tap **Save map pins**. Each approval can add a stop to the same unstarted trip, even for two posts from one farmer. [See the 295 kg example](docs/DISPATCH.md#combine-pickups-with-a-missing-pin).
 
-[Choose pickups](docs/screens/manual-choices.png) · [Driver board](docs/screens/auto-choices.png) · [Pickup filters](docs/screens/driver-filters.png) · [Verification](docs/screens/driver-documents.png) · [Route review](docs/screens/shared-cost.png)
+[Choose pickups](docs/screens/manual-choices.png) · [Driver board](docs/screens/auto-choices.png) · [Pickup filters](docs/screens/driver-filters.png) · [Verification](docs/screens/fleet-review-admin.png) · [Route review](docs/screens/shared-cost.png)
 
 [Ride walkthrough, screenshots, cost example and verification setup](docs/RIDES.md)
 
@@ -30,7 +36,7 @@ With **Open matching**, set the largest truck you agree to cover alone. For a de
 
 **Auto** checks for eligible single and shared routes every 20 seconds while the board is open. Use **Filters → Vehicle for Auto** if you have more than one vehicle category. **Choose pickups** lets you select one vehicle and exactly the farmer posts to check. The route keeps previous bookings. See [route selection and constraints](docs/DISPATCH.md#compare-shared-routes).
 
-**Accept route** reserves space and sends suggested pickup times. **Practice trip** rehearses the stops without changing bookings. **Start trip** unlocks on the scheduled Nepal date once the shift and the earliest pickup window have opened. After departure, use **Add pickups** while parked to check additional stops against the actual cargo and time left.
+**Accept route** reserves space and sends suggested pickup times. **Preview stops** rehearses the stops without changing bookings. **Start trip** unlocks on the scheduled Nepal date once the shift and the earliest pickup window have opened. Use **Add pickups** before starting to check the remaining space, cargo compatibility and road time.
 
 Farmer Home shows active pickups by status. Alerts contains clickable delivery history. Farmers can cancel before departure or remove a closed record from their history. Admins can still view or delete that record. Use **Admin → Live** to follow active rides and **Admin → Reviews** for document checks.
 
@@ -135,6 +141,6 @@ The test suite runs the three client modules against a temporary API. The Androi
 
 ## Development limits
 
-Use test accounts and public landmarks on the local HTTP demo. The default local setup permits unverified test bookings. For verified-only operation, configure SMS and strict mode as described in the [ride guide](docs/RIDES.md). Keep the JSON data file and .env out of Git. Production deployment still needs HTTPS, a multi-user database, email verification and recovery, and a routing service sized for its traffic.
+Use fictional identities and public landmarks during development. Document approval is mandatory. See the [ride guide](docs/RIDES.md) for optional phone verification. Keep the JSON data file and .env out of Git. Production deployment still needs HTTPS, a multi-user database, email verification and recovery, and a routing service sized for its traffic.
 
 Interactive maps and links use [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Farmer and Driver use Expo Location for place lookup. Road previews send pins to [OSRM](https://project-osrm.org/) for distance and duration estimates. Use the public service only for light testing. Set `ATPRO_OSRM_URL` on the server to a trusted public HTTPS OSRM origin to change providers.

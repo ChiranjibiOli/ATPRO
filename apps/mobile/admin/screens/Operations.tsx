@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, Image } from 'react-native';
 import { useNav, useFeed, useTask } from '../../src/navigation';
-import { Note, Button, Page, Pair, s, confirmAction } from '../../src/components/ui';
+import { Note, Button, Page, Pair, Field, s, confirmAction } from '../../src/components/ui';
 import { RouteMap } from '../../src/components/RouteMap';
 import { km, when, words, vehicleLabel } from '../../src/domain/forms';
 import type { Coordinates } from '../../src/auth/client';
@@ -45,18 +45,18 @@ export function AdminReviews() {
   const { token } = useNav(),
     feed = useFeed(() => reviews(token)),
     task = useTask();
+  const [reasons, setReasons] = React.useState<Record<string, string>>({});
   return (
     <Page title="Account reviews" feed={feed}>
       <Note error message={task.error} />
       <Text style={s.tiny}>
-        {feed.data?.strict ? 'Verified bookings only' : 'Test mode · Unverified bookings allowed'}
+        {feed.data?.requirePhone
+          ? 'Original documents and verified phone required'
+          : 'Check original documents before approval'}
       </Text>
       {!feed.data?.reviews.length ? <Text style={s.body}>No pending reviews.</Text> : null}
       {feed.data?.reviews.map((u) => {
-        const check =
-          u.role === 'driver'
-            ? 'ID, driving licence and registration for every vehicle'
-            : 'ID and farm records';
+        const check = u.checklist.join(', ');
         return (
           <View style={s.card} key={u.id}>
             <Text style={s.kicker}>
@@ -64,10 +64,19 @@ export function AdminReviews() {
             </Text>
             <Text style={s.h}>{u.name}</Text>
             <Text style={s.body}>{u.email}</Text>
-            <Pair label="Phone" value={u.phone ?? 'Unverified'} />
+            {u.phone || feed.data?.requirePhone ? (
+              <Pair label="Phone" value={u.phone ?? 'Unverified'} />
+            ) : null}
+            <Pair label="Submitted" value={when(u.submittedAt) + ' NPT'} />
+            <Text style={s.label}>Originals to check</Text>
+            {u.checklist.map((d) => (
+              <Text key={d} style={s.body}>
+                {d}
+              </Text>
+            ))}
             {u.vehicles.map((v) => (
               <Text style={s.label} key={v.plate}>
-                {v.plate} · {words(v.type)} · {v.kg} kg
+                {v.plate} · {words(v.type)} · {words(v.body)} · {v.kg} kg
               </Text>
             ))}
             {u.hasPhotos ? <SubmittedPhotos id={u.id} /> : <Text style={s.tiny}>In-person review</Text>}
@@ -83,6 +92,14 @@ export function AdminReviews() {
                 )
               }
             />
+            <View style={s.line} />
+            <Field
+              label="Reason if rejecting"
+              placeholder="e.g. Registration plate does not match"
+              value={reasons[u.id] ?? ''}
+              maxLength={240}
+              onChangeText={(note) => setReasons((prev) => ({ ...prev, [u.id]: note }))}
+            />
             <Button
               disabled={task.busy}
               variant="danger"
@@ -92,7 +109,7 @@ export function AdminReviews() {
                   'Reject documents?',
                   u.name,
                   'Reject',
-                  () => task.run(() => decide(token, u.id, 'rejected'), feed.refresh),
+                  () => task.run(() => decide(token, u.id, 'rejected', reasons[u.id]), feed.refresh),
                   true,
                 )
               }
