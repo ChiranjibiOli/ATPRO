@@ -26,7 +26,13 @@ const descriptions: Record<string, string> = {
   'Choose pickups': 'Select your vehicle and the farmer posts to include. Existing stops stay booked.',
   'Check route': 'Check your exact selection against the truck, time windows and road distances.',
   'Update schedule': 'Save the new loading time and let farmers know about changes to their pickup.',
-  'Start from saved pin': 'Start at the place on your schedule with live sharing off.',
+  'Request time change':
+    'Propose new hours on the booked day. Your current window stays in place until approval and route checks succeed.',
+  'Confirm pickup time': 'Send an acknowledgement of the suggested time in this chat.',
+  'Request location clarification': 'Ask for a landmark near the pickup. This sends a message.',
+  'Approve & check route': 'Recalculate travel and check every pickup, load and delivery time before saving.',
+  'Arrived at market · Deliver':
+    'Confirm market arrival and delivery together using a fresh location near the market pin.',
   'Review shared route': 'Check each pickup, its estimated fare and order before confirming the trip.',
   'How this route fits': 'Compare separate trips with the merged route and check timing and free space.',
   'Next groups': 'Check more pickup groups for your vehicles, markets and shift dates.',
@@ -69,7 +75,7 @@ const descriptions: Record<string, string> = {
   'Strong odor': 'Keep this load away from odor-sensitive produce.',
   'Odor sensitive': 'Keep this load away from strong-smelling produce.',
   'Start trip': 'Check your departure time and starting place. Only a confirmed start sends arrival times.',
-  'Preview stops': 'Try the stops without changing the booking or sending notifications.',
+  'Practice trip': 'Try the stops without changing the booking or sending notifications.',
   'Add pickups': 'Before departure, check if more loads fit your truck and delivery times.',
   'Start ride': 'Recheck the route and send pickup estimates to farmers.',
   Pending: 'Waiting for a confirmed booking. Open the pickup to see offers or make changes.',

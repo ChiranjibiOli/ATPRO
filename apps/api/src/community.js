@@ -1,6 +1,7 @@
-import { pickupLabel, openPickup, pickupWindowEnd } from './requests.js';
+import { timeNpt, pickupLabel, openPickup, pickupWindowEnd } from './requests.js';
 import { marketKey, samePoint, validateCoordinates } from './geo.js';
 import { localDate, grams, sameDestination } from './pooling.js';
+import { PER_KG } from './fare-preview.js';
 import { directoryEntry } from './direct.js';
 import { verified } from './verification.js';
 
@@ -8,9 +9,17 @@ import { verified } from './verification.js';
 // A meeting point, farmer identity, phone, request ID or driver ID is never a calendar field.
 export function calendarDays(db, userId, now) {
   const days = new Map();
-  const assignments = new Map((db.tripAssignments ?? []).map((a) => [a.requestId, a.tripId]));
+  const assignments = new Map((db.tripAssignments ?? []).map((a) => [a.requestId, a]));
   const trips = new Map((db.trips ?? []).map((t) => [t.id, t]));
   const users = new Map(db.users.map((u) => [u.id, u]));
+  const moving = new Set(
+    [...trips.values()].filter((t) => t.status === 'in_transit').map((t) => t.vehicleId),
+  );
+  const tripOdors = new Map();
+  for (const r of db.requests ?? []) {
+    const assignment = assignments.get(r.id);
+    if (assignment && r.odor && r.odor !== 'neutral') tripOdors.set(assignment.tripId, r.odor);
+  }
   for (const r of db.requests ?? []) {
     if (
       r.farmerId === userId ||
@@ -21,10 +30,13 @@ export function calendarDays(db, userId, now) {
     )
       continue;
     if (db.strictVerification && !verified(db, users.get(r.farmerId))) continue;
-    const trip = trips.get(assignments.get(r.id));
+    const assignment = assignments.get(r.id);
+    const trip = trips.get(assignment?.tripId);
+    const odor = tripOdors.get(trip?.id) ?? r.odor ?? 'neutral';
     const booked =
       r.status === 'assigned' &&
       trip?.status === 'accepted' &&
+      !moving.has(trip.vehicleId) &&
       trip.stopCount < 23 &&
       trip.remainingKg > 0 &&
       pickupWindowEnd(r) > now &&
@@ -40,7 +52,7 @@ export function calendarDays(db, userId, now) {
       (g) =>
         marketKey(g.market) === marketKey(r.marketName) &&
         g.handling === r.handling &&
-        g.odor === (r.odor ?? 'neutral') &&
+        g.odor === odor &&
         g.trip === trip &&
         ((!g.pin && !pin) || samePoint(g.pin, pin)),
     );
@@ -48,7 +60,9 @@ export function calendarDays(db, userId, now) {
       group = {
         market: r.marketName,
         handling: r.handling,
-        odor: r.odor ?? 'neutral',
+        odor,
+        windows: [],
+        perKg: PER_KG,
         pin,
         trip,
         remainingKg: booked ? trip.remainingKg : undefined,
@@ -63,6 +77,17 @@ export function calendarDays(db, userId, now) {
     }
     group.categories.add(r.category);
     group.times.add(time);
+    const end = Math.min(pickupWindowEnd(r), r.deliverBy ? Date.parse(r.deliverBy) : Infinity);
+    const estimate =
+      booked && !trip.needsReplan && Date.parse(assignment.estimatedAt) >= now
+        ? timeNpt(assignment.estimatedAt)
+        : undefined;
+    group.windows.push({
+      from: timeNpt(r.pickupAt),
+      until: localDate(end) === date ? timeNpt(end) : '24:00',
+      category: r.category,
+      estimate,
+    });
     group.farmers.add(r.farmerId);
     group.count++;
     group.weight += grams(r.quantityKg);

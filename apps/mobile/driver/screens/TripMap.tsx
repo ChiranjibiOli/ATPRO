@@ -14,11 +14,13 @@ export function TripMap({
   autoShare = false,
   practiceLine,
   practiceDone = 0,
+  onGate,
 }: {
   trip: Trip;
   autoShare?: boolean;
   practiceLine?: [number, number][];
   practiceDone?: number;
+  onGate?: (gate: Trip['gate']) => void;
 }) {
   const { token } = useNav();
   const id = trip.id;
@@ -31,11 +33,18 @@ export function TripMap({
   const [path, setPath] = useState<Awaited<ReturnType<typeof routeShape>>>();
   const [failed, setFailed] = useState(false);
   const done = trip.stops.filter((s) => s.status === 'picked_up').length;
-  // Only reroute on a new itinerary, completed pickup, first fix, or explicit refresh.
+  // Refresh road geometry less often than the moving marker, and immediately on stop changes.
   const hasFix = sharing && !!gps;
+  useEffect(() => {
+    if (!today || !hasFix) return;
+    const timer = setInterval(() => retry((n) => n + 1), 30000);
+    return () => clearInterval(timer);
+  }, [today, hasFix]);
   useEffect(() => {
     setFocus(-1);
     setPath(undefined);
+  }, [id, trip.revision, done, hasFix]);
+  useEffect(() => {
     setFailed(false);
     if (practiceLine) return;
     let alive = true;
@@ -46,7 +55,10 @@ export function TripMap({
         else setFailed(true);
       })
       .catch(() => {
-        if (alive) setFailed(true);
+        if (alive) {
+          setFailed(true);
+          setPath(undefined);
+        }
       });
     return () => {
       alive = false;
@@ -81,16 +93,23 @@ export function TripMap({
           const { latitude, longitude } = fix.coords;
           busy = true;
           last = Date.now();
-          inflight = sharePosition(token, id, { latitude, longitude })
+          inflight = sharePosition(token, id, {
+            point: { latitude, longitude },
+            accuracy: fix.coords.accuracy,
+            timestamp: Math.floor(fix.timestamp),
+            mocked: fix.mocked,
+          })
             .then((r) => {
               if (alive) {
                 setGps(r.location);
+                onGate?.(r.gate);
                 setError('');
               }
             })
-            .catch(() => {
+            .catch((err) => {
               if (alive) {
-                setError('Location update failed. Retrying…');
+                onGate?.(undefined);
+                setError(err.message || 'Location update failed. Retrying…');
                 setGps(null);
               }
             })
@@ -110,11 +129,12 @@ export function TripMap({
     });
     return () => {
       alive = false;
+      onGate?.(undefined);
       app?.remove();
       watch?.remove();
       void inflight.then(() => sharePosition(token, id, null)).catch(() => {});
     };
-  }, [sharing, token, id, today]);
+  }, [sharing, token, id, today, onGate]);
   const stops = trip.stops.slice(done);
   const points = stops.map((s) => s.point).filter((p): p is Coordinates => !!p);
   const currentPath = path?.revision === trip.revision && (path.offset ?? 0) === done ? path : undefined;
@@ -123,7 +143,7 @@ export function TripMap({
   if (!origin || !trip.marketPoint || points.length !== stops.length)
     return <Note message="A stop pin is missing. Refresh the trip." error />;
   const names = [
-    today ? 'Route start' : (trip.startName ?? 'Start'),
+    trip.status === 'in_transit' ? 'Route start' : (trip.startName ?? 'Start'),
     ...stops.map((s) => s.pickupName ?? 'Pickup'),
     trip.marketName,
   ];
@@ -144,7 +164,7 @@ export function TripMap({
         names={names}
         focus={focus}
         onFocus={setFocus}
-        location={sharing ? gps : (trip.location ?? null)}
+        location={sharing ? gps : today ? null : (trip.location ?? null)}
       />
       {!line.length ? (
         <Text style={[s.tiny, { color: failed || practiceLine ? c.rust : c.muted }]}>
@@ -163,7 +183,7 @@ export function TripMap({
             } else
               confirmAction(
                 'Share with farmers and admin?',
-                'Your position is shared while this trip is open. It clears on exit or after 90 seconds without updates.',
+                'Your position is shared while this trip is open. It clears on exit or after 90 seconds without updates. Confirming a stop needs a fix from the last 30 seconds.',
                 'Share',
                 () => {
                   setError('');

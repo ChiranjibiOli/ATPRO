@@ -149,10 +149,13 @@ test('three app clients share requests and delivery state while keeping sessions
   assert.equal((await farmer.farmerRequestDetail(f, request.id)).request.status, 'assigned');
   assert.equal((await admin.requestBoard(a)).summary.activeTrips, 1);
   clock=Date.parse('2030-05-10T03:15:00Z');
-  await driver.startRide(d, trip.id, { revision: 1, loadMinutes: 5 });
+  await driver.startRide(d, trip.id, { revision: 1, loadMinutes: 5,point:point(27.63),accuracy:5,timestamp:clock });
+  await assert.rejects(driver.arriveAt(d,trip.id,request.id),{status:409});
+  await driver.sharePosition(d,trip.id,{point:point(27.65),accuracy:7,timestamp:clock});
   await driver.arriveAt(d, trip.id, request.id);
   await driver.confirmStop(d, trip.id, request.id);
   assert.equal((await admin.requestBoard(a)).requests[0].status, 'in_transit');
+  await driver.sharePosition(d,trip.id,{point:point(27.7),accuracy:7,timestamp:clock});
   await driver.confirmStop(d, trip.id);
   await logout(d);
   await assert.rejects(me(d), { status: 401 });
@@ -277,12 +280,14 @@ test('board booking and later re-optimization update both farmers and admin with
   clock=Date.parse('2030-05-10T03:15:00Z');
   await driver.startRide(d, trip.id, {
     revision: trips[0].revision,
-    loadMinutes: 5,
+    loadMinutes: 5,point:trips[0].startPoint,accuracy:5,timestamp:clock,
   });
   for (const stop of (await driver.ownTrip(d, trip.id)).trip.stops) {
+    await driver.sharePosition(d,trip.id,{point:stop.point,accuracy:5,timestamp:clock});
     await driver.arriveAt(d, trip.id, stop.requestId);
     await driver.confirmStop(d, trip.id, stop.requestId);
   }
+  await driver.sharePosition(d,trip.id,{point:crop.marketCoordinates,accuracy:5,timestamp:clock});
   await driver.confirmStop(d, trip.id);
   const after = await admin.requestBoard(a);
   assert.equal(after.summary.activeTrips, 0);

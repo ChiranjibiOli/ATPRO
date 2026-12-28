@@ -114,7 +114,7 @@ function trustedOrigin(baseUrl) {
   return base;
 }
 
-// Fetch the street shape only on demand for the assigned driver.
+// Callers select the route legs visible to this user before requesting geometry.
 export async function roadShape(
   points,
   { baseUrl = process.env.ATPRO_OSRM_URL ?? 'https://router.project-osrm.org', fetchImpl = fetch } = {},

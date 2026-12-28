@@ -34,7 +34,7 @@ ATPRO checks cargo and handling compatibility, payload, timing and market before
 
 The second driver opens **Trips** and shares their driver code with the owner. The owner opens B’s booking, taps **Assign driver**, enters the code and sends the invitation. The second driver accepts in **Trips**. The owner can cancel an invitation, and either participant can release the assignment before departure. The farmer gets a driver update. The invitation alone gives no access to exact pickup pins.
 
-When A starts, its pickup list closes for this ride. A cannot accept an older route preview or a new farmer request for that date while moving. One person cannot run two trucks at once. A booking alone does not guarantee enough time to finish both trips.
+When A starts, its pickup list closes for this ride. Until delivery, A cannot accept an older route preview or a new farmer request for any date. Its previously booked future trips stay reserved. One person cannot run two trucks at once. A booking alone does not guarantee enough time to finish both trips.
 
 ## 4. Read an on-the-way suggestion
 

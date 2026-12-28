@@ -1,3 +1,5 @@
+import { applySchedule, approveTime } from './time-change.js';
+import { fixError } from './tracking.js';
 import { operator, changeOperator } from './fleet.js';
 import { calendarDays, sharedTripAlert } from './community.js';
 import { pickupChat, listChats, cleanChats } from './messages.js';
@@ -143,6 +145,7 @@ export function createOperations({
   }
   async function handle(req, path, bodyJson) {
     const assignment = /^\/api\/driver\/trips\/([\da-f-]{36})\/operator$/.exec(path);
+    const road = /^\/api\/auth\/roads\/([\da-f-]{36})$/.exec(path);
     const calendar = path === '/api/farmer/calendar';
     const inbox = path === '/api/auth/chats';
     const chat = /^\/api\/auth\/chats\/([\da-f-]{36})\/([\da-f-]{36})$/.exec(path);
@@ -155,6 +158,7 @@ export function createOperations({
     const notices = path === '/api/auth/notifications';
     const password = path === '/api/auth/password';
     if (
+      !road &&
       !assignment &&
       !chat &&
       !inbox &&
@@ -170,7 +174,7 @@ export function createOperations({
     )
       return;
     if (
-      req.method !== (admin || calendar || inbox ? 'GET' : 'POST') &&
+      req.method !== (road || admin || calendar || inbox ? 'GET' : 'POST') &&
       !((notices || chat) && req.method === 'GET')
     )
       return { status: 405, error: 'Method not allowed.' };
@@ -184,6 +188,28 @@ export function createOperations({
       id = session(db)?.userId;
     const user = id && db.users.find((u) => u.id === id);
     if (!user) return expired;
+    if (road) {
+      if (!['admin', 'farmer'].includes(user.role))
+        return { status: 403, error: 'Use your assigned driver map.' };
+      const adminView = user.role === 'admin';
+      const own = !adminView && db.tripAssignments?.find((a) => a.requestId === road[1] && a.farmerId === id);
+      const tripId = adminView ? road[1] : own?.tripId;
+      const trip = db.trips?.find((t) => t.id === tripId && t.status === 'in_transit');
+      if (!trip) return { status: 404, error: 'No active route here.' };
+      const origin = tracking.current(trip, now())?.point;
+      if (!origin) return { status: 200, line: [] };
+      const remaining = ordered(db, trip.id).filter((a) => a.status === 'pending_pickup');
+      // Never give another farm's pin, or a road trace leading there, to a farmer.
+      if (!adminView && remaining.length && remaining[0].requestId !== own.requestId)
+        return { status: 200, line: [], waiting: true };
+      const pins = remaining.map((a) => db.requests.find((r) => r.id === a.requestId)?.pickupCoordinates);
+      const targets = adminView ? [...pins, trip.marketPoint] : [pins[0] ?? trip.marketPoint];
+      try {
+        return { status: 200, line: await routeLine([origin, ...targets]) };
+      } catch {
+        return { status: 503, error: 'Road map unavailable. Use the stop pins.' };
+      }
+    }
     if (calendar)
       return user.role === 'farmer'
         ? { status: 200, days: calendarDays(db, id, now()) }
@@ -196,6 +222,19 @@ export function createOperations({
       if (!limiter('message:' + id))
         return { status: 429, error: 'Please wait before sending another message.' };
       const input = await bodyJson(req);
+      if (input?.action === 'approve_time')
+        return approveTime({
+          db,
+          user,
+          requestId: chat[1],
+          vehicleId: chat[2],
+          proposalId: input.proposalId,
+          now,
+          matrixProvider,
+          save: (action) => commit((data) => (session(data)?.userId === id ? action(data) : expired)),
+          notifyTrip,
+          announce,
+        });
       return commit((data) => {
         const sender = data.users.find((u) => u.id === session(data)?.userId && u.id === id);
         if (!sender) return expired;
@@ -334,7 +373,7 @@ export function createOperations({
           Date.parse(planned.plannedDeparture) || 0,
         ),
       );
-      const context = rideContext(copy, id, trip.id, input, at);
+      const context = rideContext(copy, id, trip.id, input, at, { planning: true });
       if (context.error) return context;
       let matrix;
       try {
@@ -347,49 +386,9 @@ export function createOperations({
       if (preview[2] === 'schedule') {
         // Copy just the proposed schedule, never the rehearsal's live state.
         return save((data) => {
-          const fresh = rideContext(data, id, trip.id, input, at);
+          const fresh = rideContext(data, id, trip.id, input, at, { planning: true });
           if (fresh.error || fresh.key !== context.key) return stale;
-          const times = new Map(ordered(copy, trip.id).map((a) => [a.requestId, a]));
-          const changed = [];
-          for (const a of fresh.assignments) {
-            const { sequence, estimatedAt } = times.get(a.requestId);
-            if (
-              fresh.trip.needsReplan ||
-              a.sequence !== sequence ||
-              a.estimatedAt?.slice(0, 16) !== estimatedAt.slice(0, 16)
-            )
-              changed.push(a.requestId);
-            Object.assign(a, { sequence, estimatedAt });
-          }
-          for (const field of [
-            'startPoint',
-            'startName',
-            'marketPoint',
-            'estimatedDelivery',
-            'distanceMeters',
-            'drivingSeconds',
-            'durationSeconds',
-            'twoOptMeters',
-            'savedMeters',
-            'revision',
-            'perKg',
-            'fullLoad',
-          ])
-            fresh.trip[field] = trip[field];
-          Object.assign(fresh.trip, {
-            updatedAt: new Date(now()).toISOString(),
-            plannedDeparture: new Date(at).toISOString(),
-            plannedLoadMinutes: input.loadMinutes,
-            plannedFare: {
-              ...fresh.trip.plannedFare,
-              total: trip.cost,
-              perKg: trip.perKg,
-              fullLoad: trip.fullLoad,
-            },
-            needsReplan: false,
-          });
-          for (const requestId of changed) notifyTrip(data, trip.id, 'Pickup time updated', requestId);
-          return { status: 200, updated: changed.length };
+          return applySchedule(data, fresh, trip, ordered(copy, trip.id), input, now(), notifyTrip);
         });
       }
       const view = tripsFor(copy, id).find((t) => t.id === trip.id);
@@ -404,6 +403,8 @@ export function createOperations({
     if (start) {
       const context = rideContext(db, id, start[1], input, now());
       if (context.error) return context;
+      const problem = fixError(input, now());
+      if (problem) return { status: 400, error: problem };
       let matrix;
       try {
         matrix = await matrixProvider(context.points);
@@ -414,9 +415,12 @@ export function createOperations({
         const at = now(),
           fresh = rideContext(data, id, start[1], input, at);
         if (fresh.error || context.key !== fresh.key) return stale;
+        const locationError = fixError(input, at);
+        if (locationError) return { status: 409, error: locationError };
         const value = launch(fresh, input, matrix, at);
         if (value.status === 200) {
           delete fresh.trip.invitedDriverId;
+          tracking.update(data, id, start[1], input, at);
           notifyTrip(data, start[1], 'Ride started');
           if (fresh.trip.driverId !== id)
             announce(
@@ -432,7 +436,10 @@ export function createOperations({
     }
     if (arrival)
       return save((data) => {
-        const result = arrive(data, arrival[1], id, arrival[2], now());
+        const at = now();
+        const blocked = tracking.authorize(data, id, arrival[1], arrival[2], 'arrive', at);
+        if (blocked) return blocked;
+        const result = arrive(data, arrival[1], id, arrival[2], at);
         if (result.status === 200) {
           notifyTrip(data, arrival[1], 'Driver arrived', arrival[2]);
         }

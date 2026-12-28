@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, Image } from 'react-native';
 import { useNav, useFeed, useTask } from '../../src/navigation';
 import { Note, Button, Page, Pair, Field, s, confirmAction } from '../../src/components/ui';
-import { RouteMap } from '../../src/components/RouteMap';
+import { ObservedRoute } from '../../src/components/ObservedRoute';
 import { km, when, words, vehicleLabel } from '../../src/domain/forms';
 import type { Coordinates } from '../../src/auth/client';
 import { reviews, rides, decide, reviewDocuments } from '../api';
@@ -144,7 +144,9 @@ export function AdminRides({ id }: { id?: string }) {
           ) : (
             <>
               {t.marketPoint ? (
-                <RouteMap
+                <ObservedRoute
+                  roadId={t.id}
+                  key={t.id + ':' + t.loadedKg + ':' + !!t.location}
                   start={!!t.startPoint}
                   points={[t.startPoint, ...t.stops.map((a) => a.point), t.marketPoint].filter(
                     (p): p is Coordinates => !!p,

@@ -5,7 +5,8 @@ import { createFarmerRequest, updateFarmerRequest, type RequestInput, type Trans
 import { dateAhead, nepal, type Place } from '../../src/domain/forms';
 import { Button, Choices, confirmAction, Field, Note, Page, s } from '../../src/components/ui';
 import { DateField, TimeField } from '../../src/components/Schedule';
-import { SharedDates, type Groups } from './SharedDates';
+import { SharedDates } from './SharedDates';
+import { poolOptions, type Groups } from '../suggestions';
 import { apiRequest } from '../../src/auth/client';
 import { WeightPrice, npr } from '../../src/components/Fare';
 import { PlaceField } from '../../src/components/PlaceField';
@@ -53,6 +54,18 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
     r?.pickupMode === 'range' && r.pickupUntil ? nepal(r.pickupUntil).slice(11, 16) : '17:00',
   );
   const [hours, setHours] = useState(String(r?.maxTransitHours ?? 6));
+  const pools = poolOptions(calendar.data?.days ?? {}, {
+    day: date,
+    pickupMode,
+    time,
+    until,
+    deadline,
+    kg: Number(kg),
+    handling,
+    odor,
+    market,
+    maxTruckKg: mode === 'open_matching' ? Number(limit) : undefined,
+  });
   function submit() {
     const input: RequestInput = {
       productName: product,
@@ -257,38 +270,8 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
         value={date}
         onChange={setDate}
         error={errors.pickupDate}
-        highlighted={Object.keys(calendar.data?.days ?? {})}
+        highlighted={pools.highlighted}
       />
-      {calendar.error ? (
-        <Note message="Shared dates unavailable. You can still choose a date." />
-      ) : calendar.data ? (
-        <SharedDates
-          groups={calendar.data.days[date] ?? []}
-          day={date}
-          handling={handling}
-          odor={odor}
-          kg={Number(kg)}
-          apply={(group, at) => {
-            const use = () => {
-              const [from, to] = at.split('–');
-              setPickupMode(at === 'Any time' ? 'any' : to ? 'range' : 'hour');
-              if (at !== 'Any time') setTime(from);
-              if (to) setUntil(to);
-              if (group.pin) setMarket({ name: group.market, point: group.pin });
-            };
-            if (group.pin)
-              confirmAction(
-                'Use ' + group.market + '?',
-                'Set pickup to ' +
-                  at +
-                  ' NPT and use the shared market pin. Check the delivery point before posting.',
-                'Use time and pin',
-                use,
-              );
-            else use();
-          }}
-        />
-      ) : null}
       <View style={s.card}>
         <Choices
           label="Pickup window"
@@ -321,6 +304,37 @@ export function CreateRequestScreen({ existing: r }: { existing?: TransportReque
           error={errors.deliveryTime}
         />
       </View>
+      {calendar.error ? (
+        <Note message="Shared dates unavailable. You can still choose a date." />
+      ) : calendar.data ? (
+        <SharedDates
+          selected={pools.selected}
+          alternatives={pools.alternatives}
+          apply={(group, at, selectedDay) => {
+            const use = () => {
+              setDate(selectedDay);
+              if (!group.pin && !market.name.trim()) setMarket({ name: group.market });
+              const [from, to] = at.split('–');
+              setPickupMode(at === 'Any time' ? 'any' : to ? 'range' : 'hour');
+              if (at !== 'Any time') setTime(from);
+              if (to) setUntil(to);
+              if (group.pin) setMarket({ name: group.market, point: group.pin });
+            };
+            if (group.pin)
+              confirmAction(
+                'Use ' + group.market + '?',
+                'Set pickup to ' +
+                  selectedDay +
+                  ' · ' +
+                  at +
+                  ' NPT and use the shared market pin. Check the delivery point before posting.',
+                'Use time and pin',
+                use,
+              );
+            else use();
+          }}
+        />
+      ) : null}
       <Field
         label="Max. hours in transit"
         placeholder="e.g. 6"

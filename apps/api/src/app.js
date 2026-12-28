@@ -364,7 +364,8 @@ export function createApp({
         if (!user) return respond(res,401,{error:'Session expired.'});
         if (user.role !== (admin ? 'admin' : 'driver')) return respond(res,403,{error:'Access denied.'});
         if (trips) {
-          const list = tripsFor(db,user.id,now()).map(t=>({...t,location:tracking.current(t,now())}));
+          const list = tripsFor(db,user.id,now()).map(t=>({...t,location:tracking.current(t,now()),
+            gate: t.canDrive && t.status==='in_transit' ? tracking.gate(db,t,now()) : undefined}));
           if (!trips[1]) return respond(res,200,{trips:list,...assignmentsFor(db,user)});
           const trip = list.find(t => t.id === trips[1]);
           return trip ? respond(res,200,{trip}) : respond(res,404,{error:'Trip not found.'});
@@ -441,7 +442,10 @@ export function createApp({
           if(!user)return {status:401,error:'Session expired.'};
           if(user.role!=='driver')return {status:403,error:'Driver access required.'};
           const id=(pickupParts||deliveryParts)[1];
-          const outcome=transitionTrip(data,id,user.id,pickupParts?pickupParts[2]:null,now(),input?.actualKg);
+          const at=now(), requestId=pickupParts?.[2]??null;
+          const blocked=tracking.authorize(data,user.id,id,requestId,pickupParts?'load':'deliver',at);
+          if(blocked)return blocked;
+          const outcome=transitionTrip(data,id,user.id,requestId,at,input?.actualKg);
           if(outcome.status===200){
             ops.notifyTrip(data,id,pickupParts?'Loaded':'Delivered',pickupParts?.[2]);
             const trip=data.trips.find(t=>t.id===id);

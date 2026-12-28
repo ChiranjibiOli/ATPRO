@@ -35,9 +35,16 @@ const shortDate = (t: Trip) =>
       : t.pickupDate;
 function position() {
   return Location.requestForegroundPermissionsAsync().then(async (permission) => {
-    if (!permission.granted) throw new Error('Enable location access or choose the saved place.');
-    const { coords } = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
-    return { latitude: coords.latitude, longitude: coords.longitude };
+    if (!permission.granted) throw new Error('Enable precise location to start a real trip.');
+    const { coords, timestamp, mocked } = await Location.getCurrentPositionAsync({
+      accuracy: Location.Accuracy.High,
+    });
+    return {
+      point: { latitude: coords.latitude, longitude: coords.longitude },
+      timestamp: Math.floor(timestamp),
+      accuracy: coords.accuracy,
+      mocked,
+    };
   });
 }
 
@@ -207,22 +214,18 @@ function Departure({
     if (!/^\d{1,3}$/.test(mins.trim()) || Number(mins) > 120) throw new Error('Enter 0 to 120 minutes.');
     return Number(mins);
   }
-  function begin(gps: boolean) {
+  function begin() {
     confirmAction(
-      'Start trip?',
-      (gps
-        ? 'Use your GPS and share your position while this screen is open.'
-        : 'Leave from ' + (t.startName ?? 'the saved pin') + ' with sharing off.') +
-        ' Farmers will get arrival times. This vehicle will close for new pickups.',
+      'Start real trip?',
+      'Share GPS with booked farmers, the owner and admin while this screen is open. Pickups close at departure.',
       'Start trip',
       () =>
         task.run(
           async () => {
             const loadMinutes = duration();
-            const point = gps ? await position() : undefined;
-            return startRide(token, t.id, { revision: t.revision, loadMinutes, point });
+            return startRide(token, t.id, { revision: t.revision, loadMinutes, ...(await position()) });
           },
-          () => started(gps),
+          () => started(true),
         ),
     );
   }
@@ -295,26 +298,18 @@ function Departure({
       ) : null}
       <Button
         icon={Play}
-        label="Start trip"
+        label="Start trip · Live GPS"
         disabled={!ready}
         busy={task.busy}
-        onPress={() => begin(true)}
+        onPress={begin}
         description="Start from your GPS position and notify farmers after confirmation."
       />
-      {ready ? (
-        <Button
-          variant="secondary"
-          label="Start from saved pin"
-          disabled={task.busy}
-          onPress={() => begin(false)}
-        />
-      ) : null}
       {allowPreview ? (
         <View style={s.wrap}>
           <Link label={options ? 'Hide settings' : 'Loading time'} onPress={() => setOptions(!options)} />
           <Text style={s.tiny}>·</Text>
           <Link
-            label="Preview stops"
+            label="Practice trip"
             disabled={task.busy}
             onPress={() =>
               task.run(
@@ -419,13 +414,34 @@ function FleetAssignment({ t, reload }: { t: Trip; reload: () => void }) {
   );
 }
 
-function NextStop({ t, stop, reload }: { t: Trip; stop?: Stop; reload: () => void }) {
+function NextStop({
+  t,
+  stop,
+  reload,
+  gate,
+}: {
+  t: Trip;
+  stop?: Stop;
+  reload: () => void;
+  gate?: Trip['gate'];
+}) {
+  const [clock, tick] = React.useState(Date.now);
+  React.useEffect(() => {
+    const timer = setInterval(() => tick(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const expected = stop ? (stop.arrivedAt ? 'load' : 'arrive') : 'deliver';
+  const fresh =
+    gate?.action === expected &&
+    gate.requestId === (stop?.requestId ?? null) &&
+    (gate.expiresAt ?? 0) > clock;
+  const canAct = fresh && gate?.allowed;
   const { token } = useNav(),
     task = useTask();
   const [kg, setKg] = useState(String(stop?.weightKg ?? ''));
   const point = stop ? stop.point : t.marketPoint;
   const name = stop ? (stop.pickupName ?? 'Pickup') : t.marketName;
-  const label = !stop ? 'Confirm delivery' : stop.arrivedAt ? 'Confirm load' : 'I’ve arrived';
+  const label = !stop ? 'Arrived at market · Deliver' : stop.arrivedAt ? 'Confirm load' : 'I’ve arrived';
   const arrival = stop ? stop.estimatedAt : t.estimatedDelivery;
   function act() {
     if (stop?.arrivedAt && (!kg.trim() || !(Number(kg) > 0) || !Number.isFinite(Number(kg)))) {
@@ -470,7 +486,18 @@ function NextStop({ t, stop, reload }: { t: Trip; stop?: Stop; reload: () => voi
           }
         />
       ) : null}
-      {stop?.arrivedAt ? (
+      <View style={s.line} />
+      {fresh && gate ? (
+        <Text style={[s.label, { color: canAct ? c.green : c.rust }]}>
+          {gate.distanceMeters} m away · GPS ±{gate.accuracy} m
+        </Text>
+      ) : null}
+      {!canAct ? (
+        <Text style={s.body}>
+          {fresh ? gate?.reason : 'Waiting for precise GPS. Share location on the map to confirm this stop.'}
+        </Text>
+      ) : null}
+      {stop?.arrivedAt && canAct ? (
         <Field
           label="Loaded weight (kg)"
           placeholder={'e.g. ' + stop.weightKg}
@@ -480,7 +507,7 @@ function NextStop({ t, stop, reload }: { t: Trip; stop?: Stop; reload: () => voi
         />
       ) : null}
       <Note error message={task.error} />
-      <Button icon={CircleCheck} busy={task.busy} label={label} onPress={act} />
+      {canAct ? <Button icon={CircleCheck} busy={task.busy} label={label} onPress={act} /> : null}
     </View>
   );
 }
@@ -595,9 +622,24 @@ function Practice({ preview, exit }: { preview: PracticeTrip; exit: () => void }
   const index = Math.floor(step / 2),
     stop = preview.stops[index],
     complete = step > 2 * preview.stops.length;
-  const view: Trip = { ...preview, status: 'accepted' };
+  const simulatedPoint = complete
+    ? preview.marketPoint
+    : step % 2
+      ? stop?.point
+      : index
+        ? preview.stops[index - 1]?.point
+        : preview.startPoint;
+  const view: Trip = {
+    ...preview,
+    status: 'accepted',
+    location: simulatedPoint ? { point: simulatedPoint, updatedAt: new Date().toISOString() } : null,
+  };
   return (
-    <Page key={step} title="Preview stops" subtitle="Bookings and alerts stay unchanged.">
+    <Page
+      key={step}
+      title="Practice trip"
+      subtitle="Simulated stops only. No GPS sharing, alerts or booking changes."
+    >
       <View style={s.card}>
         <Text style={[s.label, { color: c.rust }]}>
           {complete
@@ -614,7 +656,7 @@ function Practice({ preview, exit }: { preview: PracticeTrip; exit: () => void }
         ) : null}
         {!complete ? (
           <Button
-            label={!stop ? 'View delivery' : step % 2 ? 'View load' : 'View arrival'}
+            label={!stop ? 'Simulate delivery' : step % 2 ? 'Simulate loading' : 'Simulate arrival'}
             onPress={() => setStep(step + 1)}
           />
         ) : null}
@@ -630,6 +672,7 @@ export function RideScreen({ id }: { id: string }) {
     feed = useFeed(() => ownTrip(token, id));
   const t = feed.data?.trip;
   const [share, setShare] = useState(false);
+  const [gate, setGate] = useState<Trip['gate']>();
   const [practice, setPractice] = useState<PracticeTrip>();
   const active = t?.status === 'in_transit',
     booked = t?.status === 'accepted';
@@ -657,13 +700,15 @@ export function RideScreen({ id }: { id: string }) {
             />
           ) : null}
           {active && t.canDrive !== false ? (
-            <NextStop t={t} key={next?.requestId ?? 'market'} stop={next} reload={feed.refresh} />
+            <NextStop gate={gate} t={t} key={next?.requestId ?? 'market'} stop={next} reload={feed.refresh} />
           ) : null}
           {t.needsReplan ? <Note message="Stop times will update when the route is checked." /> : null}
           <AddPickups t={t} />
           {active ? <Text style={s.tiny}>On the road · Pickups closed for {t.plate}</Text> : null}
           <FleetAssignment t={t} reload={feed.refresh} />
-          {booked || active ? <TripMap key={t.status} trip={t} autoShare={active && share} /> : null}
+          {booked || active ? (
+            <TripMap onGate={setGate} key={t.status} trip={t} autoShare={active && share} />
+          ) : null}
           {t.historyEdited ? (
             <Note message="Fare reflects the remaining records. Distance covers the original route." />
           ) : null}

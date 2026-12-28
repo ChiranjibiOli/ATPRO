@@ -4,7 +4,7 @@ import { Truck } from 'lucide-react-native';
 import React, { useState } from 'react';
 import { Text, View } from 'react-native';
 import { FareShareDetails, WeightPrice, npr } from '../../src/components/Fare';
-import { RouteMap } from '../../src/components/RouteMap';
+import { ObservedRoute } from '../../src/components/ObservedRoute';
 import { displayDate } from '../../src/domain/calendar';
 import {
   farmerRequestDetail,
@@ -195,7 +195,9 @@ export function RequestDetailScreen({ id }: { id: string }) {
               ) : null}
               {r.pickupCoordinates && r.marketCoordinates && progress.rideStatus === 'in_transit' ? (
                 <>
-                  <RouteMap
+                  <ObservedRoute
+                    roadId={id}
+                    key={id + ':' + progress.status + ':' + !!progress.location}
                     points={[r.pickupCoordinates, r.marketCoordinates]}
                     done={progress.status === 'picked_up' ? 1 : 0}
                     location={progress.location}

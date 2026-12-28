@@ -1,12 +1,12 @@
 import { operator } from './fleet.js';
 import { randomUUID } from 'node:crypto';
-import { openPickup } from './requests.js';
+import { openPickup, nepalPickupAt, timeNpt, pickupLabel } from './requests.js';
 import { directoryEntry } from './direct.js';
 import { verified } from './verification.js';
 
 // One introduction per farmer post and driver, even if the driver changes vehicles.
 // Derive both participants from the current post and the vehicle on every call.
-function pair(db, user, requestId, vehicleId, now) {
+export function pair(db, user, requestId, vehicleId, now) {
   const r = db.requests?.find((r) => r.id === requestId);
   const vehicle = db.vehicles?.find((v) => v.id === vehicleId);
   const a = db.tripAssignments?.find((a) => a.requestId === requestId);
@@ -67,7 +67,15 @@ function pair(db, user, requestId, vehicleId, now) {
     // still needs a vehicle that fits, or a current invitation from the farmer.
     if (!existing && !invited && !directoryEntry(db, r, vehicle, now).canRequest) return;
   }
-  return { r, driver, farmer, booked: !!booked, peer: user.id === driver.id ? farmer : driver };
+  return {
+    r,
+    driver,
+    farmer,
+    trip: booked,
+    assignment: a,
+    booked: !!booked,
+    peer: user.id === driver.id ? farmer : driver,
+  };
 }
 
 export function cleanChats(db, now) {
@@ -124,10 +132,37 @@ export function cleanChats(db, now) {
   if (remove.size) db.notifications = (db.notifications ?? []).filter((n) => !remove.has(n.data?.chatId));
 }
 
+// A proposal is valid only for the participants and exact booking that were reviewed.
+export function pendingTime(chat, resolved, now) {
+  const p = chat?.proposal;
+  const { r, trip } = resolved;
+  return p &&
+    trip?.status === 'accepted' &&
+    p.tripId === trip.id &&
+    p.tripRevision === (trip.revision ?? 1) &&
+    p.requestRevision === (r.revision ?? 1) &&
+    Date.parse(p.until) > now
+    ? p
+    : undefined;
+}
+export function recordMessage(db, chat, user, peer, r, text, title, now, announce) {
+  chat.messages.push({ id: randomUUID(), sender: user.id, text, at: new Date(now).toISOString() });
+  chat.messages = chat.messages.slice(-100);
+  chat.updatedAt = new Date(now).toISOString();
+  db.notifications = (db.notifications ?? []).filter(
+    (n) => !(n.data?.chatId === chat.id && n.userId === peer.id),
+  );
+  announce(db, peer.id, title, user.name + ' · ' + r.productName, {
+    screen: 'chat',
+    chatId: chat.id,
+    id: r.id,
+    vehicleId: chat.vehicleId,
+  });
+}
 export function pickupChat(db, user, requestId, vehicleId, now, input, announce) {
   const resolved = pair(db, user, requestId, vehicleId, now);
   if (!resolved) return { status: 404, error: 'This pickup conversation is closed or unavailable.' };
-  const { r, driver, farmer, peer, booked } = resolved;
+  const { r, driver, farmer, peer, booked, trip, assignment } = resolved;
   let chat = db.chats?.find((c) => c.requestId === requestId && c.driverId === driver.id);
   const state = () =>
     chat?.state === 'declined'
@@ -143,8 +178,64 @@ export function pickupChat(db, user, requestId, vehicleId, now, input, announce)
     const previous = state();
     const action = input?.action;
     let title;
-    if (action === 'send') {
-      const text = typeof input.text === 'string' ? input.text.trim() : '';
+    if (
+      ['send', 'clarify', 'confirm_time', 'propose_time', 'decline_time', 'withdraw_time'].includes(action)
+    ) {
+      let text = typeof input.text === 'string' ? input.text.trim() : '';
+      const pending = pendingTime(chat, resolved, now);
+      let proposal;
+      if (action === 'clarify')
+        text = 'Could you confirm the meeting point and a nearby landmark for this pickup?';
+      else if (action !== 'send') {
+        if (trip?.status !== 'accepted' || r.status !== 'assigned')
+          return { status: 409, error: 'Time changes close when the trip starts.' };
+        if (action === 'confirm_time') {
+          if (!assignment.estimatedAt || trip.needsReplan || pending || input.revision !== trip.revision)
+            return { status: 409, error: 'Refresh the schedule before confirming.' };
+          text =
+            'I confirm pickup on ' + trip.pickupDate + ' at ' + timeNpt(assignment.estimatedAt) + ' NPT.';
+          title = 'Pickup time confirmed';
+        } else if (action === 'propose_time') {
+          if (pending || input.revision !== trip.revision)
+            return { status: 409, error: 'Check the latest booking and any open time request.' };
+          const from = nepalPickupAt(trip.pickupDate, input.from),
+            until = nepalPickupAt(trip.pickupDate, input.until);
+          if (
+            !from ||
+            !until ||
+            Date.parse(until) <= Math.max(now, Date.parse(from)) ||
+            (r.deliverBy && Date.parse(from) >= Date.parse(r.deliverBy))
+          )
+            return { status: 400, error: 'Choose a same-day window with time left before delivery.' };
+          proposal = {
+            id: randomUUID(),
+            tripId: trip.id,
+            tripRevision: trip.revision,
+            requestRevision: r.revision ?? 1,
+            sender: user.id,
+            from,
+            until,
+          };
+          text =
+            'Requested pickup on ' +
+            trip.pickupDate +
+            ' from ' +
+            timeNpt(from) +
+            ' to ' +
+            timeNpt(until) +
+            ' NPT.';
+          title = 'New pickup time requested';
+        } else {
+          if (
+            !pending ||
+            pending.id !== input.proposalId ||
+            (pending.sender === user.id) !== (action === 'withdraw_time')
+          )
+            return { status: 409, error: 'This time request is no longer available.' };
+          text = action === 'withdraw_time' ? 'Time request withdrawn.' : 'Time request declined.';
+          title = text;
+        }
+      }
       if (!text || text.length > 500) return { status: 400, error: 'Enter 1 to 500 characters.' };
       if (previous !== 'new' && previous !== 'connected')
         return {
@@ -167,9 +258,19 @@ export function pickupChat(db, user, requestId, vehicleId, now, input, announce)
         };
         (db.chats ??= []).push(chat);
       }
-      chat.messages.push({ id: randomUUID(), sender: user.id, text, at: new Date(now).toISOString() });
-      chat.messages = chat.messages.slice(-100);
-      title = previous === 'new' ? 'Message request' : 'New message';
+      if (proposal) chat.proposal = proposal;
+      if (action === 'withdraw_time' || action === 'decline_time') delete chat.proposal;
+      recordMessage(
+        db,
+        chat,
+        user,
+        peer,
+        r,
+        text,
+        title ?? (previous === 'new' ? 'Message request' : 'New message'),
+        now,
+        announce,
+      );
     } else if (action === 'accept' || action === 'decline') {
       if (previous !== 'incoming')
         return { status: 409, error: 'Only the recipient can answer a pending request.' };
@@ -177,19 +278,34 @@ export function pickupChat(db, user, requestId, vehicleId, now, input, announce)
       if (action === 'decline') chat.messages = [];
       title = action === 'accept' ? 'Message request accepted' : 'Message request declined';
     } else return { status: 400, error: 'Invalid message action.' };
-    chat.updatedAt = new Date(now).toISOString();
-    db.notifications = (db.notifications ?? []).filter(
-      (n) => !(n.data?.chatId === chat.id && n.userId === peer.id),
-    );
-    announce(db, peer.id, title, user.name + ' · ' + r.productName, {
-      screen: 'chat',
-      chatId: chat.id,
-      id: requestId,
-      vehicleId,
-    });
+    if (action === 'accept' || action === 'decline') {
+      chat.updatedAt = new Date(now).toISOString();
+      db.notifications = (db.notifications ?? []).filter(
+        (n) => !(n.data?.chatId === chat.id && n.userId === peer.id),
+      );
+      announce(db, peer.id, title, user.name + ' · ' + r.productName, {
+        screen: 'chat',
+        chatId: chat.id,
+        id: requestId,
+        vehicleId,
+      });
+    }
   }
+  const p = pendingTime(chat, resolved, now);
   return {
     status: 200,
+    booking:
+      trip?.status === 'accepted'
+        ? {
+            revision: trip.revision ?? 1,
+            date: trip.pickupDate,
+            window: pickupLabel(r),
+            suggestedAt: trip.needsReplan ? undefined : assignment.estimatedAt,
+          }
+        : undefined,
+    proposal: p
+      ? { id: p.id, from: timeNpt(p.from), until: timeNpt(p.until), mine: p.sender === user.id }
+      : undefined,
     peer: peer.name,
     product: r.productName,
     market: r.marketName,

@@ -3,13 +3,16 @@ import { View, Text } from 'react-native';
 import { MessageCircle } from 'lucide-react-native';
 import { apiRequest } from '../auth/client';
 import { useFeed, useNav, useTask } from '../navigation';
-import { when } from '../domain/forms';
-import { Page, Button, s, c, Note, Field, Link } from './ui';
+import { TimeField } from './Schedule';
+import { when, nepal } from '../domain/forms';
+import { Page, Button, s, c, Note, Field, Link, confirmAction } from './ui';
 import { HelpPress } from './Help';
 
 type Thread = { peer: string; product: string; market: string };
 type Chat = Thread & {
   state: 'new' | 'incoming' | 'waiting' | 'connected' | 'declined';
+  booking?: { date: string; revision: number; window: string; suggestedAt?: string };
+  proposal?: { id: string; mine: boolean; from: string; until: string };
   messages: { id: string; mine: boolean; text: string; at: string }[];
 };
 type Row = Thread & {
@@ -68,11 +71,42 @@ export function PickupChat({ id, vehicleId }: { id: string; vehicleId: string })
   const url = '/api/auth/chats/' + encodeURIComponent(id) + '/' + encodeURIComponent(vehicleId);
   const feed = useFeed(() => apiRequest<Chat>(url, 'GET', undefined, token), 5000);
   const room = feed.error ? undefined : feed.data;
-  function submit(action: 'send' | 'accept' | 'decline') {
+  const [editing, setEditing] = useState(false);
+  const [from, setFrom] = useState('09:00'),
+    [until, setUntil] = useState('10:00');
+  const proposal = room?.proposal,
+    booking = room?.booking;
+  const locked = task.busy || feed.busy;
+  function submit(
+    action:
+      | 'send'
+      | 'accept'
+      | 'decline'
+      | 'clarify'
+      | 'approve_time'
+      | 'withdraw_time'
+      | 'decline_time'
+      | 'confirm_time'
+      | 'propose_time',
+  ) {
     void task.run(
-      () => apiRequest<Chat>(url, 'POST', { action, text }, token),
+      () =>
+        apiRequest<Chat>(
+          url,
+          'POST',
+          {
+            action,
+            text: action === 'send' ? text : undefined,
+            from,
+            until,
+            revision: booking?.revision,
+            proposalId: proposal?.id,
+          },
+          token,
+        ),
       () => {
-        setText('');
+        if (action === 'send') setText('');
+        setEditing(false);
         void feed.refresh();
       },
     );
@@ -93,6 +127,108 @@ export function PickupChat({ id, vehicleId }: { id: string; vehicleId: string })
               Send one introduction. You can continue when they accept the chat or book this pickup.
             </Text>
           ) : null}
+          {booking && room.state === 'connected' ? (
+            <View style={s.card}>
+              <Text style={s.tiny}>Booked · {booking.date} · Nepal time</Text>
+              <Text style={s.h}>
+                {booking.suggestedAt
+                  ? 'Pickup around ' + nepal(booking.suggestedAt).slice(11, 16)
+                  : 'Pickup time pending'}
+              </Text>
+              <Text style={s.body}>Window · {booking.window}</Text>
+              <View style={s.line} />
+              {proposal ? (
+                <>
+                  <Text style={s.label}>
+                    {proposal.mine ? 'You requested' : room.peer + ' requests'} {proposal.from}–
+                    {proposal.until}
+                  </Text>
+                  {proposal.mine ? (
+                    <>
+                      <Text style={s.tiny}>Waiting for {room.peer} to approve the new window.</Text>
+                      <Button
+                        label="Withdraw request"
+                        variant="secondary"
+                        disabled={locked}
+                        onPress={() => submit('withdraw_time')}
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <Text style={s.tiny}>The time changes only if every stop still fits.</Text>
+                      <Button
+                        label="Approve & check route"
+                        busy={task.busy}
+                        disabled={locked}
+                        onPress={() =>
+                          confirmAction(
+                            'Change pickup window?',
+                            booking.date +
+                              ' · ' +
+                              proposal.from +
+                              '–' +
+                              proposal.until +
+                              ' NPT. Everyone affected will get updated times if the route fits.',
+                            'Approve',
+                            () => submit('approve_time'),
+                          )
+                        }
+                      />
+                      <Link label="Decline change" disabled={locked} onPress={() => submit('decline_time')} />
+                    </>
+                  )}
+                </>
+              ) : editing ? (
+                <>
+                  <Text style={s.label}>New pickup window</Text>
+                  <View style={s.row}>
+                    <View style={s.grow}>
+                      <TimeField label="From" value={from} onChange={setFrom} />
+                    </View>
+                    <View style={s.grow}>
+                      <TimeField label="Until" value={until} onChange={setUntil} />
+                    </View>
+                  </View>
+                  <Text style={s.tiny}>
+                    {until <= from
+                      ? 'Choose a later end time.'
+                      : 'Your current time stays until ' + room.peer + ' approves.'}
+                  </Text>
+                  <Button
+                    label="Send proposal"
+                    busy={task.busy}
+                    disabled={locked || until <= from}
+                    onPress={() => submit('propose_time')}
+                  />
+                  <Link label="Cancel" disabled={locked} onPress={() => setEditing(false)} />
+                </>
+              ) : (
+                <>
+                  {booking.suggestedAt ? (
+                    <Button
+                      label="Confirm pickup time"
+                      disabled={locked}
+                      onPress={() => submit('confirm_time')}
+                    />
+                  ) : null}
+                  <Button
+                    label="Request time change"
+                    disabled={locked}
+                    variant="secondary"
+                    onPress={() => setEditing(true)}
+                  />
+                </>
+              )}
+            </View>
+          ) : null}
+          {(room.state === 'connected' || room.state === 'new') && !editing ? (
+            <Link
+              label="Request location clarification"
+              disabled={locked}
+              onPress={() => submit('clarify')}
+            />
+          ) : null}
+          <Note message={task.error} error />
           {room.messages.map((m) => (
             <View
               key={m.id}
@@ -148,7 +284,6 @@ export function PickupChat({ id, vehicleId }: { id: string; vehicleId: string })
               />
             </>
           )}
-          <Note message={task.error} error />
           <Text style={s.tiny}>
             Chat clears at delivery or cancellation. Keep personal information private.
           </Text>

@@ -2,6 +2,14 @@
 
 ATPRO has **three separate mobile apps** in one repository on `main`. Each Expo project has its own executable entry point, launcher icon, application ID, login and session storage. All three use one Node.js API and one data store.
 
+## Booking and live trips
+
+[See the booking and GPS walkthrough](docs/LIVE-TRIPS.md) for a two-farm example, application previews and Android checks.
+
+- **Farmer** shows shared pickup windows, truck space and estimated costs. Open a booked pickup to discuss changes with the driver.
+- **Driver** shows the available loads under **Pickups**. Tap one for the farmer, vehicle checks and booking action. **Auto** compares shared routes.
+- **Admin** shows the driver and remaining route in **Live**. A farmer sees the road to their own pickup when it is next, then the final market leg.
+
 ## Before booking
 
 Farmer and Driver accounts need approval. Open **Profile**, submit your district and request a check. In **Admin → Reviews**, check the original documents and approve or return the submission. Each vehicle needs approval and its own schedule. On a local HTTP connection, use in-person review.
@@ -36,7 +44,7 @@ With **Open matching**, set the largest truck you agree to cover alone. For a de
 
 **Auto** checks for eligible single and shared routes every 20 seconds while the board is open. Use **Filters → Vehicle for Auto** if you have more than one vehicle category. **Choose pickups** lets you select one vehicle and exactly the farmer posts to check. The route keeps previous bookings. See [route selection and constraints](docs/DISPATCH.md#compare-shared-routes).
 
-**Accept route** reserves space and sends suggested pickup times. **Preview stops** rehearses the stops without changing bookings. **Start trip** unlocks on the scheduled Nepal date once the shift and the earliest pickup window have opened. Use **Add pickups** before starting to check the remaining space, cargo compatibility and road time.
+**Accept route** reserves space and sends suggested pickup times. **Practice trip** rehearses the stops without changing bookings. **Start trip · Live GPS** requires a fresh position. It unlocks on the scheduled Nepal date once the shift and the earliest pickup window have opened. Use **Add pickups** before starting to check the remaining space, cargo compatibility and road time.
 
 Farmer Home shows active pickups by status. Alerts contains clickable delivery history. Farmers can cancel before departure or remove a closed record from their history. Admins can still view or delete that record. Use **Admin → Live** to follow active rides and **Admin → Reviews** for document checks.
 

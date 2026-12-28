@@ -31,7 +31,7 @@ export function capMatrix(matrix, kmh) {
 }
 export const ordered = (db, id) =>
   (db.tripAssignments ?? []).filter((a) => a.tripId === id).sort((a, b) => a.sequence - b.sequence);
-export function rideContext(db, userId, id, input, now) {
+export function rideContext(db, userId, id, input, now, { planning = false } = {}) {
   const trip = db.trips?.find((t) => t.id === id && operator(t) === userId);
   if (!trip) return { status: 404, error: 'Trip not found.' };
   if (trip.status !== 'accepted' || (trip.revision ?? 1) !== input?.revision)
@@ -39,7 +39,9 @@ export function rideContext(db, userId, id, input, now) {
   if (trip.pickupDate !== localDate(now)) return conflict('Start on the scheduled day in Nepal.');
   if (
     db.trips.some(
-      (t) => (operator(t) === userId || t.vehicleId === trip.vehicleId) && t.status === 'in_transit',
+      (t) =>
+        ((!planning && operator(t) === userId) || t.vehicleId === trip.vehicleId) &&
+        t.status === 'in_transit',
     )
   )
     return conflict('Finish your current ride first.');
@@ -118,7 +120,7 @@ export function rideContext(db, userId, id, input, now) {
     return { status: 400, error: 'Check your start and loading minutes (0–120).' };
   const points = [origin, ...loads.map((r) => r.pickupCoordinates), loads[0].marketCoordinates];
   const key = JSON.stringify([points, shift, vehicle, loads.map((r) => [r.id, r.revision]), trip.revision]);
-  return { trip, assignments, vehicle, loads, end, points, key, shift };
+  return { trip, assignments, vehicle, loads, end, points, key, shift, planning };
 }
 
 // Split rounded paisa by load. Cumulative rounding guarantees an exact total.
@@ -205,6 +207,8 @@ export function launch(context, input, matrix, now) {
   const { trip, vehicle, loads, assignments, end, points, shift } = context;
   const problem = {
     ...matrix,
+    flexibleDeparture:
+      context.planning && loads.some((r) => r.pickupMode === 'any' || r.pickupMode === 'range'),
     pickups: loads.map((r) => ({ ...routeStop(r, now), serviceSeconds: input.loadMinutes * 60 })),
     vehicleCapacityKg: vehicle.maximumWeightKg,
     maxRouteSeconds: (end - now) / 1000,
@@ -232,6 +236,8 @@ export function launch(context, input, matrix, now) {
       ),
     );
   const route = checked;
+  // Only simulations may move departure to avoid waiting on the road.
+  now += (route.departureDelaySeconds ?? 0) * 1000;
   const separate = route.order.reduce(
     (sum, i) => sum + matrix.distancesMeters[0][i] + matrix.distancesMeters[i].at(-1),
     0,

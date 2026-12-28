@@ -70,6 +70,7 @@ export function transitionTrip(db, tripId, driverId, requestId, now, actualKg) {
       requests[i].updatedAt = stamp;
     }
     trip.status = 'completed';
+    trip.marketArrivedAt = stamp;
     trip.completedAt = stamp;
     trip.updatedAt = stamp;
   }

@@ -3,12 +3,12 @@ import React from 'react';
 import { Text, View } from 'react-native';
 import { HelpPress as Pressable } from '../../src/components/Help';
 import { RouteChoices, useRoutes } from './RouteChoices';
-import { CalendarDays, Route, Truck, type LucideIcon } from 'lucide-react-native';
+import { CalendarDays, ChevronDown, Route, Truck, type LucideIcon } from 'lucide-react-native';
 import { requestBoard, reviewPickup, proposePickup, ownTrip } from '../api';
 import type { Listing, Vehicle } from '../../src/auth/client';
 import { WeightPrice, npr } from '../../src/components/Fare';
 import { DateField } from '../../src/components/Schedule';
-import { nepal, words, vehicleLabel, needsSchedule } from '../../src/domain/forms';
+import { nepal, pickupWindow, words, vehicleLabel, needsSchedule } from '../../src/domain/forms';
 import * as Location from 'expo-location';
 import type { Coordinates } from '../../src/auth/client';
 import { pickupsFor, refreshMs } from '../discovery';
@@ -287,6 +287,7 @@ export function DriverDashboardScreen() {
   const [sort, setSort] = React.useState<'nearest' | 'soonest' | 'product'>('nearest');
   const [range, setRange] = React.useState<'any' | '5' | '15' | '30' | '60'>('any');
   const [expanded, show] = React.useState(false);
+  const [openId, setOpenId] = React.useState<string>();
   const latest = feed.data?.latestRequest;
   const alerts = feed.data?.readyForAlerts;
   const rows = pickupsFor(
@@ -519,36 +520,61 @@ export function DriverDashboardScreen() {
               item.matches?.length && item.matches.every((m) => m.reason && !m.canPropose)
                 ? item.matches[0].reason
                 : undefined;
-            return (
-              <LoadCard key={item.id} compact item={item} onPress={() => go({ name: 'pickup', id: item.id })}>
-                <View style={s.between}>
-                  <Text style={[s.label, { color: c.green }]}>
-                    {item.distanceToPickup != null
-                      ? '≈ ' + (item.distanceToPickup / 1000).toFixed(1) + ' km'
-                      : 'View pickup'}
-                  </Text>
-                  <Text style={s.tiny}>
-                    {blocked
-                      ? needsSchedule(blocked)
-                        ? 'Check shift'
-                        : 'Check details'
-                      : item.missingPins?.length
-                        ? item.matches?.some((m) => m.sent)
-                          ? 'Waiting for pins'
-                          : 'Pin needed'
-                        : item.matches?.some((m) => m.invited)
-                          ? 'Direct request'
-                          : item.matches?.some((m) => m.sent)
-                            ? 'Offer sent'
-                            : item.allowProposals
-                              ? 'Offer pickup'
-                              : item.openMatching
-                                ? 'Open matching'
-                                : 'Invitation only'}
-                  </Text>
+            if (openId === item.id)
+              return (
+                <View key={item.id} style={s.group}>
+                  <LoadCard item={item}>
+                    {item.distanceToPickup != null ? (
+                      <Text style={s.tiny}>≈ {(item.distanceToPickup / 1000).toFixed(1)} km to pickup</Text>
+                    ) : null}
+                    <Link label="Collapse pickup" onPress={() => setOpenId(undefined)} />
+                  </LoadCard>
+                  <MatchActions item={item} reload={reload} />
                 </View>
-                {blocked ? <Text style={[s.tiny, { color: c.rust }]}>{blocked}</Text> : null}
-              </LoadCard>
+              );
+            const status = blocked
+              ? needsSchedule(blocked)
+                ? 'Check shift'
+                : 'Check details'
+              : item.matches?.some((m) => m.invited)
+                ? 'Direct request'
+                : item.matches?.some((m) => m.sent)
+                  ? 'Offer sent'
+                  : item.missingPins?.length
+                    ? 'Pin needed'
+                    : item.allowProposals
+                      ? 'Offer pickup'
+                      : 'Review route';
+            return (
+              <Pressable
+                key={item.id}
+                title={item.productName}
+                description="Expand to check the farmer, goods and eligible vehicles."
+                accessibilityRole="button"
+                accessibilityState={{ expanded: false }}
+                onPress={() => setOpenId(item.id)}
+                style={s.card}
+              >
+                <View style={s.between}>
+                  <Text style={[s.h, s.grow]}>
+                    {item.productName} · {item.quantityKg} kg
+                  </Text>
+                  <ChevronDown size={21} color={c.green} />
+                </View>
+                <Text style={s.label}>
+                  {item.pickupName || 'Private pickup'} → {item.marketName}
+                </Text>
+                <Text style={s.body}>{pickupWindow(item)} NPT</Text>
+                <View style={s.between}>
+                  <Text style={s.tiny}>
+                    {item.distanceToPickup != null
+                      ? '≈ ' + (item.distanceToPickup / 1000).toFixed(1) + ' km · '
+                      : ''}
+                    {words(item.category)}
+                  </Text>
+                  <Text style={[s.tiny, { color: blocked ? c.rust : c.green }]}>{status}</Text>
+                </View>
+              </Pressable>
             );
           })}
         </>

@@ -154,11 +154,15 @@ export const reviewPickup = (token: string, requestId: string, vehicleId: string
 
 export const registerAlerts = (token: string, device: string | null) =>
   apiRequest<{ enabled: boolean }>('/api/driver/notifications', 'POST', { token: device }, token);
-export const sharePosition = (token: string, id: string, point: Coordinates | null) =>
-  apiRequest<{ location: import('../src/auth/client.ts').Position | null }>(
+export type GPSFix = { point: Coordinates; accuracy: number | null; timestamp: number; mocked?: boolean };
+export const sharePosition = (token: string, id: string, fix: GPSFix | null) =>
+  apiRequest<{
+    location: import('../src/auth/client.ts').Position | null;
+    gate?: import('../src/auth/client.ts').StopGate;
+  }>(
     '/api/driver/trips/' + encodeURIComponent(id) + '/location',
     'POST',
-    { point },
+    fix ?? { point: null },
     token,
   );
 export type PracticeTrip = Omit<Trip, 'status'> & { status: 'preview'; line: [number, number][] };
@@ -214,7 +218,7 @@ export const proposePickup = (
 export const startRide = (
   token: string,
   id: string,
-  body: { revision: number; loadMinutes: number; point?: Coordinates },
+  body: { revision: number; loadMinutes: number } & GPSFix,
 ) =>
   apiRequest<{ tripId: string }>(
     '/api/driver/trips/' + encodeURIComponent(id) + '/start',

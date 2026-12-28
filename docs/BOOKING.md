@@ -63,14 +63,14 @@ After a decline, choose another driver or edit the pickup to reopen matching. Ed
 
 ## Follow a delivery
 
-The earliest pickup window and the shift must both have opened on the scheduled date. For an earlier rehearsal, use **Preview stops**. On the Nepal pickup date, open **Driver → Trips**, select a booking and tap **Start trip** or start from the saved pin and tap **Share live location**. Allow foreground location access. Keep On the road open. Admin can use **Live** to see an active trip. In **Farmer**, open the booked pickup. Use a second phone to test simultaneous tracking.
+The earliest pickup window and the shift must both have opened on the scheduled date. For an earlier rehearsal, use **Practice trip**. On the Nepal pickup date, open **Driver → Trips**, select a booking and tap **Start trip · Live GPS**. See [GPS checks and time approvals](LIVE-TRIPS.md). Allow foreground location access. Keep On the road open. Admin can use **Live** to see an active trip. In **Farmer**, open the booked pickup. Use a second phone to test simultaneous tracking.
 
 - Driver sees the route origin, numbered remaining stops, road line and market. Tap a number to focus on that pickup, **All stops** to fit the route or **Refresh route** to fetch the latest road line. The live marker and the planned road line update separately. The driver confirms collections in order and then delivery.
 - Farmer sees their pickup, market, current stop status, estimates and a blue marker for the last shared driver position. Other farms' pins and the driver's start stay private. The location time is the last update time. Route estimates do not use live traffic.
 - The app requests a GPS fix about every six seconds. Farmer refreshes every 15 seconds while active and on foreground return. Stop sharing, leave On the road, or background the app to stop updates. Delivery clears the point. If a phone loses its connection, the last sample expires in 90 seconds. The API keeps only the latest point in memory.
 - No GPS fix means no live marker. A road lookup failure leaves the ordered pins available. Tile and routing services need internet. Use public landmarks and test data on the local HTTP demo. Use HTTPS before transmitting real personal information.
 
-Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). The device requests visible map tiles. The API sends planned stop coordinates to OSRM. The GPS departure option saves the starting pin for routing. Subsequent position reports are separate.
+Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). The device requests visible map tiles. The API sends planned stop coordinates to OSRM. A live departure saves the starting pin for routing. Subsequent position reports are separate.
 
 ## Enable Android phone alerts
 

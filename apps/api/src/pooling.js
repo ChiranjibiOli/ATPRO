@@ -9,6 +9,9 @@ export const localDate = (iso) =>
 export const grams = (kg) => Math.ceil(kg * 1000 - 1e-7);
 export const capacity = (vehicle) => Math.floor(vehicle.maximumWeightKg * 1000 + 1e-7);
 export const differentMarket = 'Different destination from the booked market.';
+export const runningVehicle = (db, id) =>
+  db.trips?.some((t) => t.vehicleId === id && t.status === 'in_transit');
+export const runningReason = 'This truck has started. Choose another vehicle or wait until delivery.';
 export const activeTrip = (db, vehicle, date) =>
   db.trips?.find(
     (t) =>
@@ -24,11 +27,10 @@ export function sameDestination(request, market) {
 
 // Resolve committed stops from the store. The phone can never supply the existing load.
 export function loadFor(db, vehicle, date, now) {
+  if (runningVehicle(db, vehicle.id)) return { error: runningReason };
   const trip = activeTrip(db, vehicle, date);
   if (!trip) return { committed: [], remaining: capacity(vehicle) };
   if (trip.driverId !== vehicle.driverId) return { error: 'Vehicle ownership changed. Refresh the trip.' };
-  if (trip.status === 'in_transit')
-    return { error: 'This truck has started. Choose another vehicle or a different date.' };
   const assignments = (db.tripAssignments ?? [])
     .filter((a) => a.tripId === trip.id)
     .sort((a, b) => a.sequence - b.sequence);
@@ -122,7 +124,7 @@ export function vehicleMatch(db, request, vehicle, now, { pendingPins = false } 
   const load = loadFor(db, vehicle, date, now);
   if (load.trip && (load.trip.fareMode === 'shared') !== (request.fareMode === 'shared'))
     reasons.push('This trip has different fare terms. Finish it first.');
-  if (load.error) reasons.push(load.error);
+  if (load.error) reasons.unshift(load.error);
   else if (load.trip) {
     // A provisional offer can refer to the same named market. A road plan
     // and any actual booking always require a matching destination pin.

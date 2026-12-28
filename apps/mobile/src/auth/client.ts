@@ -392,7 +392,18 @@ export type Plan = VehicleSummary & {
   marketLegMeters?: number;
   stops: (Listing & { legMeters?: number; estimatedAt: string; booked: boolean; quote?:FareShare })[];
 };
+export type StopGate = {
+  allowed: boolean;
+  reason?: string;
+  action?: 'arrive' | 'load' | 'deliver';
+  requestId?: string | null;
+  radiusMeters: number;
+  distanceMeters?: number;
+  accuracy?: number;
+  expiresAt?: number;
+};
 export type Trip = VehicleSummary & {
+  gate?: StopGate;
   owner?: boolean;
   canDrive?: boolean;
   delegated?: boolean;

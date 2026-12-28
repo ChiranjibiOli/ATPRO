@@ -1,95 +1,72 @@
 import React from 'react';
 import { Text, View } from 'react-native';
-import type { Coordinates } from '../../src/auth/client';
-import { words, nepal } from '../../src/domain/forms';
+import { words } from '../../src/domain/forms';
 import { s, c, Link } from '../../src/components/ui';
-export type Group = {
-  market: string;
-  pin?: Coordinates | null;
-  times: string[];
-  categories: string[];
-  handling: string;
-  odor: string;
-  weightKg: number;
-  farmers: number;
-  count: number;
-  remainingKg?: number;
-  capacityKg?: number;
-};
-export type Groups = Record<string, Group[]>;
+import { npr } from '../../src/components/Fare';
+import type { Group, Option } from '../suggestions';
+
 export function SharedDates({
-  groups,
-  handling,
-  odor,
-  kg,
-  day,
+  selected,
+  alternatives,
   apply,
 }: {
-  groups: Group[];
-  handling: string;
-  odor: string;
-  kg: number;
-  day: string;
-  apply: (group: Group, time: string) => void;
+  selected: Option[];
+  alternatives: Option[];
+  apply: (group: Group, time: string, day: string) => void;
 }) {
-  const earliest = nepal(Date.now() + 11 * 60000);
+  const [more, setMore] = React.useState(false);
+  function card(x: Option, i: number) {
+    const g = x.group;
+    return (
+      <View key={i} style={[s.card, { gap: 6 }]}>
+        <View style={s.between}>
+          <Text style={[s.label, s.grow]}>{g.market}</Text>
+          <Text style={[s.tiny, { color: c.green }]}>
+            {g.remainingKg != null ? g.remainingKg + ' kg free' : 'Seeking a driver'}
+          </Text>
+        </View>
+        <Text style={s.tiny}>
+          {words(x.category)} · {words(g.handling)} · {g.count} {g.count === 1 ? 'request' : 'requests'}
+        </Text>
+        <Text style={s.label}>
+          {x.day} · {x.at} NPT
+        </Text>
+        <Text style={s.tiny}>
+          {x.estimate
+            ? 'Existing stop around ' + x.estimate + ' NPT'
+            : g.remainingKg == null
+              ? 'Pickup estimate and space pending'
+              : 'Pickup estimate pending'}
+        </Text>
+        {x.cost != null ? (
+          <Text style={[s.label, { color: c.green }]}>Your estimated share · {npr(x.cost)}</Text>
+        ) : null}
+        <Link
+          label={g.pin ? 'Use window and market pin' : 'Use pickup window'}
+          onPress={() => apply(g, x.at, x.day)}
+        />
+      </View>
+    );
+  }
+  const count = selected.length;
   return (
     <View style={s.group}>
       <Text style={s.label}>
-        {groups.length ? 'Other pickups on this date' : 'No other shared pickups on this date'}
+        {count ? 'Shared pickups in your window' : 'No shared pickups in this window'}
       </Text>
-      {groups.map((g, i) => {
-        const times = g.times.filter((t) => {
-          if (t === 'Any time') return true;
-          const [start, end] = t.split('–');
-          return end
-            ? day + 'T' + end > nepal(Date.now()).slice(0, 16)
-            : day + 'T' + start >= earliest.slice(0, 16);
-        });
-        const reason =
-          g.handling !== handling
-            ? 'Different handling'
-            : g.odor !== 'neutral' && odor !== 'neutral' && g.odor !== odor
-              ? 'Odor conflict'
-              : g.remainingKg != null && kg > g.remainingKg
-                ? 'Too little space'
-                : !times.length
-                  ? 'Choose a later time'
-                  : null;
-        return (
-          <View key={i} style={[s.card, { gap: 7 }]}>
-            <View style={s.between}>
-              <Text style={[s.label, s.grow]}>{g.market}</Text>
-              <Text style={[s.tiny, { color: c.green }]}>
-                {g.farmers} {g.farmers === 1 ? 'farmer' : 'farmers'}
-              </Text>
-            </View>
-            <Text style={s.tiny}>
-              {g.categories.map(words).join(', ')} · {words(g.handling)} · {g.weightKg} kg
-            </Text>
-            <Text style={s.label}>{g.times.join(' · ')} NPT</Text>
-            <Text style={s.tiny}>
-              {g.remainingKg != null
-                ? g.remainingKg + ' kg free on a ' + g.capacityKg + ' kg vehicle'
-                : 'Seeking transport'}
-            </Text>
-            {reason ? (
-              <Text style={[s.tiny, { color: c.rust }]}>{reason}</Text>
-            ) : (
-              times.map((time) => (
-                <Link
-                  key={time}
-                  label={'Use ' + time + (g.pin ? ' and market pin' : '')}
-                  onPress={() => apply(g, time)}
-                />
-              ))
-            )}
-          </View>
-        );
-      })}
-      {groups.length ? (
+      {selected.slice(0, more ? count : 2).map(card)}
+      {count > 2 ? (
+        <Link label={more ? 'Show fewer' : 'See all ' + count + ' matches'} onPress={() => setMore(!more)} />
+      ) : null}
+      {alternatives.length ? (
+        <View style={s.group}>
+          <Text style={s.label}>Other times to share a ride</Text>
+          {alternatives.map(card)}
+        </View>
+      ) : null}
+      {count || alternatives.length ? (
         <Text style={s.tiny}>
-          Only use a time when your produce will be ready. Space depends on driver approval and route checks.
+          Space and fare can change. Your pickup time is calculated when the driver books the route.
         </Text>
       ) : null}
     </View>

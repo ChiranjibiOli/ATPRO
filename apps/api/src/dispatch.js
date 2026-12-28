@@ -12,7 +12,7 @@ import { activeDirect } from './direct.js';
 import { randomUUID } from 'node:crypto';
 import { offerPublic, offerReadiness, shiftKey } from './offers.js';
 import { optimizePickups, priority } from './optimized-preview.js';
-import { departureTime, localDate, sameDestination, routeStop, grams, capacity } from './pooling.js';
+import { runningVehicle, runningReason, departureTime, localDate, sameDestination, routeStop, grams, capacity } from './pooling.js';
 import { compatibleHandlingLoad, compatibleHandlingPair } from './product-compatibility.js';
 import { nepalPickupAt, openPickup, pickupWindowEnd } from './requests.js';
 import { evaluatePickupRoute } from './optimization.js';
@@ -320,6 +320,7 @@ export function tripsFor(db, driverId, now = Date.now()) {
         plannedFare: t.plannedFare,
         plannedLoadMinutes: t.plannedLoadMinutes,
         startedAt: t.startedAt,
+        marketArrivedAt: t.marketArrivedAt,
         capacityKg: t.capacityKg ?? db.vehicles?.find((v) => v.id === vehicleId)?.maximumWeightKg,
         drivingSeconds: t.drivingSeconds,
         loadedKg: t.loadedKg,
@@ -599,6 +600,7 @@ export function createPlanner(matrixProvider) {
     const { plan, problem, order } = saved;
     const vehicle = db.vehicles?.find((v) => v.id === plan.vehicleId && v.driverId === driverId);
     if (!vehicle) return conflict;
+    if(runningVehicle(db,vehicle.id))return {status:409,error:runningReason};
     const selected = [];
     for (const ref of saved.selected) {
       const request = db.requests.find((r) => r.id === ref.id);

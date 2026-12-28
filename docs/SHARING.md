@@ -1,14 +1,16 @@
 # Sharing a truck in ATPRO
 
+See [time changes, route privacy and practice trips](LIVE-TRIPS.md).
+
 ## Choose a date
 
-Open **Farmer → New → Pickup date**. A dot marks a day with another farmer’s public pickup. Switch between **AD** and **BS** to see the same day in Nepal time. Unmarked dates are still available.
+Open **Farmer → New → Pickup date**. A dot marks a day with potentially compatible public pickups. Select a window to narrow the list. Switch between **AD** and **BS** to see the same day in Nepal time. Unmarked dates are still available.
 
 | AD date | Same day in BS | Other pickups |
 | --- | --- | --- |
 | ![December calendar](screens/community-calendar.png) | ![Poush calendar](screens/shared-bs.png) | ![Kalimati pickup](screens/share-times.png) |
 
-Select the date to check the market, categories, handling, pickup times and total weight. A booked truck with room shows the space left. **Use 09:00 and market pin** copies the time and destination after confirmation. Check the market location and set your own pickup pin. The app still checks loading time, weight, handling, vehicle, market pin, road travel and delivery limits before booking.
+Select a window to see the market, category, handling and other pickup times. Booked trucks show free space and an estimated stop time when available. Unbooked requests show **Seeking a driver**. **Use window and market pin** copies the date, time and destination after confirmation. Check the market location and set your own pickup pin. The app still checks loading time, weight, handling, vehicle, market pin, road travel and delivery limits before booking.
 
 A public post shares the calendar details described on the confirmation screen. Other farmers cannot see your name, phone or pickup pin on the calendar. **Choose driver** keeps the date off that calendar. A date suggestion reserves no space.
 
