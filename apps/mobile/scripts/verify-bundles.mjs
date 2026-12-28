@@ -17,9 +17,11 @@ for (const role of roles) {
       role + ' must include only its own API calls',
     );
   }
-  for (const endpoint of ['/api/admin/users', '/api/admin/test-data/reset']) {
+  for (const endpoint of ['/api/admin/users', '/api/admin/reviews']) {
     assert.equal(bundle.includes(endpoint), role === 'admin', role + ' account management boundary');
   }
+  assert.ok(!bundle.includes('/api/admin/test-data/reset'), role + ' must exclude the old reset action');
+  assert.equal(bundle.includes('Your driver code'), role === 'driver', role + ' driving assignments');
   assert.equal(bundle.includes('/api/auth/register'), role !== 'admin', role + ' registration boundary');
   assert.equal(bundle.includes('/api/driver/pools'), role === 'driver', role + ' route recommendations');
   assert.equal(bundle.includes('/api/driver/requests/nearby'), role === 'driver', role + ' pickup discovery');
